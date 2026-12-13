@@ -24,26 +24,40 @@ const iconSvg = (name, size = 15) => (window.StemIcons ? window.StemIcons.svg(na
 let engineInfo;
 
 // =========================================================================
-// Theme (Dark Scientific Lab default + Warm Cream Paper toggle)
+// Theme (Dark Scientific Lab, OneClick White/Cobalt, and Warm Cream Paper)
 // =========================================================================
+const THEMES = ['dark', 'oneclick', 'cream'];
+const THEME_META = {
+  dark: { nextLabel: 'OneClick สว่าง', icon: 'sun' },
+  oneclick: { nextLabel: 'ธีมครีม', icon: 'sparkles' },
+  cream: { nextLabel: 'ธีมมืด', icon: 'moon' }
+};
+
 function setTheme(theme) {
-  const next = theme === 'cream' ? 'cream' : 'dark';
+  const next = THEMES.includes(theme) ? theme : 'dark';
   document.documentElement.dataset.theme = next;
   const btn = $('theme');
   if (btn) {
-    btn.innerHTML = `${iconSvg(next === 'dark' ? 'sun' : 'moon', 15)}<span>${next === 'dark' ? 'ธีมครีม' : 'ธีมมืด'}</span>`;
-    btn.setAttribute('aria-pressed', String(next === 'dark'));
+    const meta = THEME_META[next];
+    btn.innerHTML = `${iconSvg(meta.icon, 15)}<span>${meta.nextLabel}</span>`;
+    btn.setAttribute('aria-pressed', String(next !== 'dark'));
+    btn.setAttribute('title', 'สลับธีม: มืด -> OneClick สว่าง -> ครีม');
   }
   try { localStorage.setItem('3pstem-theme', next); } catch {}
   window.dispatchEvent(new CustomEvent('3pstem:theme-change', { detail: { theme: next } }));
 }
 
 try {
-  setTheme(localStorage.getItem('3pstem-theme') === 'cream' ? 'cream' : 'dark');
+  const saved = localStorage.getItem('3pstem-theme');
+  setTheme(THEMES.includes(saved) ? saved : 'dark');
 } catch {
   setTheme('dark');
 }
-$('theme').addEventListener('click', () => setTheme(document.documentElement.dataset.theme === 'cream' ? 'dark' : 'cream'));
+$('theme').addEventListener('click', () => {
+  const cur = document.documentElement.dataset.theme || 'dark';
+  const idx = THEMES.indexOf(cur);
+  setTheme(THEMES[(idx + 1) % THEMES.length]);
+});
 
 // =========================================================================
 // Sidebar Collapse / Drawer & Quick Taxonomy Search
@@ -292,13 +306,18 @@ async function loadOverview(generation) {
   source.append(new Option('ทุกแหล่ง', ''), ...state.taxonomy.sources.map(item => new Option(item.name, item.id)));
   difficulty.append(new Option('ทุกระดับ', ''), ...state.taxonomy.difficulties.map(item => new Option(item.name_th, item.id)));
 
-  const switchToGalaxy = button('กลับไปแผนที่ Orbital Galaxy', () => {
-    state.overviewView = 'galaxy';
-    paintDashboard(state.dashboard);
-  }, 'chip-btn');
+  const modeBar = node('div', '', 'overview-mode-bar');
+  for (const [vid, lbl] of [['path', 'เส้นทางการเรียน'], ['galaxy', 'Constellation Map'], ['grid', 'ตารางบทเรียน']]) {
+    const btn = button(lbl, () => {
+      state.overviewView = vid;
+      paintDashboard(state.dashboard);
+    }, 'chip-btn');
+    btn.setAttribute('aria-pressed', String(state.overviewView === vid));
+    modeBar.append(btn);
+  }
 
   const topBar = node('div', '', 'tools');
-  topBar.append(node('h2', 'สารบัญบทเรียนแบบเร็ว'), switchToGalaxy);
+  topBar.append(node('h2', 'สารบัญบทเรียนแบบเร็ว'), modeBar);
 
   const grid = node('div', '', 'overview-grid');
   const metrics = new Map();

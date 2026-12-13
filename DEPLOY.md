@@ -133,3 +133,65 @@ curl -sI http://127.0.0.1:3096/sandbox-libs/three/three.module.min.js | head -n 
    - เปิด `https://tpwork.site` → ตรวจว่าโหลดหน้า dashboard ได้ปกติไม่เกิด HTTP 500 และเห็นการ์ด **3PSTEM Workbench** (`https://stem.tpwork.site`)
    - เปิด `https://stem.tpwork.site` → ตรวจ Masthead แถวเดียว + Liquid Glass Dock, Constellation Filament Graph (`01`), อัปโหลด/ซ่อนงานค้าง (`02`), CALYSTRIA 3D Surface 10 presets & Bio Pathway zoom (`03`), ศูนย์นำเข้า CSV/JSON 10,000+ ข้อ + Sync คลัง 3PMock (`นำเข้าคลัง / CSV / AI`), และจัดการเพิ่ม/ลบวิชา-บทในแถบซ้ายได้ทันที
    - เปิด `https://mock.tpwork.site/import` และ `/library` → ทดสอบ Sync เข้าสู่สารบัญ 3PSTEM หรืออัปโหลด CSV/JSON ชุดใหญ่ได้ต่อเนื่อง
+
+---
+
+## 4. อัปเดต v3.1.0: NuminaMath-CoT (859,594 ข้อ), สนามสอบ PDF & OneClickMath UX/UI
+
+> **หมายเหตุ:** รีlease `v3.1.0` แก้ไขเฉพาะ `docker-hub-3pmock` และ `3PSTEM` (ไม่จำเป็นต้อง rebuild `nexus-portal` หรือ `edge-obsidian-hub` เพิ่มเติมหากรัน `v3.0.0` อยู่แล้ว)
+
+### 4.1 อัปเดตบริการ on Proxmox (`cd` path จริง)
+
+```bash
+# 1. Back up SQLite before rebuilding
+mkdir -p /root/backups/v31-$(date +%Y%m%d)
+sqlite3 /opt/3pmock/data/3pmock_v5.db ".backup /root/backups/v31-$(date +%Y%m%d)/3pmock_v5.db"
+
+# 2. Rebuild 3PMock (เพิ่ม math.number_theory, FTS5, 860K Archive API & PDF Booklets Auto-Extract)
+cd /opt/3pmock
+git pull --ff-only origin main
+docker compose up -d --build 3pmock
+
+# 3. Rebuild 3PSTEM Frontend (OneClick Light theme, Quest Path, Exam Arena, 10-Preset 3D fix)
+cd /opt/3pstem
+git pull --ff-only origin main
+docker compose up -d --build 3pstem
+```
+
+### 4.2 นำเข้าชุดข้อสอบ NuminaMath-CoT (859,594 ข้อ) + Hendrycks MATH แบบ Streaming
+
+เนื่องจาก `./data` ถูก bind-mount เข้าที่ `/app/data` ของ container `3pmock-backoffice` อยู่แล้ว แนะนำให้รันสคริปต์สตรีมจากเครื่อง Proxmox Host โดยใช้ Python venv แยก (ประหยัด RAM < 300 MB ไม่เพิ่มขนาด Docker image):
+
+```bash
+cd /opt/3pmock
+python3 -m venv .venv-hf
+.venv-hf/bin/pip install --upgrade pip pyarrow
+
+# 1. สตรีมทั้ง 859,594 ข้อของ project-numina/NuminaMath-CoT ลง numina_archive.db (FTS5)
+#    พร้อมโปรโมตข้อสอบระดับแข่งขัน (~25,000 ข้อ: olympiads, amc_aime, cn_k12, math) เข้าคลังฝึกหลักอัตโนมัติ
+.venv-hf/bin/python scripts/import-hf-math.py \
+  --dataset project-numina/NuminaMath-CoT \
+  --archive-db ./data/numina_archive.db \
+  --active-db ./data/3pmock_v5.db \
+  --promote-core \
+  --core-limit 25000
+
+# 2. (ทางเลือก) นำเข้า hendrycks/competition_math (12,500 ข้อ พร้อม Level 1–5) เข้าทั้งคลัง Archive และคลังฝึก
+.venv-hf/bin/python scripts/import-hf-math.py \
+  --dataset hendrycks/competition_math \
+  --archive-db ./data/numina_archive.db \
+  --active-db ./data/3pmock_v5.db \
+  --promote-core \
+  --core-limit 40000
+```
+
+### 4.3 ตรวจหลัง Deploy `v3.1.0`
+
+1. เปิด `https://stem.tpwork.site` → กดปุ่มสลับธีมด้านขวาบนเพื่อสลับ **Dark / OneClick สว่าง / ครีม**
+2. หน้า `01 ภาพรวม` → ตรวจเส้นทางการเรียน (Quest Path) และปุ่มสลับ **Constellation Map / ตารางบทเรียน**
+3. หน้า `03 Lab` → เปิด **CALYSTRIA 3D Surface Explorer** ในบท Calculus ตรวจว่าเห็นครบทั้ง **10 presets** (`Gaussian + wave` ถึง `Custom`)
+4. หน้า `04 โจทย์ & Mock` → ทดสอบ:
+   - ตัวกรองความยาก `1.0–10.0` (5 ระดับ) และค้นหา FTS5
+   - แท็บ **สนามสอบ PDF** → อัปโหลดไฟล์ PDF ข้อสอบ สอวน./TMO/A-Level แล้วตรวจว่าสถานะเปลี่ยนเป็นเข้าคิว/สกัดอัตโนมัติและเปิด Dual-Tab (`ข้อสอบ PDF | เฉลยละเอียด PDF | โจทย์ที่สกัดลงคลัง`) ได้
+   - แท็บ **คลัง 860K (NuminaMath)** → ค้นหา FTS5 และกดโปรโมตโจทย์เพิ่มเติมเข้าคลังฝึกได้ทันที
+

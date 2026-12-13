@@ -15,7 +15,8 @@
   const icon = (name, size = 15) => (host.StemIcons ? host.StemIcons.svg(name, size) : '');
   const fmtNum = v => (Number.isFinite(v) ? v.toFixed(3) : '—');
   const isReducedMotion = () => window.matchMedia && window.matchMedia('(prefers-reduced-motion: reduce)').matches;
-  const isCream = () => document.documentElement.dataset.theme === 'cream';
+  const isOneClick = () => document.documentElement.dataset.theme === 'oneclick';
+  const isCream = () => document.documentElement.dataset.theme === 'cream' || isOneClick();
 
   let threePromise = null;
   function loadThree() {
@@ -51,7 +52,7 @@
     canvas.height = h * dpr;
     const ctx = canvas.getContext('2d');
     ctx.setTransform(dpr, 0, 0, dpr, 0, 0);
-    ctx.fillStyle = isCream() ? '#fdfbf7' : '#05070c';
+    ctx.fillStyle = isOneClick() ? '#ffffff' : (isCream() ? '#fdfbf7' : '#05070c');
     ctx.fillRect(0, 0, w, h);
 
     const N = 26;
@@ -514,9 +515,10 @@
       scene.add(tanMesh);
 
       updateThemeColors = () => {
+        const oneClick = isOneClick();
         const cream = isCream();
-        scene.background = new THREE.Color(cream ? 0xfdfbf7 : 0x05070c);
-        wireMat.color.setHex(cream ? 0x0f766e : 0x2dd4bf);
+        scene.background = new THREE.Color(oneClick ? 0xffffff : (cream ? 0xfdfbf7 : 0x05070c));
+        wireMat.color.setHex(oneClick ? 0x2563eb : (cream ? 0x0f766e : 0x2dd4bf));
         wireMesh.visible = state.wireframe;
         probeMat.color.setHex(cream ? 0xd97706 : 0x38bdf8);
         rebuildMesh();

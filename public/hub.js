@@ -149,8 +149,18 @@ function paintDashboard(data) {
   if (wbHome) wbHome.hidden = true;
   host.hidden = false;
 
-  const galaxyMount = node('div', '', 'galaxy-mount');
-  const children = [galaxyMount];
+  const modeBar = node('div', '', 'overview-mode-bar');
+  for (const [vid, lbl] of [['path', 'เส้นทางการเรียน'], ['galaxy', 'Constellation Map'], ['grid', 'ตารางบทเรียน']]) {
+    const btn = button(lbl, () => {
+      state.overviewView = vid;
+      paintDashboard(state.dashboard);
+    }, 'chip-btn');
+    btn.setAttribute('aria-pressed', String((state.overviewView || 'path') === vid));
+    modeBar.append(btn);
+  }
+
+  const stageMount = node('div', '', 'galaxy-mount');
+  const children = [modeBar, stageMount];
 
   if (safeData) {
     const cards = node('div', '', 'kpi-grid');
@@ -213,8 +223,23 @@ function paintDashboard(data) {
 
   host.replaceChildren(...children);
 
-  if (window.StemGalaxy && state.taxonomy) {
-    window.StemGalaxy.mount(galaxyMount, {
+  if (state.overviewView === 'path' && window.StemLearningPath && state.taxonomy) {
+    window.StemLearningPath.mount(stageMount, {
+      taxonomy: state.taxonomy,
+      dashboard: safeData,
+      activeTarget: state.target,
+      onSelectChapter: (target, nextTab) => choose(target, {}, nextTab),
+      onOpenArena: () => {
+        state.questionSubView = 'arena';
+        choose({}, {}, 'questions');
+      },
+      onOpenArchive: () => {
+        state.questionSubView = 'archive';
+        choose({}, {}, 'questions');
+      }
+    });
+  } else if (window.StemGalaxy && state.taxonomy) {
+    window.StemGalaxy.mount(stageMount, {
       taxonomy: state.taxonomy,
       dashboard: safeData,
       activeTarget: state.target,

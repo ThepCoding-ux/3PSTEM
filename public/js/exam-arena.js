@@ -1,0 +1,695 @@
+(function (host) {
+  const esc = s => (host.StemMath ? host.StemMath.escape(s) : String(s ?? ''));
+  const renderMath = s => (host.StemMath ? host.StemMath.render(s, p => p.replace(/\n/g, '<br>')) : esc(s));
+
+  const STATUS_TH = {
+    idle: 'รออัปโหลด PDF',
+    queued: 'เข้าคิวสกัดอัตโนมัติ…',
+    extracting: 'กำลังสกัดโจทย์และสมการ LaTeX…',
+    completed: 'สกัดลงคลังสำเร็จ',
+    failed: 'สกัดไม่สำเร็จ'
+  };
+
+  function el(tag, cls = '', text = '') {
+    const node = document.createElement(tag);
+    if (cls) node.className = cls;
+    if (text !== '') node.textContent = text;
+    return node;
+  }
+
+  function difficultyTierClass(score) {
+    const n = Number(score);
+    if (!Number.isFinite(n)) return 'is-t2';
+    if (n <= 3.5) return 'is-t1';
+    if (n <= 5.5) return 'is-t2';
+    if (n <= 7.5) return 'is-t3';
+    if (n <= 9.0) return 'is-t4';
+    return 'is-t5';
+  }
+
+  function renderDifficultyBadge(score) {
+    if (!Number.isFinite(Number(score))) return null;
+    const val = Number(score).toFixed(1);
+    return el('span', `diff-badge tabular-num ${difficultyTierClass(val)}`, `Diff ${val}`);
+  }
+
+  function openBookletUploadDialog({ defaultContest = 'posn_camp1', taxonomy, api, requestOptions, message, onCreated }) {
+    const dialog = document.createElement('dialog');
+    dialog.className = 'hub-dialog';
+    dialog.setAttribute('aria-label', 'อัปโหลดชุดข้อสอบ PDF สนามแข่งขัน');
+
+    const titleBar = el('div', 'dialog-title');
+    titleBar.append(el('h2', '', 'อัปโหลดข้อสอบสนามสอบ (สกัดเข้าคลังอัตโนมัติ)'));
+    const closeBtn = el('button', '', 'ปิด');
+    closeBtn.type = 'button';
+    closeBtn.addEventListener('click', () => dialog.close());
+    titleBar.append(closeBtn);
+
+    const form = document.createElement('form');
+    const contests = [
+      ['posn_camp1', 'สอวน. คัดเลือก / ค่าย 1'],
+      ['posn_camp2', 'สอวน. ค่าย 2'],
+      ['tmo', 'คณิตศาสตร์โอลิมปิกแห่งประเทศไทย (TMO)'],
+      ['math_assoc', 'สมาคมคณิตศาสตร์แห่งประเทศไทยฯ'],
+      ['tmc', 'แข่งขันคณิตศาสตร์ TMC'],
+      ['tedet', 'TEDET'],
+      ['mwit_kvis', 'MWIT / KVIS / เตรียมอุดมฯ'],
+      ['alevel_thai', 'A-Level / PAT1'],
+      ['amc_aime', 'AMC / AIME'],
+      ['general', 'สนามสอบทั่วไป']
+    ];
+    const mathChapters = (taxonomy?.subjects || []).find(s => s.id === 'math')?.chapters || [];
+    const chOpts = [['', 'ให้ AI จัดบทให้อัตโนมัติ'], ...mathChapters.map(c => [c.id, c.name_th])];
+
+    form.innerHTML = `
+      <label>ชื่อชุดข้อสอบ <input name="title" required maxlength="180" placeholder="เช่น สอวน. คณิตศาสตร์ ศูนย์ กทม. 2566"></label>
+      <div class="upload-controls">
+        <label>สนามสอบ
+          <select name="contest_name">${contests.map(([id, lbl]) => `<option value="${esc(id)}">${esc(lbl)}</option>`).join('')}</select>
+        </label>
+        <label>ปี พ.ศ./ค.ศ.
+          <input name="exam_year" type="number" min="2500" max="2600" placeholder="2567">
+        </label>
+      </div>
+      <div class="upload-controls">
+        <label>บทเรียนหลัก (ถ้าทราบ)
+          <select name="chapter_id">${chOpts.map(([id, lbl]) => `<option value="${esc(id)}">${esc(lbl)}</option>`).join('')}</select>
+        </label>
+        <label>ช่วงระดับความยาก (1.0 - 10.0)
+          <div class="upload-controls">
+            <input name="difficulty_min" type="number" step="0.5" min="1" max="10" value="4.5" aria-label="ความยากต่ำสุด">
+            <input name="difficulty_max" type="number" step="0.5" min="1" max="10" value="8.0" aria-label="ความยากสูงสุด">
+          </div>
+        </label>
+      </div>
+      <label>ไฟล์ PDF ข้อสอบ (จำเป็น · สูงสุด 25 MB · สกัดอัตโนมัติหลังอัปโหลด)
+        <input name="problem_pdf" type="file" accept="application/pdf" required>
+      </label>
+      <label>ไฟล์ PDF เฉลยละเอียด (ไม่บังคับ)
+        <input name="solution_pdf" type="file" accept="application/pdf">
+      </label>
+      <p id="booklet-upload-status" class="hint" role="status"></p>
+      <div class="tools">
+        <button type="submit" class="primary">สร้างชุดข้อสอบและเริ่มสกัดอัตโนมัติ</button>
+      </div>
+    `;
+    form.elements.contest_name.value = defaultContest;
+
+    form.addEventListener('submit', async e => {
+      e.preventDefault();
+      const statusEl = form.querySelector('#booklet-upload-status');
+      const submitBtn = form.querySelector('button[type="submit"]');
+      const probFile = form.elements.problem_pdf.files?.[0];
+      const solFile = form.elements.solution_pdf.files?.[0];
+      if (!probFile) {
+        statusEl.textContent = 'กรุณาเลือกไฟล์ PDF ข้อสอบ';
+        return;
+      }
+      submitBtn.disabled = true;
+      try {
+        statusEl.textContent = 'กำลังสร้างชุดข้อสอบ…';
+        const payload = {
+          title: form.elements.title.value.trim(),
+          contest_name: form.elements.contest_name.value,
+          exam_year: form.elements.exam_year.value ? Number(form.elements.exam_year.value) : null,
+          chapter_id: form.elements.chapter_id.value || null,
+          difficulty_min: Number(form.elements.difficulty_min.value || 4.0),
+          difficulty_max: Number(form.elements.difficulty_max.value || 8.0)
+        };
+        const created = await api('/booklets', requestOptions('POST', payload));
+        const bid = created.booklet.id;
+
+        if (solFile) {
+          statusEl.textContent = 'กำลังอัปโหลด PDF เฉลยละเอียด…';
+          const rSol = await fetch(`/bff/booklets/${bid}/upload?kind=solution&auto_extract=0`, {
+            method: 'POST',
+            headers: { 'content-type': 'application/pdf' },
+            body: solFile
+          });
+          if (!rSol.ok) throw new Error('UPLOAD_SOLUTION_FAILED');
+        }
+
+        statusEl.textContent = 'กำลังอัปโหลด PDF ข้อสอบและเข้าคิวสกัดอัตโนมัติ…';
+        const rProb = await fetch(`/bff/booklets/${bid}/upload?kind=problem&auto_extract=1`, {
+          method: 'POST',
+          headers: { 'content-type': 'application/pdf' },
+          body: probFile
+        });
+        if (!rProb.ok) {
+          const errData = await rProb.json().catch(() => ({}));
+          throw new Error(errData.error || 'UPLOAD_PROBLEM_FAILED');
+        }
+
+        dialog.close();
+        onCreated?.(bid);
+      } catch (err) {
+        statusEl.textContent = message ? message(err) : err.message;
+      } finally {
+        submitBtn.disabled = false;
+      }
+    });
+
+    dialog.append(titleBar, form);
+    document.body.append(dialog);
+    dialog.addEventListener('close', () => dialog.remove(), { once: true });
+    dialog.showModal();
+  }
+
+  async function renderArena(container, { api, requestOptions, message, taxonomy, onPracticeQuestion, onRefresh }) {
+    let activeBookletId = null;
+    let readerTab = 'problem';
+    let pollTimer = null;
+
+    const shell = el('div', 'arena-shell');
+    container.replaceChildren(shell);
+
+    async function loadList() {
+      if (pollTimer) { clearTimeout(pollTimer); pollTimer = null; }
+      const data = await api('/booklets');
+      const contests = data.contests || [];
+      const booklets = data.booklets || [];
+
+      if (activeBookletId) {
+        await renderBookletReader(activeBookletId);
+        return;
+      }
+
+      // Left Book Cover Sidebar
+      const cover = el('aside', 'arena-cover');
+      const totalQ = booklets.reduce((n, b) => n + (b.question_count || 0), 0);
+      cover.innerHTML = `
+        <div class="arena-book-emblem">
+          <span class="pill-tag">3PSTEM Exam Arena</span>
+          <h2>คลังข้อสอบ PDF และสนามแข่งขัน</h2>
+          <p class="hint">อัปโหลดไฟล์ PDF ข้อสอบจากสนามจริง ระบบจะอ่าน text layer และสกัดข้อสอบ + เฉลย LaTeX เข้าคลังฝึกให้อัตโนมัติทันที</p>
+        </div>
+        <dl class="telemetry-grid">
+          <div class="telemetry-cell"><dt>ชุดข้อสอบ PDF</dt><dd class="tabular-num">${booklets.length}</dd></div>
+          <div class="telemetry-cell"><dt>ข้อที่สกัดแล้ว</dt><dd class="tabular-num">${totalQ}</dd></div>
+        </dl>
+      `;
+      const mainUploadBtn = el('button', 'primary', '+ อัปโหลดข้อสอบ PDF ใหม่');
+      mainUploadBtn.type = 'button';
+      mainUploadBtn.addEventListener('click', () => {
+        openBookletUploadDialog({
+          taxonomy, api, requestOptions, message,
+          onCreated: bid => { activeBookletId = bid; readerTab = 'extracted'; loadList(); onRefresh?.(); }
+        });
+      });
+      cover.append(mainUploadBtn);
+
+      // Right Contest Groups
+      const groups = el('div', 'arena-groups');
+      const grouped = new Map();
+      for (const b of booklets) {
+        const key = b.contest_name || 'general';
+        if (!grouped.has(key)) grouped.set(key, []);
+        grouped.get(key).push(b);
+      }
+
+      for (const c of contests) {
+        const cBooklets = grouped.get(c.id) || [];
+        const card = el('section', 'arena-contest-card');
+        card.style.setProperty('--contest-accent', c.accent || '#2563eb');
+
+        const head = el('div', 'arena-contest-head');
+        const info = el('div', '');
+        info.innerHTML = `
+          <div class="lp-node-meta">
+            <span class="pill-tag">${esc(c.badge || c.id)}</span>
+            <span class="pill-tag is-subtle tabular-num">Diff ${c.default_diff[0].toFixed(1)}–${c.default_diff[1].toFixed(1)}</span>
+          </div>
+          <h3>${esc(c.name_th)}</h3>
+          <small class="hint">${esc(c.name)}</small>
+        `;
+        const headBtns = el('div', 'tools');
+        if (c.url) {
+          const extLink = document.createElement('a');
+          extLink.href = c.url;
+          extLink.target = '_blank';
+          extLink.rel = 'noopener noreferrer';
+          extLink.className = 'button';
+          extLink.textContent = 'แหล่งข้อสอบทางการ';
+          headBtns.append(extLink);
+        }
+        const addForContest = el('button', 'primary', '+ อัปโหลด PDF');
+        addForContest.type = 'button';
+        addForContest.addEventListener('click', () => {
+          openBookletUploadDialog({
+            defaultContest: c.id, taxonomy, api, requestOptions, message,
+            onCreated: bid => { activeBookletId = bid; readerTab = 'extracted'; loadList(); onRefresh?.(); }
+          });
+        });
+        headBtns.append(addForContest);
+        head.append(info, headBtns);
+        card.append(head);
+
+        if (cBooklets.length) {
+          const list = el('div', 'arena-booklet-list');
+          for (const b of cBooklets) {
+            const row = el('div', 'arena-booklet-row');
+            const meta = el('div', '');
+            meta.append(
+              el('strong', '', b.title),
+              el('div', 'lp-node-meta')
+            );
+            const sub = meta.querySelector('.lp-node-meta');
+            if (b.exam_year) sub.append(el('span', 'pill-tag is-subtle tabular-num', `ปี ${b.exam_year}`));
+            sub.append(el('span', 'pill-tag is-subtle', STATUS_TH[b.extraction_status] || b.extraction_status));
+            sub.append(el('span', 'pill-tag tabular-num', `${b.question_count || 0} ข้อ`));
+            const openBtn = el('button', '', 'เปิดอ่านข้อสอบ / เฉลย');
+            openBtn.type = 'button';
+            openBtn.addEventListener('click', () => {
+              activeBookletId = b.id;
+              readerTab = 'problem';
+              loadList();
+            });
+            row.append(meta, openBtn);
+            list.append(row);
+          }
+          card.append(list);
+        } else {
+          card.append(el('p', 'hint', 'ยังไม่มีชุดข้อสอบในหมวดนี้ — ดาวน์โหลด PDF จากแหล่งทางการแล้วอัปโหลดได้ทันที'));
+        }
+        groups.append(card);
+      }
+
+      // Custom/general booklets not in catalog
+      const knownIds = new Set(contests.map(c => c.id));
+      const extras = booklets.filter(b => !knownIds.has(b.contest_name));
+      if (extras.length) {
+        const card = el('section', 'arena-contest-card');
+        card.append(el('h3', '', 'ชุดข้อสอบทั่วไปที่อัปโหลดเอง'));
+        const list = el('div', 'arena-booklet-list');
+        for (const b of extras) {
+          const row = el('div', 'arena-booklet-row');
+          row.append(el('strong', '', b.title));
+          const openBtn = el('button', '', 'เปิดอ่าน');
+          openBtn.type = 'button';
+          openBtn.addEventListener('click', () => { activeBookletId = b.id; readerTab = 'problem'; loadList(); });
+          row.append(openBtn);
+          list.append(row);
+        }
+        card.append(list);
+        groups.append(card);
+      }
+
+      const layout = el('div', 'arena-layout');
+      layout.append(cover, groups);
+      shell.replaceChildren(layout);
+    }
+
+    async function renderBookletReader(bid) {
+      if (pollTimer) { clearTimeout(pollTimer); pollTimer = null; }
+      const detail = await api(`/booklets/${bid}`);
+      const b = detail.booklet;
+      const questions = detail.questions || [];
+
+      const reader = el('div', 'dual-reader');
+      const topBar = el('div', 'tools');
+      const backBtn = el('button', '', 'กลับหน้ารวมสนามสอบ');
+      backBtn.type = 'button';
+      backBtn.addEventListener('click', () => { activeBookletId = null; loadList(); });
+
+      const statusBadge = el('span', 'pill-tag', STATUS_TH[b.extraction_status] || b.extraction_status);
+      const reExtractBtn = el('button', '', 'สกัดโจทย์อีกครั้ง');
+      reExtractBtn.type = 'button';
+      reExtractBtn.addEventListener('click', async () => {
+        reExtractBtn.disabled = true;
+        try {
+          await api(`/booklets/${bid}/extract`, requestOptions('POST', { sync: false }));
+          await renderBookletReader(bid);
+        } finally {
+          reExtractBtn.disabled = false;
+        }
+      });
+
+      const delBtn = el('button', 'btn-quiet', 'ลบชุดข้อสอบ');
+      delBtn.type = 'button';
+      delBtn.addEventListener('click', async () => {
+        if (!window.confirm(`ยืนยันการลบชุดข้อสอบ "${b.title}" หรือไม่? (โจทย์ที่เข้าคลังแล้วจะยังคงอยู่)`)) return;
+        await api(`/booklets/${bid}`, { method: 'DELETE' });
+        activeBookletId = null;
+        await loadList();
+        onRefresh?.();
+      });
+
+      topBar.append(backBtn, el('h2', '', b.title), statusBadge, reExtractBtn, delBtn);
+      if (b.extraction_error) {
+        topBar.append(el('p', 'callout is-danger', b.extraction_error));
+      }
+
+      const tabs = el('div', 'dual-tabs');
+      for (const [tid, tLabel] of [
+        ['problem', `ข้อสอบ PDF (${b.problem_pages || 0} หน้า)`],
+        ['solution', `เฉลยละเอียด PDF (${b.solution_pages || 0} หน้า)`],
+        ['extracted', `โจทย์ที่สกัดลงคลัง (${questions.length})`]
+      ]) {
+        const tabBtn = el('button', 'chip-btn', tLabel);
+        tabBtn.type = 'button';
+        tabBtn.setAttribute('aria-pressed', String(readerTab === tid));
+        tabBtn.addEventListener('click', () => {
+          readerTab = tid;
+          renderBookletReader(bid);
+        });
+        tabs.append(tabBtn);
+      }
+
+      const stage = el('div', 'dual-stage');
+      if (readerTab === 'problem') {
+        if (b.problem_pdf_path) {
+          const frame = document.createElement('iframe');
+          frame.className = 'pdf-frame';
+          frame.src = `/bff/booklets/${bid}/pdf/problem`;
+          frame.title = `${b.title} - Problem PDF`;
+          stage.append(frame);
+        } else {
+          stage.append(el('p', 'hint', 'ยังไม่ได้อัปโหลดไฟล์ PDF ข้อสอบ'));
+        }
+      } else if (readerTab === 'solution') {
+        if (b.solution_pdf_path) {
+          const frame = document.createElement('iframe');
+          frame.className = 'pdf-frame';
+          frame.src = `/bff/booklets/${bid}/pdf/solution`;
+          frame.title = `${b.title} - Solution PDF`;
+          stage.append(frame);
+        } else {
+          const box = el('div', 'callout');
+          box.append(el('p', '', 'ยังไม่มีไฟล์ PDF เฉลยละเอียด — สามารถอัปโหลดเพิ่มภายหลังได้ทันที'));
+          const inp = document.createElement('input');
+          inp.type = 'file';
+          inp.accept = 'application/pdf';
+          const upBtn = el('button', 'primary', 'อัปโหลด PDF เฉลย');
+          upBtn.type = 'button';
+          upBtn.addEventListener('click', async () => {
+            const f = inp.files?.[0];
+            if (!f) return;
+            upBtn.disabled = true;
+            await fetch(`/bff/booklets/${bid}/upload?kind=solution&auto_extract=0`, {
+              method: 'POST',
+              headers: { 'content-type': 'application/pdf' },
+              body: f
+            });
+            await renderBookletReader(bid);
+          });
+          box.append(inp, upBtn);
+          stage.append(box);
+        }
+      } else {
+        if (!questions.length) {
+          const hintText = ['queued', 'extracting'].includes(b.extraction_status)
+            ? 'กำลังสกัดโจทย์อัตโนมัติในเบื้องหลัง กรุณารอสักครู่…'
+            : 'ยังไม่มีโจทย์ที่สกัดได้ ลองกดปุ่ม "สกัดโจทย์อีกครั้ง"';
+          stage.append(el('p', 'hint', hintText));
+        } else {
+          const list = el('ol', 'question-list');
+          for (const q of questions) {
+            const li = el('li', '');
+            const meta = el('div', 'question-meta');
+            const badge = renderDifficultyBadge(q.difficulty_score);
+            if (badge) meta.append(badge);
+            if (q.stem_chapter_id) meta.append(el('span', 'pill-tag is-subtle', q.stem_chapter_id));
+            if (q.answer) meta.append(el('span', 'pill-tag is-subtle', `คำตอบ: ${q.answer}`));
+
+            const body = el('div', '');
+            body.innerHTML = `<h3>${esc(q.title || 'โจทย์')}</h3><div>${renderMath(q.content)}</div>` +
+              (q.choices?.length ? `<ol type="A">${q.choices.map(c => `<li>${renderMath(c)}</li>`).join('')}</ol>` : '');
+
+            li.append(meta, body);
+            if (q.explanation) {
+              const det = document.createElement('details');
+              det.innerHTML = `<summary>เฉลยละเอียด (LaTeX)</summary><div class="callout">${renderMath(q.explanation)}</div>`;
+              li.append(det);
+            }
+            if (onPracticeQuestion) {
+              const go = el('button', 'primary', 'เปิดทำโจทย์ข้อนี้ในคลัง');
+              go.type = 'button';
+              go.addEventListener('click', () => onPracticeQuestion(q));
+              li.append(go);
+            }
+            list.append(li);
+          }
+          stage.append(list);
+        }
+      }
+
+      reader.append(topBar, tabs, stage);
+      shell.replaceChildren(reader);
+
+      if (['queued', 'extracting'].includes(b.extraction_status)) {
+        pollTimer = setTimeout(() => {
+          if (shell.isConnected && activeBookletId === bid) renderBookletReader(bid).catch(() => {});
+        }, 2500);
+      }
+    }
+
+    await loadList();
+  }
+
+  async function renderArchive(container, { api, requestOptions, message, taxonomy, onPromoted }) {
+    const filter = {
+      q: '',
+      source: '',
+      chapter_id: '',
+      diff_min: '',
+      diff_max: '',
+      offset: 0
+    };
+
+    const shell = el('div', 'archive-shell');
+    container.replaceChildren(shell);
+
+    const statsBox = el('div', 'archive-hero-stats');
+    const controlsBox = el('div', 'archive-controls');
+    const listBox = el('div', 'archive-results');
+    shell.append(statsBox, controlsBox, listBox);
+
+    const diffTiers = [
+      ['', '', 'ทุกระดับ (1.0–10.0)'],
+      ['1.0', '3.5', '1.0–3.5 พื้นฐาน'],
+      ['3.6', '5.5', '3.6–5.5 มาตรฐาน'],
+      ['5.6', '7.5', '5.6–7.5 แข่งขัน / สมาคม'],
+      ['7.6', '9.0', '7.6–9.0 สอวน. / AIME'],
+      ['9.1', '10.0', '9.1–10.0 TMO / IMO']
+    ];
+
+    async function loadStatsAndControls() {
+      const stats = await api('/archive/stats');
+      statsBox.replaceChildren();
+      controlsBox.replaceChildren();
+
+      if (!stats.available || stats.total === 0) {
+        const empty = el('section', 'callout');
+        empty.innerHTML = `
+          <h3>คลัง NuminaMath-CoT 860K ยังไม่ได้นำเข้าในเครื่องนี้</h3>
+          <p class="hint">บน Proxmox สามารถสตรีมทั้ง 859,594 ข้อจาก Hugging Face เข้า <code>numina_archive.db</code> และคัดข้อสอบแข่งขันเข้าคลังหลักด้วยคำสั่งนี้:</p>
+          <pre class="prompt-pre">python3 scripts/import-hf-math.py --dataset project-numina/NuminaMath-CoT --archive-db ./data/numina_archive.db --active-db ./data/3pmock_v5.db --promote-core --core-limit 25000</pre>
+        `;
+        const pullBtn = el('button', 'primary', 'ทดสอบดึง 500 ข้อแรกจาก Hugging Face');
+        pullBtn.type = 'button';
+        const statusTxt = el('span', 'hint', '');
+        pullBtn.addEventListener('click', async () => {
+          pullBtn.disabled = true;
+          statusTxt.textContent = 'กำลังเชื่อมต่อ Hugging Face…';
+          try {
+            await api('/archive/pull-hf', requestOptions('POST', {
+              dataset: 'project-numina/NuminaMath-CoT',
+              limit: 500,
+              promote_core: true,
+              core_limit: 100
+            }));
+            const check = async () => {
+              const st = await api('/archive/pull-status');
+              if (st.pull?.status === 'running') {
+                statusTxt.textContent = 'กำลังดาวน์โหลดและจัดหมวดหมู่…';
+                setTimeout(check, 2000);
+              } else if (st.pull?.status === 'completed') {
+                statusTxt.textContent = `นำเข้าสำเร็จ ${st.pull.inserted} ข้อ`;
+                await loadStatsAndControls();
+                await runSearch();
+              } else if (st.pull?.status === 'failed') {
+                statusTxt.textContent = `ไม่สำเร็จ: ${st.pull.error}`;
+                pullBtn.disabled = false;
+              }
+            };
+            setTimeout(check, 1500);
+          } catch (err) {
+            statusTxt.textContent = message ? message(err) : err.message;
+            pullBtn.disabled = false;
+          }
+        });
+        empty.append(pullBtn, ' ', statusTxt);
+        statsBox.append(empty);
+        return;
+      }
+
+      const kpi = el('div', 'kpi-grid');
+      for (const [k, v] of [
+        ['โจทย์ใน Archive (FTS5)', Number(stats.total).toLocaleString('th-TH')],
+        ['โปรโมตเข้าคลังฝึกแล้ว', Number(stats.promoted || 0).toLocaleString('th-TH')],
+        ['จำนวนหมวดย่อย/แหล่ง', String((stats.by_source || []).length)]
+      ]) {
+        const card = el('article', 'hub-kpi');
+        card.append(el('h3', '', k), el('strong', 'tabular-num', v));
+        kpi.append(card);
+      }
+      statsBox.append(kpi);
+
+      const form = document.createElement('form');
+      form.className = 'filters';
+      const srcOpts = ['<option value="">ทุกแหล่งข้อมูล</option>', ...(stats.by_source || []).map(s => `<option value="${esc(s.source)}">${esc(s.source)} (${Number(s.count).toLocaleString('th-TH')})</option>`)].join('');
+      const chOpts = ['<option value="">ทุกบทคณิตศาสตร์</option>', ...(stats.by_chapter || []).map(c => `<option value="${esc(c.chapter_id)}">${esc(c.label_th || c.chapter_id)} (${Number(c.count).toLocaleString('th-TH')})</option>`)].join('');
+      form.innerHTML = `
+        <input type="search" name="q" placeholder="ค้นหาด้วย FTS5 (เช่น modular, triangle, integral)…" aria-label="ค้นหา Archive">
+        <select name="source" aria-label="แหล่งข้อสอบ">${srcOpts}</select>
+        <select name="chapter_id" aria-label="บทเรียน">${chOpts}</select>
+        <button type="submit" class="primary">ค้นหาคลัง</button>
+      `;
+      form.elements.q.value = filter.q;
+      form.elements.source.value = filter.source;
+      form.elements.chapter_id.value = filter.chapter_id;
+      form.addEventListener('submit', e => {
+        e.preventDefault();
+        filter.q = form.elements.q.value.trim();
+        filter.source = form.elements.source.value;
+        filter.chapter_id = form.elements.chapter_id.value;
+        filter.offset = 0;
+        runSearch();
+      });
+
+      const tierBar = el('div', 'diff-tier-bar');
+      for (const [dMin, dMax, lbl] of diffTiers) {
+        const chip = el('button', 'chip-btn', lbl);
+        chip.type = 'button';
+        chip.setAttribute('aria-pressed', String(filter.diff_min === dMin && filter.diff_max === dMax));
+        chip.addEventListener('click', () => {
+          filter.diff_min = dMin;
+          filter.diff_max = dMax;
+          filter.offset = 0;
+          tierBar.querySelectorAll('button').forEach(b => b.setAttribute('aria-pressed', 'false'));
+          chip.setAttribute('aria-pressed', 'true');
+          runSearch();
+        });
+        tierBar.append(chip);
+      }
+
+      const bulkRow = el('div', 'tools');
+      const bulkBtn = el('button', 'primary', 'โปรโมตชุดที่กรองเข้าคลังฝึก (สูงสุด 50 ข้อ)');
+      bulkBtn.type = 'button';
+      const bulkStatus = el('span', 'hint', '');
+      bulkBtn.addEventListener('click', async () => {
+        bulkBtn.disabled = true;
+        try {
+          const res = await api('/archive/promote', requestOptions('POST', {
+            filter: {
+              q: filter.q,
+              source: filter.source,
+              chapter_id: filter.chapter_id,
+              ...(filter.diff_min ? { diff_min: Number(filter.diff_min) } : {}),
+              ...(filter.diff_max ? { diff_max: Number(filter.diff_max) } : {})
+            },
+            limit: 50
+          }));
+          bulkStatus.textContent = `เพิ่มเข้าคลัง ${res.promoted_count} ข้อ (ซ้ำข้าม ${res.skipped_duplicates} ข้อ)`;
+          await loadStatsAndControls();
+          await runSearch();
+          onPromoted?.();
+        } finally {
+          bulkBtn.disabled = false;
+        }
+      });
+      bulkRow.append(bulkBtn, bulkStatus);
+
+      controlsBox.append(form, tierBar, bulkRow);
+      await runSearch();
+    }
+
+    async function runSearch(append = false) {
+      const sp = new URLSearchParams();
+      if (filter.q) sp.set('q', filter.q);
+      if (filter.source) sp.set('source', filter.source);
+      if (filter.chapter_id) sp.set('chapter_id', filter.chapter_id);
+      if (filter.diff_min) sp.set('diff_min', filter.diff_min);
+      if (filter.diff_max) sp.set('diff_max', filter.diff_max);
+      sp.set('limit', '20');
+      sp.set('offset', String(filter.offset));
+
+      const data = await api('/archive/search?' + sp.toString());
+      if (!append) listBox.replaceChildren();
+      if (!data.available) return;
+
+      if (!data.items.length && !append) {
+        listBox.append(el('p', 'hint', 'ไม่พบข้อสอบที่ตรงกับคำค้นหรือระดับความยากนี้'));
+        return;
+      }
+
+      if (!append) {
+        listBox.append(el('p', 'hint tabular-num', `พบทั้งหมด ${Number(data.total).toLocaleString('th-TH')} ข้อ`));
+      }
+
+      for (const item of data.items) {
+        const card = el('article', 'archive-card');
+        const meta = el('div', 'question-meta');
+        const badge = renderDifficultyBadge(item.difficulty_score);
+        if (badge) meta.append(badge);
+        meta.append(
+          el('span', 'pill-tag is-subtle', item.source),
+          el('span', 'pill-tag is-subtle', item.chapter_label_th || item.chapter_id)
+        );
+        if (item.answer) {
+          const ansPill = el('span', 'pill-tag', '');
+          ansPill.innerHTML = `คำตอบ: ${renderMath(item.answer)}`;
+          meta.append(ansPill);
+        }
+
+        const body = el('div', 'archive-problem-body');
+        body.innerHTML = renderMath(item.content);
+        card.append(meta, body);
+
+        if (item.explanation) {
+          const det = document.createElement('details');
+          det.innerHTML = `<summary>ดูวิธีทำทีละขั้น (CoT Solution)</summary><div class="callout">${renderMath(item.explanation)}</div>`;
+          card.append(det);
+        }
+
+        const actions = el('div', 'tools');
+        if (item.promoted_question_id) {
+          actions.append(el('span', 'pill-tag', `อยู่ในคลังแล้ว (#${item.promoted_question_id})`));
+        } else {
+          const promBtn = el('button', 'primary', 'นำเข้าคลังฝึก');
+          promBtn.type = 'button';
+          promBtn.addEventListener('click', async () => {
+            promBtn.disabled = true;
+            try {
+              const res = await api('/archive/promote', requestOptions('POST', { ids: [item.id] }));
+              promBtn.replaceWith(el('span', 'pill-tag', `นำเข้าแล้ว (#${res.question_ids?.[0] || 'OK'})`));
+              onPromoted?.();
+            } catch (err) {
+              promBtn.disabled = false;
+              actions.append(el('small', 'hint', message ? message(err) : err.message));
+            }
+          });
+          actions.append(promBtn);
+        }
+        card.append(actions);
+        listBox.append(card);
+      }
+
+      const oldMore = listBox.querySelector('.archive-more-btn');
+      if (oldMore) oldMore.remove();
+      if (data.has_more) {
+        const more = el('button', 'archive-more-btn', 'แสดงเพิ่มอีก 20 ข้อ');
+        more.type = 'button';
+        more.addEventListener('click', () => {
+          filter.offset += 20;
+          runSearch(true);
+        });
+        listBox.append(more);
+      }
+    }
+
+    await loadStatsAndControls();
+  }
+
+  host.StemExamArena = { renderArena, renderArchive, renderDifficultyBadge };
+})(window);

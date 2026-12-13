@@ -43,6 +43,28 @@
   --shadow-float: 0 10px 28px rgba(31, 27, 22, 0.12);
 }
 
+:root[data-theme="oneclick"] {
+  color-scheme: light;
+  --void: #f1f5f9;
+  --canvas: #ffffff;
+  --surface: #ffffff;
+  --raised: #f8fafc;
+  --text: #0f172a;
+  --secondary: #475569;
+  --muted: #64748b;
+  --accent: #2563eb;
+  --accent-ink: #ffffff;
+  --cyan: #0284c7;
+  --border: #e2e8f0;
+  --border-strong: #cbd5e1;
+  --positive: #16a34a;
+  --warning: #d97706;
+  --negative: #dc2626;
+  --glass: rgba(255, 255, 255, 0.92);
+  --glass-lens: rgba(37, 99, 235, 0.10);
+  --shadow-float: 0 12px 32px rgba(15, 23, 42, 0.08);
+}
+
 :root {
   --font-sans: "Plus Jakarta Sans", "IBM Plex Sans Thai", system-ui, sans-serif;
   --font-body: "IBM Plex Sans Thai", "Plus Jakarta Sans", system-ui, sans-serif;
@@ -1455,6 +1477,318 @@ label > :is(input, select, textarea) {
 }
 
 /* =========================================================================
+   v3.1 OneClickMath UX/UI: Learning Path, Lesson TOC, Exam Arena & Archive
+   ========================================================================= */
+.overview-mode-bar {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 8px;
+  align-items: center;
+  margin-bottom: 16px;
+}
+
+.learning-path-shell {
+  display: grid;
+  gap: 20px;
+}
+
+.lp-subject-bar,
+.diff-tier-bar,
+.lp-actions,
+.lp-hero-actions,
+.lp-node-meta,
+.lp-node-stats,
+.dual-tabs {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 8px;
+  align-items: center;
+}
+
+.lp-hero {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr) auto;
+  gap: 20px;
+  align-items: center;
+  padding: 20px 24px;
+  border-radius: var(--radius-lg);
+  background: var(--surface);
+  border: 1px solid var(--border-strong);
+  box-shadow: var(--shadow-float);
+}
+
+.lp-hero-copy h2 {
+  margin: 8px 0 4px;
+  font-size: clamp(19px, 2vw, 24px);
+}
+
+.lp-progress-wrap {
+  display: grid;
+  gap: 6px;
+  margin-top: 12px;
+  max-width: 420px;
+}
+
+.lp-progress {
+  height: 8px;
+  border-radius: 999px;
+  background: var(--raised);
+  overflow: hidden;
+  border: 1px solid var(--border);
+}
+
+.lp-progress-fill {
+  height: 100%;
+  background: var(--accent);
+  border-radius: 999px;
+  transition: width 320ms var(--ease);
+}
+
+.lp-track {
+  display: grid;
+  gap: 16px;
+}
+
+.lp-node {
+  display: grid;
+  grid-template-columns: 44px minmax(0, 1fr);
+  gap: 16px;
+  align-items: stretch;
+}
+
+.lp-rail {
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+}
+
+.lp-node-circle {
+  width: 40px;
+  height: 40px;
+  border-radius: 999px;
+  display: grid;
+  place-items: center;
+  font-weight: 600;
+  font-size: 13px;
+  background: var(--surface);
+  border: 2px solid var(--node-accent, var(--accent));
+  color: var(--text);
+  flex-shrink: 0;
+}
+
+.lp-node.is-current .lp-node-circle {
+  background: var(--node-accent, var(--accent));
+  color: #ffffff;
+}
+
+.lp-connector {
+  width: 2px;
+  flex: 1;
+  min-height: 20px;
+  margin-top: 6px;
+  background: var(--border-strong);
+}
+
+.lp-node-card {
+  padding: 16px 20px;
+  border-radius: var(--radius-lg);
+  background: var(--surface);
+  border: 1px solid var(--border);
+  display: grid;
+  gap: 12px;
+  transition: border-color 180ms var(--ease), transform 180ms var(--ease);
+}
+
+.lp-node.is-current .lp-node-card,
+.lp-node-card:hover {
+  border-color: var(--accent);
+}
+
+.lp-node-head {
+  display: flex;
+  justify-content: space-between;
+  align-items: flex-start;
+  gap: 12px;
+  flex-wrap: wrap;
+}
+
+.lp-node-head h3 {
+  margin: 4px 0 2px;
+  font-size: 17px;
+}
+
+/* Lesson Sticky TOC + Floating Bar */
+.note-reader-layout {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr) 248px;
+  gap: 20px;
+  align-items: start;
+}
+
+.note-toc-sidebar {
+  position: sticky;
+  top: 72px;
+  padding: 16px;
+  border-radius: var(--radius-lg);
+  background: var(--surface);
+  border: 1px solid var(--border);
+  display: grid;
+  gap: 8px;
+}
+
+.note-toc-sidebar h3 {
+  margin: 0;
+  font-size: 14px;
+  color: var(--secondary);
+}
+
+.note-toc-list {
+  list-style: none;
+  margin: 0;
+  padding: 0;
+  display: grid;
+  gap: 6px;
+}
+
+.note-toc-link {
+  display: block;
+  padding: 6px 10px;
+  border-radius: var(--radius-sm);
+  font-size: 13px;
+  color: var(--secondary);
+  border-left: 2px solid transparent;
+}
+
+.note-toc-link:hover {
+  background: var(--raised);
+  color: var(--text);
+  border-left-color: var(--accent);
+  text-decoration: none;
+}
+
+.note-floating-bar {
+  position: sticky;
+  bottom: 16px;
+  display: flex;
+  flex-wrap: wrap;
+  gap: 8px;
+  align-items: center;
+  padding: 10px 16px;
+  margin-top: 20px;
+  border-radius: var(--radius-lg);
+  background: var(--glass);
+  backdrop-filter: blur(12px);
+  border: 1px solid var(--border-strong);
+  box-shadow: var(--shadow-float);
+  z-index: 20;
+}
+
+/* Exam Arena & Dual-Tab Reader */
+.arena-shell,
+.archive-shell {
+  display: grid;
+  gap: 20px;
+}
+
+.arena-layout {
+  display: grid;
+  grid-template-columns: 296px minmax(0, 1fr);
+  gap: 20px;
+  align-items: start;
+}
+
+.arena-cover {
+  position: sticky;
+  top: 72px;
+  padding: 20px;
+  border-radius: var(--radius-lg);
+  background: var(--surface);
+  border: 1px solid var(--border-strong);
+  display: grid;
+  gap: 16px;
+}
+
+.arena-book-emblem h2 {
+  margin: 8px 0 6px;
+  font-size: 19px;
+}
+
+.arena-groups,
+.archive-results {
+  display: grid;
+  gap: 16px;
+}
+
+.arena-contest-card,
+.archive-card {
+  padding: 18px 20px;
+  border-radius: var(--radius-lg);
+  background: var(--surface);
+  border: 1px solid var(--border);
+  border-left: 4px solid var(--contest-accent, var(--accent));
+  display: grid;
+  gap: 12px;
+}
+
+.arena-contest-head {
+  display: flex;
+  justify-content: space-between;
+  align-items: flex-start;
+  gap: 12px;
+  flex-wrap: wrap;
+}
+
+.arena-contest-head h3 {
+  margin: 4px 0 2px;
+}
+
+.arena-booklet-list {
+  display: grid;
+  gap: 8px;
+}
+
+.arena-booklet-row {
+  display: flex;
+  justify-content: space-between;
+  align-items: center;
+  gap: 12px;
+  flex-wrap: wrap;
+  padding: 10px 12px;
+  border-radius: var(--radius-md);
+  background: var(--raised);
+  border: 1px solid var(--border);
+}
+
+.dual-reader {
+  display: grid;
+  gap: 16px;
+}
+
+.pdf-frame {
+  width: 100%;
+  height: min(78vh, 840px);
+  border: 1px solid var(--border-strong);
+  border-radius: var(--radius-md);
+  background: #ffffff;
+}
+
+/* Difficulty 1.0 - 10.0 Tier Badges */
+.diff-badge {
+  display: inline-flex;
+  align-items: center;
+  padding: 2px 10px;
+  border-radius: 999px;
+  font-size: 12px;
+  font-weight: 600;
+  border: 1px solid currentColor;
+}
+.diff-badge.is-t1 { color: #16a34a; background: rgba(22, 163, 74, 0.12); }
+.diff-badge.is-t2 { color: #2563eb; background: rgba(37, 99, 235, 0.12); }
+.diff-badge.is-t3 { color: #d97706; background: rgba(217, 119, 6, 0.12); }
+.diff-badge.is-t4 { color: #db2777; background: rgba(219, 39, 119, 0.12); }
+.diff-badge.is-t5 { color: #dc2626; background: rgba(220, 38, 38, 0.14); }
+
+/* =========================================================================
    Responsive Breakpoints
    ========================================================================= */
 @media (max-width: 960px) {
@@ -1475,7 +1809,8 @@ label > :is(input, select, textarea) {
     opacity: 1;
     pointer-events: auto;
   }
-  .galaxy-shell, .lab-workbench { grid-template-columns: minmax(0, 1fr); }
+  .galaxy-shell, .lab-workbench, .lp-hero, .note-reader-layout, .arena-layout { grid-template-columns: minmax(0, 1fr); }
+  .note-toc-sidebar, .arena-cover { position: static; }
   .masthead {
     grid-template-columns: auto auto;
     row-gap: 8px;
@@ -1502,7 +1837,8 @@ label > :is(input, select, textarea) {
 @media print {
   @page { size: A4; margin: 18mm; }
   body, main { background: #ffffff; color: #172224; padding: 0; max-width: none; }
-  .masthead, .shelf, .chapter-head, .tools, #uploads, #status, dialog, .copilot-drawer { display: none !important; }
-  .workspace { display: block; }
+  .masthead, .shelf, .chapter-head, .tools, #uploads, #status, dialog, .copilot-drawer,
+  .note-toc-sidebar, .note-floating-bar, .overview-mode-bar, .dual-tabs { display: none !important; }
+  .workspace, .note-reader-layout { display: block; }
   .callout { break-inside: avoid-page; background: #ffffff !important; border-left: 2px solid #456767; }
 }

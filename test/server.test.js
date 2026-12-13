@@ -58,12 +58,12 @@ test('health, status, widget-sandbox.html and sandbox-libs are served with safe 
   const health = await request(baseUrl, 'GET', '/health');
   assert.equal(health.status, 200);
   assert.equal(health.body.service, '3PSTEM');
-  assert.equal(health.body.version, '3.0.0');
+  assert.equal(health.body.version, '3.1.0');
 
   const status = await request(baseUrl, 'GET', '/api/status');
   assert.equal(status.status, 200);
   assert.equal(status.body.sso, true);
-  assert.equal(status.body.version, '3.0.0');
+  assert.equal(status.body.version, '3.1.0');
   assert.equal(status.body.portal_widget_url, 'https://cdn.nexus.test/public/nexus-noggon.js');
   assert.match(status.headers['content-security-policy'], /script-src 'self' https:\/\/nexus\.test https:\/\/cdn\.nexus\.test/);
 
@@ -142,6 +142,8 @@ test('SSO fails closed, serves Phase 2 & 3 frontend modules behind SSO, and BFF 
     '/js/circuit-sim.js',
     '/js/mock-paper.js',
     '/js/galaxy.js',
+    '/js/learning-path.js',
+    '/js/exam-arena.js',
     '/js/copilot.js',
     '/canvas.js',
     '/diagrams.js',
@@ -172,12 +174,30 @@ test('SSO fails closed, serves Phase 2 & 3 frontend modules behind SSO, and BFF 
     ['DELETE', '/bff/taxonomy/subjects/astronomy', undefined],
     ['POST', '/bff/taxonomy/auto-sync', { create_missing: true }],
     ['POST', '/bff/bulk-import', { items: [] }],
-    ['DELETE', '/bff/resources/11111111-1111-4111-8111-111111111111', undefined]
+    ['DELETE', '/bff/resources/11111111-1111-4111-8111-111111111111', undefined],
+    ['GET', '/bff/archive/stats', undefined],
+    ['GET', '/bff/archive/search?q=modulo', undefined],
+    ['GET', '/bff/archive/pull-status', undefined],
+    ['POST', '/bff/archive/promote', { ids: [1] }],
+    ['POST', '/bff/archive/pull-hf', { dataset: 'project-numina/NuminaMath-CoT' }],
+    ['GET', '/bff/booklets', undefined],
+    ['POST', '/bff/booklets', { title: 'POSN 2566' }],
+    ['GET', '/bff/booklets/11111111-1111-4111-8111-111111111111', undefined],
+    ['GET', '/bff/booklets/11111111-1111-4111-8111-111111111111/pdf/problem', undefined],
+    ['POST', '/bff/booklets/11111111-1111-4111-8111-111111111111/extract', {}],
+    ['DELETE', '/bff/booklets/11111111-1111-4111-8111-111111111111', undefined]
   ]) {
     const res = await request(baseUrl, method, path, { headers: authHeaders, body });
     assert.equal(res.status, 200, `${method} ${path} failed: ${JSON.stringify(res.body)}`);
     assert.equal(res.body.ok, true);
   }
+
+  const pdfRes = await fetch(baseUrl + '/bff/booklets/11111111-1111-4111-8111-111111111111/upload?kind=problem', {
+    method: 'POST',
+    headers: { ...authHeaders, 'content-type': 'application/pdf' },
+    body: Buffer.from('%PDF-1.4\n%%EOF\n')
+  });
+  assert.equal(pdfRes.status, 200);
 
   assert.ok(upstreamCalls.some(c => c.method === 'GET' && c.path === '/api/v1/stem/presets'));
   assert.ok(upstreamCalls.some(c => c.method === 'GET' && c.path === '/api/v1/stem/collections'));
@@ -185,6 +205,8 @@ test('SSO fails closed, serves Phase 2 & 3 frontend modules behind SSO, and BFF 
   assert.ok(upstreamCalls.some(c => c.method === 'POST' && c.path === '/api/v1/stem/chat/message'));
   assert.ok(upstreamCalls.some(c => c.method === 'DELETE' && c.path === '/api/v1/stem/diagrams/9'));
   assert.ok(upstreamCalls.some(c => c.method === 'DELETE' && c.path === '/api/v1/stem/resources/11111111-1111-4111-8111-111111111111'));
+  assert.ok(upstreamCalls.some(c => c.method === 'POST' && c.path === '/api/v1/stem/booklets/11111111-1111-4111-8111-111111111111/upload?kind=problem'));
+  assert.ok(upstreamCalls.some(c => c.method === 'DELETE' && c.path === '/api/v1/stem/booklets/11111111-1111-4111-8111-111111111111'));
 
   for (const [method, path] of [
     ['GET', '/bff/'],

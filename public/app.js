@@ -36,7 +36,7 @@ const state = {
   dashboard: null,
   target: {},
   tab: 'overview',
-  overviewView: 'galaxy',
+  overviewView: 'path',
   labSubjectFilter: '',
   questionSubView: 'bank',
   generation: 0,
@@ -44,6 +44,8 @@ const state = {
   mode: '',
   source: '',
   difficulty: '',
+  diffMin: '',
+  diffMax: '',
   unsolved: false,
   uncategorized: false,
   taxonomyManageMode: false,
@@ -158,6 +160,8 @@ function choose(target, filters = {}, nextTab = null) {
   state.questionId = filters.question_id || '';
   state.source = filters.source || '';
   state.difficulty = filters.difficulty || '';
+  state.diffMin = filters.diffMin || '';
+  state.diffMax = filters.diffMax || '';
   if (nextTab) state.tab = nextTab;
   else if (state.target.chapter_id && state.tab === 'overview') state.tab = 'notes';
 
@@ -437,8 +441,41 @@ async function openNote(id) {
   }
   article.innerHTML = '<h2>' + esc(note.title) + '</h2><p class="source">' + esc(note.attribution ? note.attribution.source + ' · ' + note.attribution.model : note.filename) + '</p>' +
     note.blocks.map(textbookBlock).join('');
+  const tocSidebar = node('aside', '', 'note-toc-sidebar');
+  tocSidebar.setAttribute('aria-label', 'สารบัญบทนี้');
+  tocSidebar.append(node('h3', 'สารบัญบทนี้'));
+  const tocList = document.createElement('ol');
+  tocList.className = 'note-toc-list';
+  article.querySelectorAll('section').forEach((sec, idx) => {
+    sec.id = 'note-sec-' + idx;
+    const h = sec.querySelector('h3');
+    const a = document.createElement('a');
+    a.className = 'note-toc-link';
+    a.href = '#note-sec-' + idx;
+    a.textContent = (idx + 1) + '. ' + (h?.textContent || 'หัวข้อ ' + (idx + 1));
+    a.addEventListener('click', e => {
+      e.preventDefault();
+      sec.scrollIntoView({ behavior: 'smooth', block: 'start' });
+    });
+    const li = document.createElement('li');
+    li.append(a);
+    tocList.append(li);
+  });
+  tocSidebar.append(tocList);
+
+  const floatBar = node('div', '', 'note-floating-bar');
+  floatBar.append(
+    button('กลับสารบัญตำรา', reload),
+    button('ฝึกโจทย์บทนี้', () => choose(state.target, {}, 'questions'), 'primary'),
+    button('พิมพ์ / PDF', () => window.print())
+  );
   article.prepend(tools);
-  $('content').replaceChildren(studio(note, article));
+  article.append(floatBar);
+
+  const stage = studio(note, article);
+  const layout = node('div', '', 'note-reader-layout');
+  layout.append(stage, tocSidebar);
+  $('content').replaceChildren(layout);
 }
 
 function editNote(note) {
@@ -561,7 +598,9 @@ async function displayQuestions(container, generation, before = '') {
   }
   const result = await api('/questions?' + params({
     q: state.search, mode: state.mode, source_id: state.source,
-    difficulty_id: state.difficulty, unsolved: state.unsolved ? '1' : '',
+    difficulty_id: state.difficulty,
+    diff_min: state.diffMin, diff_max: state.diffMax,
+    unsolved: state.unsolved ? '1' : '',
     uncategorized: state.uncategorized ? '1' : '',
     question_id: state.questionId, before
   }));
@@ -572,6 +611,9 @@ async function displayQuestions(container, generation, before = '') {
     const row = document.createElement('li');
     const meta = node('div', '', 'question-meta');
     meta.append(node('span', modeLabels[q.stem_format || q.response_mode] || q.response_mode || 'ทั่วไป', 'pill-tag'));
+    const diffBadge = window.StemExamArena?.renderDifficultyBadge?.(q.difficulty_score);
+    if (diffBadge) meta.append(diffBadge);
+    if (q.contest_name) meta.append(node('span', q.contest_name, 'pill-tag is-subtle'));
     if (q.canvas_preset && q.canvas_preset !== 'blank') meta.append(node('span', q.canvas_preset, 'pill-tag is-subtle'));
     if (q.diagram_count) meta.append(node('span', `${q.diagram_count} แผนภาพ`, 'pill-tag is-subtle tabular-num'));
 
@@ -653,7 +695,12 @@ async function reload() {
     }
   } else if (state.tab === 'questions') {
     const subBar = node('div', '', 'tools subview-switch');
-    for (const [vid, vLabel] of [['bank', 'คลังโจทย์และฝึกทำ'], ['papers', 'ชุดข้อสอบ Mock Paper']]) {
+    for (const [vid, vLabel] of [
+      ['bank', 'คลังโจทย์และฝึกทำ'],
+      ['arena', 'สนามสอบ PDF'],
+      ['archive', 'คลัง 860K (NuminaMath)'],
+      ['papers', 'ชุดข้อสอบ Mock Paper']
+    ]) {
       const btn = button(vLabel, () => {
         state.questionSubView = vid;
         reload().catch(error => { $('status').textContent = message(error); });
@@ -674,11 +721,35 @@ async function reload() {
         taxonomy: state.taxonomy,
         onRefresh: () => refreshDashboard().catch(() => {})
       });
+    } else if (state.questionSubView === 'arena' && window.StemExamArena) {
+      const arenaHost = node('div', '', '');
+      content.append(arenaHost);
+      await window.StemExamArena.renderArena(arenaHost, {
+        api,
+        requestOptions,
+        message,
+        taxonomy: state.taxonomy,
+        onPracticeQuestion: q => {
+          state.questionSubView = 'bank';
+          choose(q.stem_chapter_id ? { subject_id: 'math', chapter_id: q.stem_chapter_id } : {}, { question_id: String(q.id) }, 'questions');
+        },
+        onRefresh: () => refreshDashboard().catch(() => {})
+      });
+    } else if (state.questionSubView === 'archive' && window.StemExamArena) {
+      const archHost = node('div', '', '');
+      content.append(archHost);
+      await window.StemExamArena.renderArchive(archHost, {
+        api,
+        requestOptions,
+        message,
+        taxonomy: state.taxonomy,
+        onPromoted: () => refreshDashboard().catch(() => {})
+      });
     } else {
       const form = document.createElement('form');
       form.className = 'filters';
       const formatOpts = Object.entries(modeLabels).map(([id, label]) => `<option value="${esc(id)}">${esc(label)}</option>`).join('');
-      form.innerHTML = '<input type="search" name="q" placeholder="ค้นหาโจทย์" aria-label="ค้นหาโจทย์">' +
+      form.innerHTML = '<input type="search" name="q" placeholder="ค้นหาโจทย์ (FTS5)" aria-label="ค้นหาโจทย์">' +
         '<select name="mode" aria-label="รูปแบบโจทย์"><option value="">ทุกรูปแบบ</option>' + formatOpts + '</select>' +
         '<select name="source" aria-label="แหล่งที่มา"><option value="">ทุกแหล่ง</option>' +
         state.taxonomy.sources.map(item => '<option value="' + esc(item.id) + '">' + esc(item.name) + '</option>').join('') + '</select>' +
@@ -699,7 +770,27 @@ async function reload() {
         state.difficulty = form.elements.difficulty.value;
         reload().catch(error => { $('status').textContent = message(error); });
       });
-      content.append(form);
+
+      const diffTiers = [
+        ['', '', 'ทุกคะแนนความยาก'],
+        ['1.0', '3.5', '1.0–3.5 พื้นฐาน'],
+        ['3.6', '5.5', '3.6–5.5 มาตรฐาน'],
+        ['5.6', '7.5', '5.6–7.5 แข่งขัน / สมาคม'],
+        ['7.6', '9.0', '7.6–9.0 สอวน. / AIME'],
+        ['9.1', '10.0', '9.1–10.0 TMO / IMO']
+      ];
+      const tierBar = node('div', '', 'diff-tier-bar');
+      for (const [dMin, dMax, lbl] of diffTiers) {
+        const chip = button(lbl, () => {
+          state.diffMin = dMin;
+          state.diffMax = dMax;
+          reload().catch(error => { $('status').textContent = message(error); });
+        }, 'chip-btn');
+        chip.setAttribute('aria-pressed', String(state.diffMin === dMin && state.diffMax === dMax));
+        tierBar.append(chip);
+      }
+
+      content.append(form, tierBar);
       if (state.target.chapter_id && typeof openCandidates === 'function') content.append(button('นำโจทย์ที่ยังไม่เข้าบทมาจัดหมวด', () => openCandidates()));
       if (state.questionId) content.append(button('กลับไปดูโจทย์ทั้งหมด', () => { state.questionId = ''; return reload(); }));
       await displayQuestions(content, generation);

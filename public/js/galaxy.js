@@ -7,7 +7,8 @@
   };
 
   const icon = (name, size = 15) => (host.StemIcons ? host.StemIcons.svg(name, size) : '');
-  const isCream = () => document.documentElement.dataset.theme === 'cream';
+  const isOneClick = () => document.documentElement.dataset.theme === 'oneclick';
+  const isCream = () => document.documentElement.dataset.theme === 'cream' || isOneClick();
   const isReducedMotion = () => window.matchMedia && window.matchMedia('(prefers-reduced-motion: reduce)').matches;
 
   function mount(container, { taxonomy, dashboard, activeTarget, onSelectChapter, onOpenTab, onOpenCopilot, onOpenCandidates, onSwitchView }) {
@@ -369,13 +370,14 @@
 
       const ctx = canvas.getContext('2d');
       ctx.setTransform(dpr, 0, 0, dpr, 0, 0);
+      const oneClick = isOneClick();
       const cream = isCream();
-      ctx.fillStyle = cream ? '#f7f4ee' : '#040507';
+      ctx.fillStyle = oneClick ? '#ffffff' : (cream ? '#f7f4ee' : '#040507');
       ctx.fillRect(0, 0, w, h);
 
       // Subtle starfield
       for (const st of stars) {
-        ctx.fillStyle = cream ? `rgba(15,118,110,${st.a * 0.5})` : `rgba(226,232,240,${st.a})`;
+        ctx.fillStyle = oneClick ? `rgba(37,99,235,${st.a * 0.45})` : (cream ? `rgba(15,118,110,${st.a * 0.5})` : `rgba(226,232,240,${st.a})`);
         ctx.beginPath();
         ctx.arc(st.rx * w, st.ry * h, st.r, 0, Math.PI * 2);
         ctx.fill();

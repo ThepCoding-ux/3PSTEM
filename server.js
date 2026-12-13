@@ -15,16 +15,23 @@ const WRITE_ROUTES = new RegExp(
   '/retry|resources(?:/' + UUID + '/retry)?|notes/' + UUID + '/(?:synthesize|export-obsidian))$',
   'i'
 );
+const isBinaryUpload = (method, target) => method === 'POST' && (
+  target === '/resources' ||
+  /\/freehand$/.test(target) ||
+  new RegExp('^/booklets/' + UUID + '/upload$', 'i').test(target)
+);
+const isBookletPdfUpload = (method, target) => method === 'POST' && new RegExp('^/booklets/' + UUID + '/upload$', 'i').test(target);
+
 const HUB_READ = new RegExp(
-  '^/(?:hub/dashboard|collections|chapters/[a-z0-9._-]+/(?:hub|uncategorized)|papers(?:/' + UUID + '(?:/sessions/' + UUID + ')?)?|chat/threads(?:/' + UUID + ')?)$',
+  '^/(?:hub/dashboard|collections|chapters/[a-z0-9._-]+/(?:hub|uncategorized)|papers(?:/' + UUID + '(?:/sessions/' + UUID + ')?)?|chat/threads(?:/' + UUID + ')?|archive/(?:stats|search|pull-status)|booklets(?:/' + UUID + '(?:/pdf/(?:problem|solution))?)?)$',
   'i'
 );
 const HUB_WRITE = new RegExp(
-  '^/(?:hub/(?:prompt|import/(?:preview|commit)|questions)|taxonomy/(?:subjects|chapters|subtopics|auto-sync)|bulk-import|chapters/[a-z0-9._-]+/(?:bind-tutor|bind-question)|papers(?:/' + UUID + '/sessions(?:/' + UUID + '/submit)?)?|chat/message)$',
+  '^/(?:hub/(?:prompt|import/(?:preview|commit)|questions)|taxonomy/(?:subjects|chapters|subtopics|auto-sync)|bulk-import|chapters/[a-z0-9._-]+/(?:bind-tutor|bind-question)|papers(?:/' + UUID + '/sessions(?:/' + UUID + '/submit)?)?|chat/message|archive/(?:promote|pull-hf)|booklets(?:/' + UUID + '/(?:upload|extract))?)$',
   'i'
 );
 const EDIT_ROUTE = new RegExp('^/(?:notes/' + UUID + '|questions/\\d+/rubric|diagrams/\\d+|taxonomy/(?:subjects|chapters|subtopics)/[a-z0-9._-]+)$', 'i');
-const DELETE_ROUTE = new RegExp('^/(?:diagrams/\\d+|resources/' + UUID + '|taxonomy/(?:subjects|chapters|subtopics)/[a-z0-9._-]+)$', 'i');
+const DELETE_ROUTE = new RegExp('^/(?:diagrams/\\d+|resources/' + UUID + '|booklets/' + UUID + '|taxonomy/(?:subjects|chapters|subtopics)/[a-z0-9._-]+)$', 'i');
 
 function createApp({ env = process.env, fetchImpl = fetch, katexDir, threeDir } = {}) {
   const app = express();
@@ -43,7 +50,7 @@ function createApp({ env = process.env, fetchImpl = fetch, katexDir, threeDir } 
   const portalOrigins = [...portalOriginsSet].join(' ');
 
   app.disable('x-powered-by');
-  app.get('/health', (_req, res) => res.json({ ok: true, service: '3PSTEM', version: '3.0.0' }));
+  app.get('/health', (_req, res) => res.json({ ok: true, service: '3PSTEM', version: '3.1.0' }));
 
   const resolvedKatexDir = katexDir || path.dirname(require.resolve('katex/dist/katex.js'));
   let resolvedThreeDir = threeDir || '';
@@ -139,12 +146,12 @@ function createApp({ env = process.env, fetchImpl = fetch, katexDir, threeDir } 
     env: { ...env, PUBLIC_BASE_URL: env.PUBLIC_BASE_URL || 'https://stem.tpwork.site' },
     fetchImpl,
     serviceName: '3PSTEM',
-    statusDetails: { version: '3.0.0', portal_widget_url: widgetUrl }
+    statusDetails: { version: '3.1.0', portal_widget_url: widgetUrl }
   });
 
   const jsonParser = express.json({ limit: '16mb' });
   app.use('/bff', (req, res, next) => {
-    const isBinary = req.method === 'POST' && (req.path === '/resources' || /\/freehand$/.test(req.path));
+    const isBinary = isBinaryUpload(req.method, req.path);
     if (isBinary) return next();
     return jsonParser(req, res, next);
   });
@@ -161,13 +168,17 @@ function createApp({ env = process.env, fetchImpl = fetch, katexDir, threeDir } 
 
     if (!allowed) return res.status(403).json({ ok: false, error: 'BFF_ROUTE_NOT_ALLOWED' });
 
-    const binary = method === 'POST' && (target === '/resources' || /\/freehand$/.test(target));
+    const binary = isBinaryUpload(method, target);
     const headers = { authorization: 'Bearer ' + req.ssoToken };
     let body;
     if (binary) {
       if (Number(req.get('content-length')) > 25 * 1024 * 1024) return res.status(413).json({ ok: false, error: 'FILE_TOO_LARGE' });
-      if (!req.is('application/octet-stream')) return res.status(415).json({ ok: false, error: 'BINARY_UPLOAD_REQUIRED' });
-      headers['content-type'] = 'application/octet-stream';
+      const pdfUpload = isBookletPdfUpload(method, target);
+      const validType = pdfUpload
+        ? (req.is('application/pdf') || req.is('application/octet-stream'))
+        : req.is('application/octet-stream');
+      if (!validType) return res.status(415).json({ ok: false, error: 'BINARY_UPLOAD_REQUIRED' });
+      headers['content-type'] = pdfUpload && req.is('application/pdf') ? 'application/pdf' : 'application/octet-stream';
       if (req.get('content-length')) headers['content-length'] = req.get('content-length');
       if (req.get('x-stem-request-id')) headers['x-stem-request-id'] = req.get('x-stem-request-id');
       body = req;
@@ -176,7 +187,7 @@ function createApp({ env = process.env, fetchImpl = fetch, katexDir, threeDir } 
       body = JSON.stringify(req.body || {});
     }
 
-    const longRunning = binary || target === '/chat/message' || /\/submit$/.test(target);
+    const longRunning = binary || target === '/chat/message' || /\/submit$/.test(target) || /\/extract$/.test(target) || target === '/archive/pull-hf';
     try {
       const url = new URL('/api/v1/stem' + target, mock);
       const searchAt = req.originalUrl.indexOf('?');

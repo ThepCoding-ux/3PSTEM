@@ -1,10 +1,17 @@
 (function (host) {
   const icon = (name, size = 14) => (host.StemIcons ? host.StemIcons.svg(name, size) : '');
-  const isCream = () => document.documentElement.dataset.theme === 'cream';
+  const isOneClick = () => document.documentElement.dataset.theme === 'oneclick';
+  const isCream = () => document.documentElement.dataset.theme === 'cream' || isOneClick();
   const isReducedMotion = () => window.matchMedia && window.matchMedia('(prefers-reduced-motion: reduce)').matches;
-  const palette = () => (isCream()
-    ? { bg: '#fdfbf7', grid: 'rgba(31,27,22,0.08)', axis: 'rgba(31,27,22,0.45)', text: '#5e554a', ink: '#1f1b16', accent: '#0f766e', cyan: '#0284c7', warn: '#d97706', neg: '#dc2626' }
-    : { bg: '#0b0d14', grid: 'rgba(238,240,245,0.07)', axis: 'rgba(238,240,245,0.42)', text: '#a3a9b8', ink: '#eef0f5', accent: '#2dd4bf', cyan: '#38bdf8', warn: '#e5a84b', neg: '#e5484d' });
+  const palette = () => {
+    if (isOneClick()) {
+      return { bg: '#ffffff', grid: 'rgba(15,23,42,0.06)', axis: 'rgba(15,23,42,0.45)', text: '#475569', ink: '#0f172a', accent: '#2563eb', cyan: '#0284c7', warn: '#d97706', neg: '#dc2626' };
+    }
+    if (document.documentElement.dataset.theme === 'cream') {
+      return { bg: '#fdfbf7', grid: 'rgba(31,27,22,0.08)', axis: 'rgba(31,27,22,0.45)', text: '#5e554a', ink: '#1f1b16', accent: '#0f766e', cyan: '#0284c7', warn: '#d97706', neg: '#dc2626' };
+    }
+    return { bg: '#0b0d14', grid: 'rgba(238,240,245,0.07)', axis: 'rgba(238,240,245,0.42)', text: '#a3a9b8', ink: '#eef0f5', accent: '#2dd4bf', cyan: '#38bdf8', warn: '#e5a84b', neg: '#e5484d' };
+  };
 
   function setupDpr(canvas, minH = 340) {
     const rect = canvas.getBoundingClientRect();
