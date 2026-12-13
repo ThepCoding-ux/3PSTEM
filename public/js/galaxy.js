@@ -25,17 +25,17 @@
     let cam = { x: 0, y: 0, scale: 1, targetX: 0, targetY: 0, targetScale: 1 };
     let drift = 0;
 
-    // Build layout nodes
+    // Build layout nodes with generous spacing so chapter rings never collide
     const subjectNodes = subjects.map((subj, sIdx) => {
       const angle = (sIdx / Math.max(1, subjects.length)) * Math.PI * 2 - Math.PI / 4;
-      const dist = 165;
+      const dist = 230;
       const sx = Math.cos(angle) * dist;
       const sy = Math.sin(angle) * dist;
       const ds = dashSubjects.get(subj.id) || {};
       const chList = subj.chapters || [];
       const chapters = chList.map((ch, cIdx) => {
-        const cAngle = angle + ((cIdx - (chList.length - 1) / 2) * (Math.PI * 0.42));
-        const cDist = 66 + (cIdx % 2) * 24;
+        const cAngle = angle + ((cIdx - (chList.length - 1) / 2) * (Math.PI * 0.34));
+        const cDist = 104 + (cIdx % 2) * 38;
         const dc = dashChapters.get(ch.id) || {};
         return {
           kind: 'chapter',
@@ -95,14 +95,8 @@
       return b;
     };
     const zoomInBtn = mkHudBtn('plus', 'ขยาย', () => { cam.targetScale = Math.min(2.4, cam.targetScale * 1.25); });
-    const resetCamBtn = mkHudBtn('rotateCcw', 'ดูทั้งระบบ', () => {
-      selectedSubjectId = null;
-      selectedChapterId = null;
-      cam.targetX = 0; cam.targetY = 0; cam.targetScale = 1;
-      renderInspector();
-    });
-    const gridSwitchBtn = mkHudBtn('grid', 'มุมมองตารางบท', () => onSwitchView?.('grid'));
-    hudActions.append(zoomInBtn, resetCamBtn, gridSwitchBtn);
+    const fitAllBtn = mkHudBtn('rotateCcw', 'Fit All', () => {});
+    hudActions.append(zoomInBtn, fitAllBtn);
     hud.append(hudTitle, hudActions);
 
     const tooltip = document.createElement('div');
@@ -267,24 +261,11 @@
       inspector.append(h3, p, subList, labJump);
     }
 
-    const fitHud = document.createElement('div');
-    fitHud.className = 'galaxy-hud-corner';
-    const fitAllBtn = document.createElement('button');
-    fitAllBtn.type = 'button';
-    fitAllBtn.className = 'btn-quiet';
-    fitAllBtn.textContent = 'Fit All';
-    const switchGridBtn = document.createElement('button');
-    switchGridBtn.type = 'button';
-    switchGridBtn.className = 'btn-quiet';
-    switchGridBtn.textContent = 'มุมมองการ์ด';
-    fitHud.append(fitAllBtn, switchGridBtn);
-    stage.append(fitHud);
-
     let maxExtent = 255;
     for (const n of allNodes) {
       maxExtent = Math.max(maxExtent, Math.hypot(n.x, n.y) + (n.r || 24) + 42);
     }
-    const autoFitScale = (w, h) => Math.min(1.15, Math.max(0.38, (Math.min(w, h) * 0.45) / maxExtent));
+    const autoFitScale = (w, h) => Math.min(1.15, Math.max(0.32, (Math.min(w, h) * 0.45) / maxExtent));
     let fitDone = false;
 
     const resetFit = () => {
@@ -298,7 +279,6 @@
       renderInspector();
     };
     fitAllBtn.addEventListener('click', resetFit);
-    switchGridBtn.addEventListener('click', () => onSwitchView?.('grid'));
 
     function worldToScreen(wx, wy, w, h) {
       return [
@@ -452,11 +432,16 @@
           ctx.fillStyle = ch.color;
           ctx.beginPath(); ctx.arc(px, py, 3.2, 0, Math.PI * 2); ctx.fill();
 
-          ctx.fillStyle = cream ? '#1f1b16' : '#d6dce8';
           ctx.font = '400 11px "IBM Plex Sans Thai", sans-serif';
           ctx.textAlign = 'center';
           ctx.textBaseline = 'top';
-          ctx.fillText(ch.label, px, py + rr + 5);
+          const tw = ctx.measureText(ch.label).width;
+          const lx = px - tw / 2 - 6;
+          const ly = py + rr + 4;
+          ctx.fillStyle = oneClick ? 'rgba(255, 255, 255, 0.88)' : (cream ? 'rgba(247, 244, 238, 0.9)' : 'rgba(4, 5, 7, 0.78)');
+          ctx.fillRect(lx, ly, tw + 12, 16);
+          ctx.fillStyle = cream ? '#1f1b16' : '#d6dce8';
+          ctx.fillText(ch.label, px, py + rr + 6);
         }
       }
 

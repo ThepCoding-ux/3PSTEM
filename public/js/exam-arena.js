@@ -402,6 +402,30 @@
             : 'ยังไม่มีโจทย์ที่สกัดได้ ลองกดปุ่ม "สกัดโจทย์อีกครั้ง"';
           stage.append(el('p', 'hint', hintText));
         } else {
+          if (host.StemFocusRunner) {
+            const focusBar = el('div', 'tools');
+            const startFocusBtn = el('button', 'primary', `ฝึกทำข้อสอบชุดนี้แบบทีละข้อ (${questions.length} ข้อ)`);
+            startFocusBtn.type = 'button';
+            startFocusBtn.addEventListener('click', async () => {
+              startFocusBtn.disabled = true;
+              try {
+                const res = await api('/sets/generate', requestOptions('POST', {
+                  title: b.title,
+                  booklet_id: bid,
+                  count: Math.min(50, questions.length),
+                  shuffle: false,
+                  runner_mode: 'practice'
+                }));
+                if (res.questions?.length) {
+                  host.StemFocusRunner.launchSet({ set: res.set, questions: res.questions, api, requestOptions, message, onDone: onRefresh });
+                }
+              } finally {
+                startFocusBtn.disabled = false;
+              }
+            });
+            focusBar.append(startFocusBtn);
+            stage.append(focusBar);
+          }
           const list = el('ol', 'question-list');
           for (const q of questions) {
             const li = el('li', '');

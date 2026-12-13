@@ -195,3 +195,54 @@ python3 -m venv .venv-hf
    - แท็บ **สนามสอบ PDF** → อัปโหลดไฟล์ PDF ข้อสอบ สอวน./TMO/A-Level แล้วตรวจว่าสถานะเปลี่ยนเป็นเข้าคิว/สกัดอัตโนมัติและเปิด Dual-Tab (`ข้อสอบ PDF | เฉลยละเอียด PDF | โจทย์ที่สกัดลงคลัง`) ได้
    - แท็บ **คลัง 860K (NuminaMath)** → ค้นหา FTS5 และกดโปรโมตโจทย์เพิ่มเติมเข้าคลังฝึกได้ทันที
 
+---
+
+## 5. อัปเดต v3.2.0: 3PApply-Grade Focus Exam Runner, Smart Sets & แก้การซ้อนทับ Constellation
+
+### 5.1 อัปเดตบริการ on Proxmox
+
+```bash
+# 1. สำรอง SQLite ก่อน Rebuild
+mkdir -p /root/backups/v32-$(date +%Y%m%d)
+sqlite3 /opt/3pmock/data/3pmock_v5.db ".backup /root/backups/v32-$(date +%Y%m%d)/3pmock_v5.db"
+
+# 2. Rebuild 3PMock (Smart Sets API, /self-grade, LaTeX fraction grading)
+cd /opt/3pmock
+git pull --ff-only origin main
+docker compose up -d --build 3pmock
+
+# 3. Rebuild 3PSTEM (Fullscreen Focus Runner, Scratchpad แยกข้อ, Constellation & filter UI fix)
+cd /opt/3pstem
+git pull --ff-only origin main
+docker compose up -d --build 3pstem
+```
+
+### 5.2 (เฉพาะกรณีพบ error ใน /opt/nexus-portal) แก้ branch divergent & ตรวจ integrity ของ portal.db
+
+หาก `git pull` บน `/opt/nexus-portal` แจ้ง *divergent branches* หรือ `http://127.0.0.1:3005/api/status` แจ้ง `database disk image is malformed`:
+
+```bash
+# แก้ git pull ใน /opt/nexus-portal ให้ตาม origin/main อย่างปลอดภัย
+cd /opt/nexus-portal
+git fetch origin --tags
+git branch "backup-local-$(date +%Y%m%d)"
+git reset --hard origin/main
+docker compose up -d --build nexus-portal
+
+# ตรวจความสมบูรณ์ของ portal.db แล้วกู้คืนถ้าเสียหาย (หลังหยุด nexus-portal ชั่วคราว)
+sqlite3 /opt/nexus-portal/data/portal.db "PRAGMA integrity_check;"
+```
+
+### 5.3 คำสั่ง mirror สำหรับชุด hendrycks/competition_math
+
+`NuminaMath-CoT` (859,594 ข้อ) มีข้อสอบชุด MATH รวมอยู่ด้วยแล้ว และหากต้องการสตรีมชุด `competition_math` แยกเพิ่มเติม สามารถใช้:
+
+```bash
+cd /opt/3pmock
+.venv-hf/bin/python scripts/import-hf-math.py \
+  --dataset qwedsacf/competition_math \
+  --archive-db ./data/numina_archive.db \
+  --active-db ./data/3pmock_v5.db \
+  --promote-core \
+  --core-limit 40000
+```

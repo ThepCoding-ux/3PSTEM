@@ -11,7 +11,7 @@ const READ_ROUTES = new RegExp(
   'i'
 );
 const WRITE_ROUTES = new RegExp(
-  '^/(?:ai/(?:config|ping|estimate)|diagrams|questions/\\d+/(?:check|freehand|interactive-submit)|freehand/' + UUID +
+  '^/(?:ai/(?:config|ping|estimate)|diagrams|questions/\\d+/(?:check|freehand|interactive-submit|self-grade)|freehand/' + UUID +
   '/retry|resources(?:/' + UUID + '/retry)?|notes/' + UUID + '/(?:synthesize|export-obsidian))$',
   'i'
 );
@@ -23,11 +23,11 @@ const isBinaryUpload = (method, target) => method === 'POST' && (
 const isBookletPdfUpload = (method, target) => method === 'POST' && new RegExp('^/booklets/' + UUID + '/upload$', 'i').test(target);
 
 const HUB_READ = new RegExp(
-  '^/(?:hub/dashboard|collections|chapters/[a-z0-9._-]+/(?:hub|uncategorized)|papers(?:/' + UUID + '(?:/sessions/' + UUID + ')?)?|chat/threads(?:/' + UUID + ')?|archive/(?:stats|search|pull-status)|booklets(?:/' + UUID + '(?:/pdf/(?:problem|solution))?)?)$',
+  '^/(?:hub/dashboard|collections|chapters/[a-z0-9._-]+/(?:hub|uncategorized)|papers(?:/' + UUID + '(?:/sessions/' + UUID + ')?)?|chat/threads(?:/' + UUID + ')?|archive/(?:stats|search|pull-status)|booklets(?:/' + UUID + '(?:/pdf/(?:problem|solution))?)?|sets/recommended)$',
   'i'
 );
 const HUB_WRITE = new RegExp(
-  '^/(?:hub/(?:prompt|import/(?:preview|commit)|questions)|taxonomy/(?:subjects|chapters|subtopics|auto-sync)|bulk-import|chapters/[a-z0-9._-]+/(?:bind-tutor|bind-question)|papers(?:/' + UUID + '/sessions(?:/' + UUID + '/submit)?)?|chat/message|archive/(?:promote|pull-hf)|booklets(?:/' + UUID + '/(?:upload|extract))?)$',
+  '^/(?:hub/(?:prompt|import/(?:preview|commit)|questions)|taxonomy/(?:subjects|chapters|subtopics|auto-sync)|bulk-import|chapters/[a-z0-9._-]+/(?:bind-tutor|bind-question)|papers(?:/' + UUID + '/sessions(?:/' + UUID + '/submit)?)?|chat/message|archive/(?:promote|pull-hf)|booklets(?:/' + UUID + '/(?:upload|extract))?|sets/generate)$',
   'i'
 );
 const EDIT_ROUTE = new RegExp('^/(?:notes/' + UUID + '|questions/\\d+/rubric|diagrams/\\d+|taxonomy/(?:subjects|chapters|subtopics)/[a-z0-9._-]+)$', 'i');
@@ -50,7 +50,7 @@ function createApp({ env = process.env, fetchImpl = fetch, katexDir, threeDir } 
   const portalOrigins = [...portalOriginsSet].join(' ');
 
   app.disable('x-powered-by');
-  app.get('/health', (_req, res) => res.json({ ok: true, service: '3PSTEM', version: '3.1.0' }));
+  app.get('/health', (_req, res) => res.json({ ok: true, service: '3PSTEM', version: '3.2.0' }));
 
   const resolvedKatexDir = katexDir || path.dirname(require.resolve('katex/dist/katex.js'));
   let resolvedThreeDir = threeDir || '';
@@ -146,7 +146,7 @@ function createApp({ env = process.env, fetchImpl = fetch, katexDir, threeDir } 
     env: { ...env, PUBLIC_BASE_URL: env.PUBLIC_BASE_URL || 'https://stem.tpwork.site' },
     fetchImpl,
     serviceName: '3PSTEM',
-    statusDetails: { version: '3.1.0', portal_widget_url: widgetUrl }
+    statusDetails: { version: '3.2.0', portal_widget_url: widgetUrl }
   });
 
   const jsonParser = express.json({ limit: '16mb' });

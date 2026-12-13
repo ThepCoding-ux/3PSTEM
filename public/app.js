@@ -38,7 +38,7 @@ const state = {
   tab: 'overview',
   overviewView: 'path',
   labSubjectFilter: '',
-  questionSubView: 'bank',
+  questionSubView: 'sets',
   generation: 0,
   search: '',
   mode: '',
@@ -162,6 +162,7 @@ function choose(target, filters = {}, nextTab = null) {
   state.difficulty = filters.difficulty || '';
   state.diffMin = filters.diffMin || '';
   state.diffMax = filters.diffMax || '';
+  if (filters.subview) state.questionSubView = filters.subview;
   if (nextTab) state.tab = nextTab;
   else if (state.target.chapter_id && state.tab === 'overview') state.tab = 'notes';
 
@@ -696,10 +697,11 @@ async function reload() {
   } else if (state.tab === 'questions') {
     const subBar = node('div', '', 'tools subview-switch');
     for (const [vid, vLabel] of [
-      ['bank', 'คลังโจทย์และฝึกทำ'],
+      ['sets', 'จัดชุดฝึกทำ (Focus)'],
       ['arena', 'สนามสอบ PDF'],
       ['archive', 'คลัง 860K (NuminaMath)'],
-      ['papers', 'ชุดข้อสอบ Mock Paper']
+      ['papers', 'ชุดข้อสอบที่บันทึกไว้'],
+      ['bank', 'สำรวจรายข้อ / จัดการคลัง']
     ]) {
       const btn = button(vLabel, () => {
         state.questionSubView = vid;
@@ -710,7 +712,18 @@ async function reload() {
     }
     content.append(subBar);
 
-    if (state.questionSubView === 'papers' && window.StemMockPaper) {
+    if (state.questionSubView === 'sets' && !state.questionId && !state.uncategorized && window.StemFocusRunner) {
+      const setsHost = node('div', '', '');
+      content.append(setsHost);
+      await window.StemFocusRunner.renderSetsHub(setsHost, {
+        target: state.target,
+        api,
+        requestOptions,
+        message,
+        taxonomy: state.taxonomy,
+        onRefresh: () => refreshDashboard().catch(() => {})
+      });
+    } else if (state.questionSubView === 'papers' && window.StemMockPaper) {
       const paperHost = node('div', '', '');
       content.append(paperHost);
       await window.StemMockPaper.renderList(paperHost, {
@@ -731,7 +744,7 @@ async function reload() {
         taxonomy: state.taxonomy,
         onPracticeQuestion: q => {
           state.questionSubView = 'bank';
-          choose(q.stem_chapter_id ? { subject_id: 'math', chapter_id: q.stem_chapter_id } : {}, { question_id: String(q.id) }, 'questions');
+          choose(q.stem_chapter_id ? { subject_id: 'math', chapter_id: q.stem_chapter_id } : {}, { question_id: String(q.id), subview: 'bank' }, 'questions');
         },
         onRefresh: () => refreshDashboard().catch(() => {})
       });
@@ -788,6 +801,41 @@ async function reload() {
         }, 'chip-btn');
         chip.setAttribute('aria-pressed', String(state.diffMin === dMin && state.diffMax === dMax));
         tierBar.append(chip);
+      }
+
+      if (window.StemFocusRunner && !state.uncategorized && !state.questionId) {
+        const launchFilteredBtn = button('เริ่มทำทีละข้อจากผลกรองนี้ (10 ข้อ)', async self => {
+          self.disabled = true;
+          try {
+            const res = await api('/sets/generate', requestOptions('POST', {
+              ...state.target,
+              q: state.search,
+              mode: state.mode,
+              source_id: state.source,
+              difficulty_id: state.difficulty,
+              diff_min: state.diffMin || null,
+              diff_max: state.diffMax || null,
+              unsolved_only: state.unsolved,
+              count: 10,
+              runner_mode: 'practice'
+            }));
+            if (res.questions?.length) {
+              window.StemFocusRunner.launchSet({
+                set: res.set,
+                questions: res.questions,
+                api,
+                requestOptions,
+                message,
+                onDone: () => refreshDashboard().catch(() => {})
+              });
+            } else {
+              $('status').textContent = 'ไม่พบข้อสอบที่ตรงกับตัวกรอง';
+            }
+          } finally {
+            self.disabled = false;
+          }
+        }, 'primary');
+        tierBar.append(launchFilteredBtn);
       }
 
       content.append(form, tierBar);
