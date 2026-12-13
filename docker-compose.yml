@@ -1,0 +1,19 @@
+services:
+  3pstem:
+    build: .
+    container_name: 3pstem-workbench
+    init: true
+    restart: unless-stopped
+    ports:
+      - "${PORT:-3096}:3096"
+    environment:
+      - PORT=3096
+      - PUBLIC_BASE_URL=${PUBLIC_BASE_URL:-https://stem.tpwork.site}
+      - CENTRAL_PORTAL_URL=${CENTRAL_PORTAL_URL:-https://tpwork.site}
+      - CENTRAL_PORTAL_INTERNAL_URL=${CENTRAL_PORTAL_INTERNAL_URL:-http://192.168.1.50:3005}
+      - MOCK_API_INTERNAL_URL=${MOCK_API_INTERNAL_URL:-http://192.168.1.50:3090}
+      - PORTAL_WIDGET_URL=${PORTAL_WIDGET_URL:-https://tpwork.site/public/nexus-noggon.js}
+    deploy:
+      resources:
+        limits:
+          memory: 384M

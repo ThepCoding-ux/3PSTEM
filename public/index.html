@@ -1,0 +1,94 @@
+<!doctype html>
+<html lang="th">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <title>3PSTEM · ตำราวิทยาศาสตร์และคณิตศาสตร์</title>
+  <link rel="stylesheet" href="/assets/katex/katex.min.css">
+  <link rel="stylesheet" href="/app.css?v=p3-1">
+  <script defer src="/assets/katex/katex.min.js"></script>
+  <script defer src="/assets/katex/contrib/mhchem.min.js"></script>
+  <script defer src="/assets/math.js?v=p3-1"></script>
+  <script defer src="/canvas.js?v=p3-1"></script>
+  <script defer src="/diagrams.js?v=p3-1"></script>
+  <script defer src="/app.js?v=p3-1"></script>
+  <script defer src="/workbench.js?v=p3-1"></script>
+  <script defer src="/hub.js?v=p3-1"></script>
+</head>
+<body>
+  <header class="masthead">
+    <a class="brand" href="/">3PSTEM</a>
+    <nav class="ecosystem" aria-label="บริการ TPwork">
+      <a href="https://tpwork.site">Nexus</a>
+      <a href="https://mock.tpwork.site">3PMock</a>
+      <a href="https://apply.tpwork.site">3PApply</a>
+      <a href="https://net-link.tpwork.site">NET-LINK</a>
+    </nav>
+    <div class="masthead-actions">
+      <button type="button" id="ai-settings">AI Engine</button>
+      <button type="button" id="hub-sandbox">กระดานวาด</button>
+      <button type="button" id="theme" aria-pressed="false">ธีมมืด</button>
+      <a class="account" href="/auth/logout">ออกจากระบบ</a>
+    </div>
+  </header>
+  <div class="workspace">
+    <aside class="shelf">
+      <h2>สารบัญ</h2>
+      <nav id="taxonomy" aria-label="รายวิชาและบท"></nav>
+    </aside>
+    <main id="main">
+      <header class="chapter-head">
+        <div>
+          <p id="breadcrumb" class="breadcrumb">วิทยาศาสตร์และคณิตศาสตร์</p>
+          <h1 id="chapter">ตำราทั้งหมด</h1>
+        </div>
+        <div class="hub-actions">
+          <button id="hub-create" class="primary" type="button">+ สร้างโจทย์ STEM</button>
+          <button id="hub-import" type="button">นำเข้าจาก AI ภายนอก</button>
+          <button id="hub-prompt" type="button">Prompt Bridge</button>
+          <button id="add" type="button" disabled>อัปโหลดเอกสาร</button>
+        </div>
+      </header>
+      <div id="sections" class="sections" role="group" aria-label="เนื้อหาของบท">
+        <button data-tab="notes" aria-pressed="true">ตำรา</button>
+        <button data-tab="tutors" aria-pressed="false" data-chapter-tab hidden>เทคนิคและตกผลึก</button>
+        <button data-tab="lab" aria-pressed="false" data-chapter-tab hidden>แผนภาพและซิมูเลชัน</button>
+        <button data-tab="questions" aria-pressed="false">โจทย์และฝึกทำ</button>
+        <button data-tab="errors" aria-pressed="false">ข้อผิดพลาด</button>
+      </div>
+      <p id="status" role="status"></p>
+      <section id="uploads" aria-label="งานสกัดตำรา" hidden></section>
+      <section id="hub-dashboard" aria-label="ภาพรวม STEM"></section>
+      <section id="workbench-home" aria-label="ภาพรวมบทเรียน" hidden></section>
+      <section id="content" aria-label="เนื้อหา"></section>
+    </main>
+  </div>
+  <dialog id="upload">
+    <form id="upload-form">
+      <div class="dialog-title"><h2>อัปโหลดเอกสาร</h2><button id="close" type="button" aria-label="ปิด">×</button></div>
+      <p id="upload-chapter"></p>
+      <label>ประเภทเอกสาร
+        <select name="type">
+          <option value="handwritten_note">โน้ตลายมือ</option>
+          <option value="tutor_slide">สไลด์ติว</option>
+          <option value="problem_sheet">ชุดโจทย์</option>
+          <option value="student_solution">วิธีทำของนักเรียน</option>
+        </select>
+      </label>
+      <label>ไฟล์ <input type="file" name="file" accept="application/pdf,image/png,image/jpeg,image/webp" required></label>
+      <div class="upload-controls">
+        <label>ช่วงหน้า <input name="pages" maxlength="160" placeholder="ทุกหน้า หรือ 1-15,18"></label>
+        <label>การตั้งค่า AI <select name="preset"><option value="eco">Eco / Min-Token</option>
+          <option value="textbook" selected>Textbook Standard</option><option value="deep">Deep Exam Prep</option></select></label>
+      </div>
+      <details><summary>เลือกเครื่องมือ</summary><div id="job-tools"></div></details>
+      <p id="cost" class="hint" role="status"></p>
+      <p class="hint">PDF สูงสุด 25 MB และ 60 หน้า ภาพสูงสุด 8 MB</p>
+      <button class="primary" type="submit">อัปโหลดและเริ่มสกัด</button>
+      <p id="upload-status" role="status"></p>
+    </form>
+  </dialog>
+  <dialog id="engine"><div class="dialog-title"><h2>AI Engine</h2><button type="button" id="engine-close">ปิด</button></div>
+    <div id="engine-content"></div><p id="engine-status" role="status"></p></dialog>
+</body>
+</html>

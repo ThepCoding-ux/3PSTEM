@@ -1,0 +1,150 @@
+const test = require('node:test');
+const assert = require('node:assert/strict');
+const http = require('node:http');
+const { tmpdir } = require('node:os');
+const { createApp } = require('../server');
+
+async function startServer(t, app) {
+  const server = http.createServer(app);
+  await new Promise((resolve, reject) => {
+    server.once('error', reject);
+    server.listen(0, '127.0.0.1', resolve);
+  });
+  t.after(() => new Promise(resolve => {
+    server.closeAllConnections?.();
+    server.close(resolve);
+  }));
+  return `http://127.0.0.1:${server.address().port}`;
+}
+
+async function request(baseUrl, method, path, { headers = {}, body } = {}) {
+  const reqHeaders = { ...headers };
+  let payload;
+  if (body !== undefined) {
+    if (!Object.keys(reqHeaders).some(k => k.toLowerCase() === 'content-type')) {
+      reqHeaders['content-type'] = 'application/json';
+    }
+    payload = Buffer.isBuffer(body) ? body : JSON.stringify(body);
+  }
+  const res = await fetch(baseUrl + path, {
+    method,
+    headers: reqHeaders,
+    body: payload,
+    redirect: 'manual'
+  });
+  const raw = await res.text();
+  let parsed = raw;
+  try { parsed = JSON.parse(raw); } catch {}
+  return {
+    status: res.status,
+    headers: Object.fromEntries(res.headers.entries()),
+    body: parsed,
+    raw
+  };
+}
+
+test('health, status and sandbox-libs are served with safe cross-origin headers without cookies', async t => {
+  const app = createApp({
+    env: {
+      PUBLIC_BASE_URL: 'https://stem.tpwork.site',
+      CENTRAL_PORTAL_URL: 'https://nexus.test',
+      MOCK_API_INTERNAL_URL: 'http://mock.test:3090'
+    },
+    fetchImpl: async () => Response.json({ authenticated: true, id: 1, username: 'alice', role: 'admin' })
+  });
+  const baseUrl = await startServer(t, app);
+
+  const health = await request(baseUrl, 'GET', '/health');
+  assert.equal(health.status, 200);
+  assert.equal(health.body.service, '3PSTEM');
+
+  const status = await request(baseUrl, 'GET', '/api/status');
+  assert.equal(status.status, 200);
+  assert.equal(status.body.sso, true);
+
+  // Opaque-origin sandboxed srcdoc widgets must load Three.js, JSXGraph and KaTeX without cookies
+  for (const libPath of [
+    '/sandbox-libs/three/three.module.min.js',
+    '/sandbox-libs/three/three.core.min.js',
+    '/sandbox-libs/jsxgraph/jsxgraphcore.js',
+    '/sandbox-libs/katex/katex.min.css'
+  ]) {
+    const res = await request(baseUrl, 'GET', libPath);
+    assert.equal(res.status, 200, `${libPath} should return 200`);
+    assert.equal(res.headers['access-control-allow-origin'], '*', `${libPath} CORS header`);
+    assert.equal(res.headers['cross-origin-resource-policy'], 'cross-origin', `${libPath} CORP header`);
+    assert.equal(res.headers['x-content-type-options'], 'nosniff', `${libPath} nosniff header`);
+    assert.ok(res.raw.length > 100, `${libPath} should return non-empty asset`);
+  }
+});
+
+test('SSO fails closed when unauthenticated and BFF allows v2 routes while blocking unknown paths', async t => {
+  const upstreamCalls = [];
+  const app = createApp({
+    env: {
+      PUBLIC_BASE_URL: 'https://stem.tpwork.site',
+      CENTRAL_PORTAL_URL: 'https://nexus.test',
+      MOCK_API_INTERNAL_URL: 'http://mock.test:3090'
+    },
+    katexDir: tmpdir(),
+    fetchImpl: async (address, init = {}) => {
+      const url = new URL(address);
+      if (url.hostname === 'nexus.test') {
+        const auth = new Headers(init.headers || {}).get('authorization') || '';
+        if (auth === 'Bearer valid-sso') {
+          return Response.json({ authenticated: true, id: 5, username: 'learner', role: 'admin' });
+        }
+        return Response.json({ authenticated: false }, { status: 401 });
+      }
+      upstreamCalls.push({ method: init.method, path: url.pathname + url.search });
+      return Response.json({ ok: true, proxied: url.pathname });
+    }
+  });
+  const baseUrl = await startServer(t, app);
+
+  // Unauthenticated request to root redirects to Portal, BFF returns 401
+  const anonPage = await request(baseUrl, 'GET', '/');
+  assert.equal(anonPage.status, 302);
+  assert.match(anonPage.headers.location, /^https:\/\/nexus\.test/);
+
+  const anonApi = await request(baseUrl, 'GET', '/bff/presets');
+  assert.equal(anonApi.status, 401);
+
+  const authHeaders = { authorization: 'Bearer valid-sso' };
+
+  // Legacy and Phase 1 v2 BFF routes proxy to /api/v1/stem/*
+  for (const [method, path, body] of [
+    ['GET', '/bff/taxonomy', undefined],
+    ['GET', '/bff/presets', undefined],
+    ['GET', '/bff/papers', undefined],
+    ['POST', '/bff/papers', { title: 'Test', question_ids: [1] }],
+    ['GET', '/bff/papers/11111111-1111-4111-8111-111111111111', undefined],
+    ['POST', '/bff/papers/11111111-1111-4111-8111-111111111111/sessions', {}],
+    ['POST', '/bff/papers/11111111-1111-4111-8111-111111111111/sessions/22222222-2222-4222-8222-222222222222/submit', { answers: {} }],
+    ['GET', '/bff/chat/threads', undefined],
+    ['POST', '/bff/chat/message', { message: 'hello' }],
+    ['POST', '/bff/questions/12/interactive-submit', { png_data_url: 'data:image/png;base64,AA==' }],
+    ['PATCH', '/bff/diagrams/9', { visibility: 'solution_only' }],
+    ['DELETE', '/bff/diagrams/9', undefined]
+  ]) {
+    const res = await request(baseUrl, method, path, { headers: authHeaders, body });
+    assert.equal(res.status, 200, `${method} ${path} failed: ${JSON.stringify(res.body)}`);
+    assert.equal(res.body.ok, true);
+  }
+
+  assert.ok(upstreamCalls.some(c => c.method === 'GET' && c.path === '/api/v1/stem/presets'));
+  assert.ok(upstreamCalls.some(c => c.method === 'POST' && c.path === '/api/v1/stem/chat/message'));
+  assert.ok(upstreamCalls.some(c => c.method === 'DELETE' && c.path === '/api/v1/stem/diagrams/9'));
+
+  // Disallowed routes fail closed with 403
+  for (const [method, path] of [
+    ['GET', '/bff/'],
+    ['GET', '/bff/internal/secret'],
+    ['POST', '/bff/admin/wipe'],
+    ['DELETE', '/bff/questions/1']
+  ]) {
+    const res = await request(baseUrl, method, path, { headers: authHeaders });
+    assert.equal(res.status, 403, `${method} ${path} should be 403`);
+    assert.equal(res.body.error, 'BFF_ROUTE_NOT_ALLOWED');
+  }
+});

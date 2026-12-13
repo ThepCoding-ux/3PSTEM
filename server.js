@@ -1,0 +1,203 @@
+const express = require('express');
+const path = require('node:path');
+const { Readable } = require('node:stream');
+const { pipeline } = require('node:stream/promises');
+const { installSSO } = require('./sso');
+
+const UUID = '[a-f0-9-]{36}';
+const READ_ROUTES = new RegExp(
+  '^/(?:taxonomy|presets|overview|ai(?:/models)?|questions(?:/\\d+/(?:figure|diagrams))?|error-logs|freehand/' + UUID +
+  '|resources(?:/' + UUID + '(?:/(?:original|trace))?)?|notes(?:/' + UUID + '(?:/export/(?:tex|md)|/diagrams)?)?)$',
+  'i'
+);
+const WRITE_ROUTES = new RegExp(
+  '^/(?:ai/(?:config|ping|estimate)|diagrams|questions/\\d+/(?:check|freehand|interactive-submit)|freehand/' + UUID +
+  '/retry|resources(?:/' + UUID + '/retry)?|notes/' + UUID + '/(?:synthesize|export-obsidian))$',
+  'i'
+);
+const HUB_READ = new RegExp(
+  '^/(?:hub/dashboard|chapters/[a-z0-9.]+/(?:hub|uncategorized)|papers(?:/' + UUID + '(?:/sessions/' + UUID + ')?)?|chat/threads(?:/' + UUID + ')?)$',
+  'i'
+);
+const HUB_WRITE = new RegExp(
+  '^/(?:hub/(?:prompt|import/(?:preview|commit)|questions)|chapters/[a-z0-9.]+/(?:bind-tutor|bind-question)|papers(?:/' + UUID + '/sessions(?:/' + UUID + '/submit)?)?|chat/message)$',
+  'i'
+);
+const EDIT_ROUTE = new RegExp('^/(?:notes/' + UUID + '|questions/\\d+/rubric|diagrams/\\d+)$', 'i');
+const DELETE_ROUTE = /^\/diagrams\/\d+$/i;
+
+function createApp({ env = process.env, fetchImpl = fetch, katexDir, threeDir } = {}) {
+  const app = express();
+  const mock = new URL(env.MOCK_API_INTERNAL_URL || 'http://3pmock:3090');
+  if (!['http:', 'https:'].includes(mock.protocol)) throw new Error('Invalid MOCK_API_INTERNAL_URL');
+
+  let portalOrigin = 'https://tpwork.site';
+  try {
+    if (env.CENTRAL_PORTAL_URL) portalOrigin = new URL(env.CENTRAL_PORTAL_URL).origin;
+  } catch {}
+
+  app.disable('x-powered-by');
+  app.get('/health', (_req, res) => res.json({ ok: true, service: '3PSTEM', version: '2.1.0' }));
+
+  const resolvedKatexDir = katexDir || path.dirname(require.resolve('katex/dist/katex.js'));
+  let resolvedThreeDir = threeDir || '';
+  if (!resolvedThreeDir) {
+    try {
+      resolvedThreeDir = path.dirname(require.resolve('three/build/three.module.min.js'));
+    } catch {
+      try {
+        resolvedThreeDir = path.resolve(path.dirname(require.resolve('three')), '.');
+      } catch {}
+    }
+  }
+  let resolvedJsxDir = '';
+  try {
+    resolvedJsxDir = path.resolve(path.dirname(require.resolve('jsxgraph')), '../distrib');
+  } catch {}
+
+  // Serve public open-source libraries for opaque-origin sandboxed srcdoc widgets (no cookies / no user data)
+  const sandboxHeaders = res => {
+    res.set({
+      'Access-Control-Allow-Origin': '*',
+      'Cross-Origin-Resource-Policy': 'cross-origin',
+      'X-Content-Type-Options': 'nosniff',
+      'Cache-Control': 'public, max-age=86400'
+    });
+  };
+  app.use('/sandbox-libs', (_req, res, next) => {
+    sandboxHeaders(res);
+    next();
+  });
+  app.use('/sandbox-libs/katex', express.static(resolvedKatexDir, { index: false, setHeaders: sandboxHeaders }));
+  if (resolvedThreeDir) {
+    app.use('/sandbox-libs/three', express.static(resolvedThreeDir, { index: false, setHeaders: sandboxHeaders }));
+  }
+  if (resolvedJsxDir) {
+    app.use('/sandbox-libs/jsxgraph', express.static(resolvedJsxDir, { index: false, setHeaders: sandboxHeaders }));
+  }
+
+  app.use((_req, res, next) => {
+    res.set({
+      'X-Content-Type-Options': 'nosniff',
+      'Referrer-Policy': 'same-origin',
+      'Content-Security-Policy': [
+        "default-src 'self'",
+        `script-src 'self' ${portalOrigin}`,
+        `style-src 'self' 'unsafe-inline' ${portalOrigin} https://fonts.googleapis.com`,
+        `img-src 'self' data: blob: ${portalOrigin}`,
+        "font-src 'self' data: https://fonts.gstatic.com",
+        `connect-src 'self' ${portalOrigin}`,
+        'frame-src \'self\' https://phet.colorado.edu https://www.geogebra.org https://www.desmos.com',
+        "frame-ancestors 'none'",
+        "object-src 'none'",
+        "base-uri 'none'"
+      ].join('; ')
+    });
+    next();
+  });
+
+  installSSO(app, {
+    env: { ...env, PUBLIC_BASE_URL: env.PUBLIC_BASE_URL || 'https://stem.tpwork.site' },
+    fetchImpl,
+    serviceName: '3PSTEM',
+    statusDetails: { version: '2.1.0' }
+  });
+
+  const jsonParser = express.json({ limit: '10mb' });
+  app.use('/bff', (req, res, next) => {
+    const isBinary = req.method === 'POST' && (req.path === '/resources' || /\/freehand$/.test(req.path));
+    if (isBinary) return next();
+    return jsonParser(req, res, next);
+  });
+
+  app.use('/bff', async (req, res, next) => {
+    const target = req.path;
+    const method = req.method;
+    const isHubRead = target !== '/' && HUB_READ.test(target);
+    const allowed =
+      (method === 'GET' && (READ_ROUTES.test(target) || isHubRead)) ||
+      (method === 'POST' && (WRITE_ROUTES.test(target) || HUB_WRITE.test(target))) ||
+      (method === 'PATCH' && EDIT_ROUTE.test(target)) ||
+      (method === 'DELETE' && DELETE_ROUTE.test(target));
+
+    if (!allowed) return res.status(403).json({ ok: false, error: 'BFF_ROUTE_NOT_ALLOWED' });
+
+    const binary = method === 'POST' && (target === '/resources' || /\/freehand$/.test(target));
+    const headers = { authorization: 'Bearer ' + req.ssoToken };
+    let body;
+    if (binary) {
+      if (Number(req.get('content-length')) > 25 * 1024 * 1024) return res.status(413).json({ ok: false, error: 'FILE_TOO_LARGE' });
+      if (!req.is('application/octet-stream')) return res.status(415).json({ ok: false, error: 'BINARY_UPLOAD_REQUIRED' });
+      headers['content-type'] = 'application/octet-stream';
+      if (req.get('content-length')) headers['content-length'] = req.get('content-length');
+      if (req.get('x-stem-request-id')) headers['x-stem-request-id'] = req.get('x-stem-request-id');
+      body = req;
+    } else if (method === 'PATCH' || method === 'POST') {
+      headers['content-type'] = 'application/json';
+      body = JSON.stringify(req.body || {});
+    }
+
+    const longRunning = binary || target === '/chat/message' || /\/submit$/.test(target);
+    try {
+      const url = new URL('/api/v1/stem' + target, mock);
+      const searchAt = req.originalUrl.indexOf('?');
+      if (searchAt >= 0) url.search = req.originalUrl.slice(searchAt);
+      const upstream = await fetchImpl(url, {
+        method,
+        headers,
+        body,
+        ...(binary ? { duplex: 'half' } : {}),
+        signal: AbortSignal.timeout(longRunning ? 130000 : 115000),
+        redirect: 'error'
+      });
+      res.status(upstream.status).set('Cache-Control', 'private, no-store');
+      for (const header of ['content-type', 'content-disposition']) {
+        const value = upstream.headers.get(header);
+        if (value) res.set(header, value);
+      }
+      if (upstream.body) await pipeline(Readable.fromWeb(upstream.body), res);
+      else res.end();
+    } catch (error) {
+      if (res.headersSent) return next(error);
+      res.status(502).json({ ok: false, error: 'MOCK_UNAVAILABLE' });
+    }
+  });
+
+  app.use((req, res, next) => {
+    const isDocument = req.path === '/' || req.path.endsWith('.html');
+    res.set('Cache-Control', isDocument ? 'private, no-store' : 'private, no-cache, must-revalidate');
+    next();
+  });
+
+  app.use('/assets/katex', express.static(resolvedKatexDir, { index: false }));
+  if (resolvedThreeDir) {
+    app.use('/assets/three', express.static(resolvedThreeDir, { index: false }));
+  }
+  function asset(name, candidates) {
+    for (const candidate of candidates) {
+      try {
+        const file = require.resolve(candidate);
+        app.get('/assets/' + name, (_req, res) => res.sendFile(file));
+        return;
+      } catch {}
+    }
+  }
+  if (resolvedJsxDir) {
+    app.get('/assets/jsxgraph.js', (_req, res) => res.sendFile(path.join(resolvedJsxDir, 'jsxgraphcore.js')));
+    app.get('/assets/jsxgraph.css', (_req, res) => res.sendFile(path.join(resolvedJsxDir, 'jsxgraph.css')));
+  }
+  asset('function-plot.js', ['function-plot/dist/function-plot.js']);
+  try {
+    app.use('/assets/mermaid', express.static(path.dirname(require.resolve('mermaid')), { index: false }));
+  } catch {}
+  app.get('/assets/math.js', (_req, res) => res.sendFile(path.resolve(__dirname, 'public/js/stem-math.js')));
+  app.use(express.static(path.join(__dirname, 'public')));
+  return app;
+}
+
+if (require.main === module) {
+  const port = Number(process.env.PORT || 3096);
+  createApp().listen(port, '0.0.0.0', () => console.log('3PSTEM listening on ' + port));
+}
+
+module.exports = { createApp };
