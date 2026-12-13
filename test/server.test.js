@@ -57,12 +57,12 @@ test('health, status, widget-sandbox.html and sandbox-libs are served with safe 
   const health = await request(baseUrl, 'GET', '/health');
   assert.equal(health.status, 200);
   assert.equal(health.body.service, '3PSTEM');
-  assert.equal(health.body.version, '2.2.0');
+  assert.equal(health.body.version, '2.3.0');
 
   const status = await request(baseUrl, 'GET', '/api/status');
   assert.equal(status.status, 200);
   assert.equal(status.body.sso, true);
-  assert.equal(status.body.version, '2.2.0');
+  assert.equal(status.body.version, '2.3.0');
 
   // Sandbox runner HTML must load without SSO cookies under strict connect-src 'none' + frame-ancestors 'self'
   const sandboxPage = await request(baseUrl, 'GET', '/widget-sandbox.html');
@@ -88,7 +88,7 @@ test('health, status, widget-sandbox.html and sandbox-libs are served with safe 
   }
 });
 
-test('SSO fails closed, serves Phase 2 frontend modules behind SSO, and BFF allows v2 routes while blocking unknown paths', async t => {
+test('SSO fails closed, serves Phase 2 & 3 frontend modules behind SSO, and BFF allows v2 routes while blocking unknown paths', async t => {
   const upstreamCalls = [];
   const app = createApp({
     env: {
@@ -117,7 +117,7 @@ test('SSO fails closed, serves Phase 2 frontend modules behind SSO, and BFF allo
   assert.equal(anonPage.status, 302);
   assert.match(anonPage.headers.location, /^https:\/\/nexus\.test/);
 
-  const anonJs = await request(baseUrl, 'GET', '/js/labs-3d.js');
+  const anonJs = await request(baseUrl, 'GET', '/js/circuit-mna.js');
   assert.equal(anonJs.status, 302);
 
   const anonApi = await request(baseUrl, 'GET', '/bff/presets');
@@ -125,7 +125,7 @@ test('SSO fails closed, serves Phase 2 frontend modules behind SSO, and BFF allo
 
   const authHeaders = { authorization: 'Bearer valid-sso' };
 
-  // All Phase 2 static JS modules & root shell load cleanly behind SSO
+  // All Phase 2 & 3 static JS modules & root shell load cleanly behind SSO
   for (const staticPath of [
     '/',
     '/app.css',
@@ -135,8 +135,12 @@ test('SSO fails closed, serves Phase 2 frontend modules behind SSO, and BFF allo
     '/js/sandbox-runner.js',
     '/js/labs-3d.js',
     '/js/labs-2d.js',
+    '/js/circuit-mna.js',
+    '/js/circuit-sim.js',
+    '/js/mock-paper.js',
     '/js/galaxy.js',
     '/js/copilot.js',
+    '/canvas.js',
     '/diagrams.js',
     '/app.js',
     '/workbench.js',

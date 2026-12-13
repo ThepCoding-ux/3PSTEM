@@ -37,7 +37,7 @@ function createApp({ env = process.env, fetchImpl = fetch, katexDir, threeDir } 
   } catch {}
 
   app.disable('x-powered-by');
-  app.get('/health', (_req, res) => res.json({ ok: true, service: '3PSTEM', version: '2.2.0' }));
+  app.get('/health', (_req, res) => res.json({ ok: true, service: '3PSTEM', version: '2.3.0' }));
 
   const resolvedKatexDir = katexDir || path.dirname(require.resolve('katex/dist/katex.js'));
   let resolvedThreeDir = threeDir || '';
@@ -133,10 +133,10 @@ function createApp({ env = process.env, fetchImpl = fetch, katexDir, threeDir } 
     env: { ...env, PUBLIC_BASE_URL: env.PUBLIC_BASE_URL || 'https://stem.tpwork.site' },
     fetchImpl,
     serviceName: '3PSTEM',
-    statusDetails: { version: '2.2.0' }
+    statusDetails: { version: '2.3.0' }
   });
 
-  const jsonParser = express.json({ limit: '10mb' });
+  const jsonParser = express.json({ limit: '16mb' });
   app.use('/bff', (req, res, next) => {
     const isBinary = req.method === 'POST' && (req.path === '/resources' || /\/freehand$/.test(req.path));
     if (isBinary) return next();

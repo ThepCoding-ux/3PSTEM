@@ -38,6 +38,7 @@ const state = {
   tab: 'overview',
   overviewView: 'galaxy',
   labSubjectFilter: '',
+  questionSubView: 'bank',
   generation: 0,
   search: '',
   mode: '',
@@ -438,34 +439,58 @@ async function reload() {
       displayGlobalLab(content);
     }
   } else if (state.tab === 'questions') {
-    const form = document.createElement('form');
-    form.className = 'filters';
-    const formatOpts = Object.entries(modeLabels).map(([id, label]) => `<option value="${esc(id)}">${esc(label)}</option>`).join('');
-    form.innerHTML = '<input type="search" name="q" placeholder="ค้นหาโจทย์" aria-label="ค้นหาโจทย์">' +
-      '<select name="mode" aria-label="รูปแบบโจทย์"><option value="">ทุกรูปแบบ</option>' + formatOpts + '</select>' +
-      '<select name="source" aria-label="แหล่งที่มา"><option value="">ทุกแหล่ง</option>' +
-      state.taxonomy.sources.map(item => '<option value="' + esc(item.id) + '">' + esc(item.name) + '</option>').join('') + '</select>' +
-      '<select name="difficulty" aria-label="ระดับความยาก"><option value="">ทุกระดับ</option>' +
-      state.taxonomy.difficulties.map(item => '<option value="' + esc(item.id) + '">' + esc(item.name_th) + '</option>').join('') + '</select>' +
-      '<label class="inline-check"><input name="unsolved" type="checkbox"> ยังไม่เคยตอบถูก</label><button type="submit" class="primary">ค้นหา</button>';
-    for (const [name, value] of Object.entries({ q: state.search, mode: state.mode, source: state.source, difficulty: state.difficulty })) {
-      form.elements[name].value = value;
+    const subBar = node('div', '', 'tools subview-switch');
+    for (const [vid, vLabel] of [['bank', 'คลังโจทย์และฝึกทำ'], ['papers', 'ชุดข้อสอบ Mock Paper']]) {
+      const btn = button(vLabel, () => {
+        state.questionSubView = vid;
+        reload().catch(error => { $('status').textContent = message(error); });
+      }, 'chip-btn');
+      btn.setAttribute('aria-pressed', String(state.questionSubView === vid));
+      subBar.append(btn);
     }
-    form.elements.unsolved.checked = state.unsolved;
-    form.addEventListener('submit', event => {
-      event.preventDefault();
-      state.questionId = '';
-      state.unsolved = form.elements.unsolved.checked;
-      state.search = form.elements.q.value.trim();
-      state.mode = form.elements.mode.value;
-      state.source = form.elements.source.value;
-      state.difficulty = form.elements.difficulty.value;
-      reload().catch(error => { $('status').textContent = message(error); });
-    });
-    content.append(form);
-    if (state.target.chapter_id && typeof openCandidates === 'function') content.append(button('นำโจทย์ที่ยังไม่เข้าบทมาจัดหมวด', () => openCandidates()));
-    if (state.questionId) content.append(button('กลับไปดูโจทย์ทั้งหมด', () => { state.questionId = ''; return reload(); }));
-    await displayQuestions(content, generation);
+    content.append(subBar);
+
+    if (state.questionSubView === 'papers' && window.StemMockPaper) {
+      const paperHost = node('div', '', '');
+      content.append(paperHost);
+      await window.StemMockPaper.renderList(paperHost, {
+        target: state.target,
+        api,
+        requestOptions,
+        message,
+        taxonomy: state.taxonomy,
+        onRefresh: () => refreshDashboard().catch(() => {})
+      });
+    } else {
+      const form = document.createElement('form');
+      form.className = 'filters';
+      const formatOpts = Object.entries(modeLabels).map(([id, label]) => `<option value="${esc(id)}">${esc(label)}</option>`).join('');
+      form.innerHTML = '<input type="search" name="q" placeholder="ค้นหาโจทย์" aria-label="ค้นหาโจทย์">' +
+        '<select name="mode" aria-label="รูปแบบโจทย์"><option value="">ทุกรูปแบบ</option>' + formatOpts + '</select>' +
+        '<select name="source" aria-label="แหล่งที่มา"><option value="">ทุกแหล่ง</option>' +
+        state.taxonomy.sources.map(item => '<option value="' + esc(item.id) + '">' + esc(item.name) + '</option>').join('') + '</select>' +
+        '<select name="difficulty" aria-label="ระดับความยาก"><option value="">ทุกระดับ</option>' +
+        state.taxonomy.difficulties.map(item => '<option value="' + esc(item.id) + '">' + esc(item.name_th) + '</option>').join('') + '</select>' +
+        '<label class="inline-check"><input name="unsolved" type="checkbox"> ยังไม่เคยตอบถูก</label><button type="submit" class="primary">ค้นหา</button>';
+      for (const [name, value] of Object.entries({ q: state.search, mode: state.mode, source: state.source, difficulty: state.difficulty })) {
+        form.elements[name].value = value;
+      }
+      form.elements.unsolved.checked = state.unsolved;
+      form.addEventListener('submit', event => {
+        event.preventDefault();
+        state.questionId = '';
+        state.unsolved = form.elements.unsolved.checked;
+        state.search = form.elements.q.value.trim();
+        state.mode = form.elements.mode.value;
+        state.source = form.elements.source.value;
+        state.difficulty = form.elements.difficulty.value;
+        reload().catch(error => { $('status').textContent = message(error); });
+      });
+      content.append(form);
+      if (state.target.chapter_id && typeof openCandidates === 'function') content.append(button('นำโจทย์ที่ยังไม่เข้าบทมาจัดหมวด', () => openCandidates()));
+      if (state.questionId) content.append(button('กลับไปดูโจทย์ทั้งหมด', () => { state.questionId = ''; return reload(); }));
+      await displayQuestions(content, generation);
+    }
   } else if (state.tab === 'errors') {
     if (state.target.chapter_id && typeof loadChapterPanel === 'function') {
       await loadChapterPanel(content, generation, 'errors');

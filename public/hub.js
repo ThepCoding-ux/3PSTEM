@@ -706,51 +706,92 @@ function openCreate() {
 }
 
 function openSandbox() {
-  const { body } = drawer('กระดานวาด Sandbox');
-  const toolbar = node('div', '', 'canvas-tools');
-  const holder = node('div', '', 'sandbox-board');
-  const background = dropdown([['', 'กระดาษเปล่า'], ['triangle', 'สามเหลี่ยมสำหรับลากเส้น']]);
-  const pattern = dropdown([['blank', 'พื้นเปล่า'], ['grid', 'ตาราง'], ['dot', 'จุด']]);
-  const ink = dropdown([['#163a55', 'น้ำเงิน'], ['#d81e35', 'แดง'], ['#167c52', 'เขียว'], ['#713baf', 'ม่วง']]);
-  const width = dropdown([[2, '2 px'], [4, '4 px'], [8, '8 px'], [12, '12 px']], '4');
-  for (const [label, control] of [['พื้นหลัง', background], ['ลายกระดาษ', pattern], ['สีปากกา', ink], ['ความหนา', width]]) {
-    control.setAttribute('aria-label', label);
-    toolbar.append(control);
-  }
-  const sample = 'data:image/svg+xml,' + encodeURIComponent('<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 1000 640"><path d="M200 470 L760 470 L430 150 Z" fill="none" stroke="#879ca0" stroke-width="4"/></svg>');
-  let active, tool = 'pen';
-  function create() {
-    const board = document.createElement('canvas'); board.setAttribute('aria-label', 'กระดานวาด Sandbox');
-    holder.replaceChildren(board);
-    active = StemCanvas.create(board, background.value === 'triangle' ? sample : '');
-    configure();
-  }
-  function configure() {
-    Object.assign(active.settings, { tool, width: Number(width.value), color: ink.value, paper: pattern.value });
-    active.refresh();
-  }
-  for (const [key, label] of [['pen', 'ปากกา'], ['line', 'เส้นตรง'], ['arrow', 'ลูกศร'], ['eraser', 'ยางลบ']]) {
-    const control = button(label, el => {
-      tool = key;
-      toolbar.querySelectorAll('[data-sandbox-tool]').forEach(btn => btn.setAttribute('aria-pressed', String(btn === el)));
+  const { dialog, body } = drawer('กระดานวาด & วงจรไฟฟ้า Sandbox');
+  let sandboxMode = 'canvas';
+  let active, simCtrl, tool = 'pen';
+
+  const modeSwitch = node('div', '', 'tools');
+  const stageArea = node('div', '', '');
+  const canvasBtn = button('กระดานวาด STEM (11 รูปแบบ)', () => { sandboxMode = 'canvas'; mountSandbox(); }, 'chip-btn');
+  const circuitBtn = button('แผงจำลองวงจรไฟฟ้า DC (Level 2)', () => { sandboxMode = 'circuit'; mountSandbox(); }, 'chip-btn');
+  modeSwitch.append(canvasBtn, circuitBtn);
+  body.append(modeSwitch, stageArea);
+
+  dialog.addEventListener('close', () => simCtrl?.destroy?.(), { once: true });
+
+  function mountSandbox() {
+    canvasBtn.setAttribute('aria-pressed', String(sandboxMode === 'canvas'));
+    circuitBtn.setAttribute('aria-pressed', String(sandboxMode === 'circuit'));
+    simCtrl?.destroy?.();
+    simCtrl = null;
+
+    if (sandboxMode === 'circuit' && window.StemCircuitSim) {
+      dialog.classList.add('is-fullscreen');
+      const wrap = node('div', '', '');
+      const dlRow = node('div', '', 'tools');
+      simCtrl = StemCircuitSim.mount(wrap, StemCircuitMNA.PRESET_CIRCUITS.voltage_divider);
+      dlRow.append(button('ดาวน์โหลด PNG วงจร', () => {
+        const link = document.createElement('a');
+        link.href = simCtrl.exportPngDataUrl();
+        link.download = '3pstem-circuit.png';
+        link.click();
+      }, 'primary'));
+      stageArea.replaceChildren(dlRow, wrap);
+      return;
+    }
+
+    dialog.classList.remove('is-fullscreen');
+    const toolbar = node('div', '', 'canvas-tools');
+    const holder = node('div', '', 'sandbox-board');
+    const background = dropdown([['', 'ไม่มีรูปพื้นหลัง'], ['triangle', 'สามเหลี่ยมเรขาคณิต']]);
+    const pattern = dropdown(CANVAS_PRESET_LABELS);
+    const ink = dropdown([['#163a55', 'น้ำเงิน'], ['#d81e35', 'แดง'], ['#167c52', 'เขียว'], ['#713baf', 'ม่วง']]);
+    const width = dropdown([[2, '2 px'], [4, '4 px'], [8, '8 px'], [12, '12 px']], '4');
+    for (const [label, control] of [['พื้นหลัง', background], ['ลายกระดาษ', pattern], ['สีปากกา', ink], ['ความหนา', width]]) {
+      control.setAttribute('aria-label', label);
+      toolbar.append(control);
+    }
+    const sample = 'data:image/svg+xml,' + encodeURIComponent('<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 1000 640"><path d="M200 470 L760 470 L430 150 Z" fill="none" stroke="#879ca0" stroke-width="4"/></svg>');
+    function create() {
+      const board = document.createElement('canvas'); board.setAttribute('aria-label', 'กระดานวาด Sandbox');
+      holder.replaceChildren(board);
+      active = StemCanvas.create(board, background.value === 'triangle' ? sample : '');
       configure();
+    }
+    function configure() {
+      Object.assign(active.settings, { tool, width: Number(width.value), color: ink.value, paper: pattern.value });
+      active.refresh();
+    }
+    for (const [key, label] of [['pen', 'ปากกา'], ['highlighter', 'ไฮไลท์'], ['line', 'เส้นตรง'], ['arrow', 'ลูกศร'], ['rect', 'สี่เหลี่ยม'], ['circle', 'วงกลม'], ['text', 'ข้อความ'], ['eraser', 'ยางลบ']]) {
+      const control = button(label, el => {
+        tool = key;
+        toolbar.querySelectorAll('[data-sandbox-tool]').forEach(btn => btn.setAttribute('aria-pressed', String(btn === el)));
+        configure();
+      });
+      control.dataset.sandboxTool = key; control.setAttribute('aria-pressed', String(tool === key)); toolbar.append(control);
+    }
+    const snapBtn = button('Snap กริด', el => {
+      active.settings.snapGrid = !active.settings.snapGrid;
+      el.setAttribute('aria-pressed', String(active.settings.snapGrid));
+    }, 'btn-quiet');
+    snapBtn.setAttribute('aria-pressed', 'false');
+    toolbar.append(snapBtn, button('ย้อนกลับ', () => active.undo()), button('ทำซ้ำ', () => active.redo()), button('ล้างเส้น', () => active.clear()),
+      button('ดาวน์โหลด PNG', async () => {
+        const link = document.createElement('a'), url = URL.createObjectURL(await active.png());
+        link.href = url; link.download = '3pstem-sandbox.png'; link.click();
+        setTimeout(() => URL.revokeObjectURL(url), 2000);
+      }));
+    background.addEventListener('change', () => {
+      if (active.hasInk() && !window.confirm('เปลี่ยนพื้นหลังและเริ่มกระดานใหม่หรือไม่')) { background.value = holder.dataset.background || ''; return; }
+      holder.dataset.background = background.value;
+      create();
     });
-    control.dataset.sandboxTool = key; control.setAttribute('aria-pressed', String(tool === key)); toolbar.append(control);
-  }
-  toolbar.append(button('ย้อนกลับ', () => active.undo()), button('ทำซ้ำ', () => active.redo()), button('ล้างเส้น', () => active.clear()),
-    button('ดาวน์โหลด PNG', async () => {
-      const link = document.createElement('a'), url = URL.createObjectURL(await active.png());
-      link.href = url; link.download = '3pstem-sandbox.png'; link.click();
-      setTimeout(() => URL.revokeObjectURL(url), 2000);
-    }));
-  background.addEventListener('change', () => {
-    if (active.hasInk() && !window.confirm('เปลี่ยนพื้นหลังและเริ่มกระดานใหม่หรือไม่')) { background.value = holder.dataset.background || ''; return; }
-    holder.dataset.background = background.value;
+    for (const control of [pattern, ink, width]) control.addEventListener('change', configure);
+    stageArea.replaceChildren(toolbar, holder);
     create();
-  });
-  for (const control of [pattern, ink, width]) control.addEventListener('change', configure);
-  body.append(toolbar, holder);
-  create();
+  }
+
+  mountSandbox();
 }
 
 for (const [id, action] of [['hub-create', openCreate], ['hub-import', () => openImport()], ['hub-prompt', () => openPrompt()], ['hub-sandbox', openSandbox]]) {

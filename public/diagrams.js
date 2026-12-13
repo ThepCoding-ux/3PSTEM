@@ -168,7 +168,10 @@
     if (renderer === 'graph_2d' && host.StemLab2D) return host.StemLab2D.mountGraph2D(target, spec);
     if (renderer === 'optics_wave' && host.StemLab2D) return host.StemLab2D.mountOpticsWave(target, spec);
     if (renderer === 'pathway_canvas' && host.StemLab2D) return host.StemLab2D.mountPathway(target, spec);
-    if (renderer === 'circuit_sim' && host.StemLab2D) return host.StemLab2D.mountCircuitPreview(target, spec);
+    if (renderer === 'circuit_sim') {
+      if (host.StemCircuitSim) return host.StemCircuitSim.mount(target, spec, options);
+      if (host.StemLab2D) return host.StemLab2D.mountCircuitPreview(target, spec);
+    }
     if (renderer === 'interactive_html' && host.StemSandbox) return host.StemSandbox.mount(target, spec, options);
     if (renderer === 'svg') { paintVector(target, spec); return null; }
 

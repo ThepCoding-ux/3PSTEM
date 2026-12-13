@@ -1173,6 +1173,101 @@ label > :is(input, select, textarea) {
 .katex-error { overflow-wrap: anywhere; }
 
 /* =========================================================================
+   Phase 3: Circuit Simulator & Multi-Format Mock Paper Runner
+   ========================================================================= */
+.circuit-sim-shell {
+  display: flex;
+  flex-direction: column;
+  gap: 10px;
+}
+.circuit-palette {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 6px;
+  padding: 8px 10px;
+  border-radius: var(--radius-md);
+  background: var(--surface);
+  border: 1px solid var(--border);
+}
+.circuit-stage { min-height: 390px; }
+.circuit-readout h3 { margin: 8px 0; font-size: 14px; }
+
+.subview-switch {
+  margin-bottom: 16px;
+  padding-bottom: 10px;
+  border-bottom: 1px solid var(--border);
+}
+.paper-grid {
+  display: grid;
+  grid-template-columns: repeat(auto-fill, minmax(min(100%, 310px), 1fr));
+  gap: 12px;
+}
+.builder-question-list {
+  max-height: 45dvh;
+  overflow-y: auto;
+  margin: 12px 0;
+}
+.builder-q-row {
+  justify-content: flex-start;
+  cursor: pointer;
+}
+.builder-q-row input[type="checkbox"] {
+  width: auto;
+  margin: 0;
+}
+
+.mock-dialog-body {
+  display: flex;
+  flex-direction: column;
+  gap: 12px;
+}
+.paper-hud {
+  display: flex;
+  align-items: center;
+  flex-wrap: wrap;
+  gap: 8px;
+  padding: 10px 12px;
+  border-radius: var(--radius-md);
+  background: var(--raised);
+  border: 1px solid var(--border);
+  position: sticky;
+  top: 0;
+  z-index: 10;
+}
+.paper-timer.is-warning {
+  color: var(--warning);
+  border-color: var(--warning);
+}
+.paper-focus-rail {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 6px;
+}
+.chip-btn.is-answered:not([aria-pressed="true"]) {
+  border-color: var(--positive);
+  color: var(--positive);
+}
+.paper-questions-stage {
+  display: flex;
+  flex-direction: column;
+  gap: 16px;
+}
+.paper-question-card {
+  background: var(--canvas);
+  border: 1px solid var(--border-strong);
+  border-radius: var(--radius-lg);
+  padding: 16px 20px;
+  display: flex;
+  flex-direction: column;
+  gap: 12px;
+}
+.paper-focus-nav {
+  display: flex;
+  justify-content: space-between;
+  gap: 12px;
+}
+
+/* =========================================================================
    Responsive Breakpoints
    ========================================================================= */
 @media (max-width: 960px) {

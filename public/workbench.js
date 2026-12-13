@@ -582,57 +582,174 @@ function addPractice(q, row) {
   }
 }
 
+const WORKBENCH_CANVAS_PRESETS = [
+  ['blank', 'พื้นเปล่า (Blank)'],
+  ['lined', 'กระดาษมีเส้น (Lined)'],
+  ['dot', 'จุดกริด (Dot)'],
+  ['grid', 'ตารางกราฟ (Grid)'],
+  ['coordinate_plane', 'ระนาบพิกัด (x-y)'],
+  ['geometry_board', 'กระดานเรขาคณิต'],
+  ['circuit_sim', 'กริดวงจรไฟฟ้า'],
+  ['fbd_physics', 'เวกเตอร์ & FBD'],
+  ['chem_sketch', 'โครงสร้างเคมี'],
+  ['pathway_canvas', 'วิถีชีววิทยา'],
+  ['diagram_overlay', 'วาดทับรูปโจทย์']
+];
+
 async function canvasForm(q, group) {
-  const tools = node('div', '', 'canvas-tools'), board = document.createElement('canvas');
-  board.setAttribute('aria-label', 'กระดานวาดวิธีทำ');
-  let undo, redo;
-  const canvas = StemCanvas.create(board, q.has_figure ? '/bff/questions/' + q.id + '/figure' : '', status => {
-    if (undo) undo.disabled = !status.undo;
-    if (redo) redo.disabled = !status.redo;
-  });
-  for (const [name, label] of [['pen', 'ปากกา'], ['line', 'เส้นตรง'], ['arrow', 'ลูกศร'], ['eraser', 'ยางลบ']]) {
-    const tool = button(label, el => {
-      canvas.settings.tool = name;
-      tools.querySelectorAll('[data-tool]').forEach(item => item.setAttribute('aria-pressed', String(item === el)));
-    });
-    tool.dataset.tool = name; tool.setAttribute('aria-pressed', String(name === 'pen')); tools.append(tool);
-  }
-  const colors = document.createElement('select'); colors.setAttribute('aria-label', 'สีปากกา');
-  for (const [color, label] of [['#163a55', 'น้ำเงินเข้ม'], ['#d81e35', 'แดง'], ['#167c52', 'เขียว'], ['#713baf', 'ม่วง']]) colors.append(new Option(label, color));
-  colors.addEventListener('change', () => canvas.settings.color = colors.value);
-  const width = document.createElement('select'); width.setAttribute('aria-label', 'ความหนาปากกา');
-  for (const value of [2, 4, 8, 12]) width.add(new Option(value + ' px', value)); width.value = 4;
-  width.addEventListener('change', () => canvas.settings.width = Number(width.value));
-  const backgrounds = document.createElement('select'); backgrounds.setAttribute('aria-label', 'รูปแบบพื้นกระดาษ');
-  backgrounds.append(new Option('พื้นเปล่า', 'blank'), new Option('ตาราง', 'grid'), new Option('จุด', 'dot'));
-  if (['grid', 'dot', 'blank'].includes(q.canvas_preset)) backgrounds.value = q.canvas_preset;
-  canvas.settings.paper = backgrounds.value;
-  canvas.refresh();
-  backgrounds.addEventListener('change', () => { canvas.settings.paper = backgrounds.value; canvas.refresh(); });
-  undo = button('ย้อนกลับ', () => canvas.undo()); redo = button('ทำซ้ำ', () => canvas.redo());
-  undo.disabled = true; redo.disabled = true;
-  tools.append(colors, width, backgrounds, undo, redo, button('ล้างเส้น', () => canvas.clear()));
-  const input = document.createElement('input'); input.type = 'file'; input.accept = 'image/png,image/jpeg,image/webp,application/pdf';
-  const label = node('label', 'หรือส่งรูป / PDF ลายมือ'); label.append(input);
-  const result = node('div', '', 'practice-result'); result.setAttribute('role', 'status');
+  const isCircuitFormat = q.stem_format === 'circuit_sim' || q.canvas_preset === 'circuit_sim';
+  let circuitMode = Boolean(isCircuitFormat && window.StemCircuitSim);
+
+  const stageHost = node('div', '', '');
+  const result = node('div', '', 'practice-result');
+  result.setAttribute('role', 'status');
   const estimateBox = node('p', '', 'hint tabular-num');
-  const update = async () => {
+  const input = document.createElement('input');
+  input.type = 'file';
+  input.accept = 'image/png,image/jpeg,image/webp,application/pdf';
+  const fileLabel = node('label', 'หรือส่งรูป / PDF ลายมือ');
+  fileLabel.append(input);
+
+  let activeRequest = null;
+  let simController = null;
+  let canvasController = null;
+  let modeSwitchBtn = null;
+
+  const updateCostEst = async () => {
     const data = await api('/ai/estimate', requestOptions('POST', { task: 'freehand_grader', pages: /\.pdf$/i.test(input.files[0]?.name || '') ? 4 : 1 }));
     estimateBox.textContent = 'ประมาณ ฿' + price(data.estimated_thb) + ' · ตรวจเมื่อกดส่ง';
   };
-  input.addEventListener('change', () => update().catch(() => {}));
-  let activeRequest = null;
+  input.addEventListener('change', () => updateCostEst().catch(() => {}));
+
+  function mountEditor() {
+    simController?.destroy?.();
+    simController = null;
+    canvasController = null;
+    stageHost.replaceChildren();
+
+    if (circuitMode && window.StemCircuitSim) {
+      const simWrap = node('div', '', '');
+      const initSpec = (q.canvas_config && typeof q.canvas_config === 'object')
+        ? q.canvas_config
+        : { grid: { cols: 14, rows: 9 }, components: [], wires: [] };
+      simController = StemCircuitSim.mount(simWrap, initSpec, {
+        blank: !initSpec.components?.length,
+        autoRun: false
+      });
+      stageHost.append(simWrap);
+      if (modeSwitchBtn) modeSwitchBtn.textContent = 'สลับเป็นกระดานวาดมือ (Freehand)';
+      return;
+    }
+
+    if (modeSwitchBtn) modeSwitchBtn.textContent = 'สลับเป็นแผงต่อวงจร (Simulator)';
+    const tools = node('div', '', 'canvas-tools');
+    const board = document.createElement('canvas');
+    board.setAttribute('aria-label', 'กระดานวาดวิธีทำ');
+    let undo, redo;
+    canvasController = StemCanvas.create(board, q.has_figure ? '/bff/questions/' + q.id + '/figure' : '', status => {
+      if (undo) undo.disabled = !status.undo;
+      if (redo) redo.disabled = !status.redo;
+    });
+    for (const [name, label] of [
+      ['pen', 'ปากกา'], ['highlighter', 'ไฮไลท์'], ['line', 'เส้นตรง'],
+      ['arrow', 'ลูกศร'], ['rect', 'สี่เหลี่ยม'], ['circle', 'วงกลม'],
+      ['text', 'ข้อความ'], ['eraser', 'ยางลบ']
+    ]) {
+      const tool = button(label, el => {
+        canvasController.settings.tool = name;
+        tools.querySelectorAll('[data-tool]').forEach(item => item.setAttribute('aria-pressed', String(item === el)));
+      });
+      tool.dataset.tool = name;
+      tool.setAttribute('aria-pressed', String(name === 'pen'));
+      tools.append(tool);
+    }
+    const colors = document.createElement('select');
+    colors.setAttribute('aria-label', 'สีปากกา');
+    for (const [color, label] of [['#163a55', 'น้ำเงินเข้ม'], ['#d81e35', 'แดง'], ['#167c52', 'เขียว'], ['#713baf', 'ม่วง']]) {
+      colors.append(new Option(label, color));
+    }
+    colors.addEventListener('change', () => canvasController.settings.color = colors.value);
+
+    const width = document.createElement('select');
+    width.setAttribute('aria-label', 'ความหนาปากกา');
+    for (const value of [2, 4, 8, 12]) width.add(new Option(value + ' px', value));
+    width.value = 4;
+    width.addEventListener('change', () => canvasController.settings.width = Number(width.value));
+
+    const backgrounds = document.createElement('select');
+    backgrounds.setAttribute('aria-label', 'รูปแบบพื้นกระดาษ');
+    for (const [id, lbl] of WORKBENCH_CANVAS_PRESETS) backgrounds.append(new Option(lbl, id));
+    const initialPreset = WORKBENCH_CANVAS_PRESETS.some(([id]) => id === q.canvas_preset)
+      ? q.canvas_preset
+      : (q.has_figure ? 'diagram_overlay' : 'blank');
+    backgrounds.value = initialPreset;
+    canvasController.settings.paper = initialPreset;
+    canvasController.refresh();
+    backgrounds.addEventListener('change', () => {
+      canvasController.settings.paper = backgrounds.value;
+      canvasController.refresh();
+    });
+
+    const snapBtn = button('Snap กริด', el => {
+      canvasController.settings.snapGrid = !canvasController.settings.snapGrid;
+      el.setAttribute('aria-pressed', String(canvasController.settings.snapGrid));
+    }, 'btn-quiet');
+    snapBtn.setAttribute('aria-pressed', 'false');
+
+    const penOnlyBtn = button('Apple Pencil', el => {
+      canvasController.settings.penOnly = !canvasController.settings.penOnly;
+      el.setAttribute('aria-pressed', String(canvasController.settings.penOnly));
+    }, 'btn-quiet');
+    penOnlyBtn.setAttribute('aria-pressed', 'false');
+
+    undo = button('ย้อนกลับ', () => canvasController.undo());
+    redo = button('ทำซ้ำ', () => canvasController.redo());
+    undo.disabled = true; redo.disabled = true;
+    tools.append(colors, width, backgrounds, snapBtn, penOnlyBtn, undo, redo, button('ล้างเส้น', () => canvasController.clear()));
+    stageHost.append(tools, board);
+  }
+
+  if (window.StemCircuitSim && isCircuitFormat) {
+    modeSwitchBtn = button('', () => {
+      circuitMode = !circuitMode;
+      mountEditor();
+    }, 'btn-quiet');
+    group.append(modeSwitchBtn);
+  }
+
   const submit = button('ส่งให้ AI ตรวจ (Key 3)', async self => {
     self.disabled = true;
     try {
       const file = input.files[0];
-      if (!file && !canvas.hasInk()) throw new Error('วาดหรือแนบวิธีทำก่อนส่ง');
-      const data = file || await canvas.png();
-      const method = file ? 'file_upload' : 'canvas_draw';
       activeRequest ||= crypto.randomUUID();
-      const receipt = await api('/questions/' + q.id + '/freehand?input_source=' + method, {
-        method: 'POST', body: data, headers: { 'content-type': 'application/octet-stream', 'x-stem-request-id': activeRequest }
-      });
+      let receipt;
+
+      if (file) {
+        receipt = await api('/questions/' + q.id + '/freehand?input_source=file_upload', {
+          method: 'POST',
+          body: file,
+          headers: { 'content-type': 'application/octet-stream', 'x-stem-request-id': activeRequest }
+        });
+      } else if (circuitMode && simController) {
+        if (!simController.hasWork()) throw new Error('ต่อวงจรไฟฟ้าหรือแนบรูปก่อนส่ง');
+        const sub = simController.exportSubmission();
+        receipt = await api('/questions/' + q.id + '/interactive-submit', requestOptions('POST', {
+          input_source: 'canvas_draw',
+          request_id: activeRequest,
+          png_data_url: sub.png_data_url,
+          structured_json: sub.structured_json
+        }));
+      } else {
+        if (!canvasController || !canvasController.hasInk()) throw new Error('วาดหรือแนบวิธีทำก่อนส่ง');
+        const pngDataUrl = await canvasController.toDataURL();
+        receipt = await api('/questions/' + q.id + '/interactive-submit', requestOptions('POST', {
+          input_source: 'canvas_draw',
+          request_id: activeRequest,
+          png_data_url: pngDataUrl,
+          structured_json: canvasController.exportTelemetry()
+        }));
+      }
+
       activeRequest = null;
       await showGrading(receipt.submission.id, result);
       const diagramsDetails = group.parentElement?.querySelector('details');
@@ -644,8 +761,10 @@ async function canvasForm(q, group) {
     } catch (error) { result.textContent = message(error); }
     finally { self.disabled = false; }
   }, 'primary');
-  group.append(tools, board, label, estimateBox, submit, result);
-  await update().catch(() => {});
+
+  group.append(stageHost, fileLabel, estimateBox, submit, result);
+  mountEditor();
+  await updateCostEst().catch(() => {});
 }
 
 async function showGrading(id, region) {

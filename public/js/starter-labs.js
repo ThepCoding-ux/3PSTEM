@@ -159,29 +159,30 @@
       chapter_id: 'physics.electricity',
       renderer: 'circuit_sim',
       visibility: 'always',
-      question_title: 'วงจรแบ่งแรงดันและกระแสตรง (Preview)',
+      question_title: 'วงจรแบ่งแรงดันและกระแสตรง (Interactive Simulator)',
       spec: {
         title: 'DC Voltage Divider Starter Board',
         grid: { cols: 14, rows: 9 },
         components: [
-          { id: 'v1', type: 'battery', x: 2, y: 4, rotation: 90, value: 12, unit: 'V', label: '12V' },
+          { id: 'v1', type: 'battery', x: 2, y: 4, rotation: 270, value: 12, unit: 'V', label: '12V' },
           { id: 'sw1', type: 'switch', x: 5, y: 2, rotation: 0, closed: true, label: 'S1' },
           { id: 'r1', type: 'resistor', x: 8, y: 2, rotation: 0, value: 100, unit: 'ohm', label: 'R1' },
           { id: 'b1', type: 'bulb', x: 11, y: 4, rotation: 90, value: 200, unit: 'ohm', label: 'L1' },
-          { id: 'a1', type: 'ammeter', x: 6, y: 7, rotation: 0, label: 'A' }
+          { id: 'a1', type: 'ammeter', x: 6, y: 7, rotation: 180, label: 'A' },
+          { id: 'gnd1', type: 'ground', x: 2, y: 7 }
         ],
         wires: [
-          { from: [2, 4], to: [2, 2] },
-          { from: [2, 2], to: [5, 2] },
-          { from: [5, 2], to: [8, 2] },
-          { from: [8, 2], to: [11, 2] },
-          { from: [11, 2], to: [11, 4] },
-          { from: [11, 4], to: [11, 7] },
-          { from: [11, 7], to: [6, 7] },
-          { from: [6, 7], to: [2, 7] },
-          { from: [2, 7], to: [2, 4] }
+          { from: [2, 3], to: [2, 2] },
+          { from: [2, 2], to: [4, 2] },
+          { from: [6, 2], to: [7, 2] },
+          { from: [9, 2], to: [11, 2] },
+          { from: [11, 2], to: [11, 3] },
+          { from: [11, 5], to: [11, 7] },
+          { from: [11, 7], to: [7, 7] },
+          { from: [5, 7], to: [2, 7] },
+          { from: [2, 7], to: [2, 5] }
         ],
-        instructions: 'โครงสร้างวงจร DC ตัวอย่างสำหรับวิเคราะห์ค่าศักย์ไฟฟ้าและกระแสไหล (Phase 3 จะเพิ่มการต่อสายและจำลอง MNA แบบโต้ตอบ)'
+        instructions: 'ต่อวงจรหรือสลับสวิตช์ S1 แล้วกดจำลองวงจร (Run) เพื่ออ่านค่ากระแสในแอมมิเตอร์และกำลังของหลอดไฟ'
       }
     },
     {

@@ -177,6 +177,14 @@
                 source: 'chat_copilot'
               }));
               saveStatus.textContent = `สร้าง Mock Paper "${paperRes.paper.title}" เรียบร้อยแล้ว (${committed.ids.length} ข้อ)`;
+              if (host.StemMockPaper) {
+                const launchBtn = document.createElement('button');
+                launchBtn.type = 'button';
+                launchBtn.className = 'primary';
+                launchBtn.textContent = 'เปิดทำ Mock Paper นี้ทันที';
+                launchBtn.addEventListener('click', () => host.StemMockPaper.openRunner(paperRes.paper.id, { api, requestOptions, message }));
+                card.append(launchBtn);
+              }
               onExamCommitted?.(chapterId, paperRes.paper);
             } catch (error) {
               saveStatus.textContent = message(error);
