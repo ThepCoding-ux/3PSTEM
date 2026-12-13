@@ -1,72 +1,140 @@
 <!doctype html>
-<html lang="th">
+<html lang="th" data-theme="dark">
 <head>
   <meta charset="utf-8">
   <meta name="viewport" content="width=device-width, initial-scale=1">
-  <title>3PSTEM · ตำราวิทยาศาสตร์และคณิตศาสตร์</title>
+  <title>3PSTEM · Scientific Lab &amp; MathLaTeX Workbench</title>
+  <link rel="preconnect" href="https://fonts.googleapis.com">
+  <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
+  <link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=IBM+Plex+Sans+Thai:wght@400;500;600&family=JetBrains+Mono:wght@400;500&family=Plus+Jakarta+Sans:wght@400;500;600&display=swap">
   <link rel="stylesheet" href="/assets/katex/katex.min.css">
-  <link rel="stylesheet" href="/app.css?v=p3-1">
+  <link rel="stylesheet" href="/app.css?v=p2-1">
   <script defer src="/assets/katex/katex.min.js"></script>
   <script defer src="/assets/katex/contrib/mhchem.min.js"></script>
-  <script defer src="/assets/math.js?v=p3-1"></script>
-  <script defer src="/canvas.js?v=p3-1"></script>
-  <script defer src="/diagrams.js?v=p3-1"></script>
-  <script defer src="/app.js?v=p3-1"></script>
-  <script defer src="/workbench.js?v=p3-1"></script>
-  <script defer src="/hub.js?v=p3-1"></script>
+  <script defer src="/assets/math.js?v=p2-1"></script>
+  <script defer src="/js/icons.js?v=p2-1"></script>
+  <script defer src="/js/math-eval.js?v=p2-1"></script>
+  <script defer src="/js/starter-labs.js?v=p2-1"></script>
+  <script defer src="/js/sandbox-runner.js?v=p2-1"></script>
+  <script defer src="/js/labs-3d.js?v=p2-1"></script>
+  <script defer src="/js/labs-2d.js?v=p2-1"></script>
+  <script defer src="/js/galaxy.js?v=p2-1"></script>
+  <script defer src="/js/copilot.js?v=p2-1"></script>
+  <script defer src="/canvas.js?v=p2-1"></script>
+  <script defer src="/diagrams.js?v=p2-1"></script>
+  <script defer src="/app.js?v=p2-1"></script>
+  <script defer src="/workbench.js?v=p2-1"></script>
+  <script defer src="/hub.js?v=p2-1"></script>
 </head>
 <body>
   <header class="masthead">
-    <a class="brand" href="/">3PSTEM</a>
-    <nav class="ecosystem" aria-label="บริการ TPwork">
-      <a href="https://tpwork.site">Nexus</a>
-      <a href="https://mock.tpwork.site">3PMock</a>
-      <a href="https://apply.tpwork.site">3PApply</a>
-      <a href="https://net-link.tpwork.site">NET-LINK</a>
+    <div class="masthead-left">
+      <button type="button" id="sidebar-toggle" class="icon-btn" aria-label="สลับแถบสารบัญ" aria-expanded="true"></button>
+      <a class="brand" href="/">
+        <svg class="brand-mark" width="22" height="22" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.6" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
+          <circle cx="12" cy="12" r="2.2"/>
+          <ellipse cx="12" cy="12" rx="10" ry="4.4" transform="rotate(-30 12 12)"/>
+          <ellipse cx="12" cy="12" rx="10" ry="4.4" transform="rotate(30 12 12)"/>
+        </svg>
+        <span>3PSTEM</span>
+      </a>
+      <nav class="ecosystem" aria-label="บริการ TPwork">
+        <a href="https://tpwork.site">Nexus</a>
+        <a href="https://mock.tpwork.site">3PMock</a>
+        <a href="https://apply.tpwork.site">3PApply</a>
+        <a href="https://net-link.tpwork.site">NET-LINK</a>
+      </nav>
+    </div>
+
+    <nav id="sections" class="glass-dock" aria-label="โหมดการทำงานหลัก">
+      <span class="dock-lens" aria-hidden="true"></span>
+      <button type="button" data-tab="overview" aria-pressed="true"><span class="dock-num">01</span><span>ภาพรวม</span></button>
+      <button type="button" data-tab="notes" aria-pressed="false"><span class="dock-num">02</span><span>ตำรา</span></button>
+      <button type="button" data-tab="lab" aria-pressed="false"><span class="dock-num">03</span><span>Lab</span></button>
+      <button type="button" data-tab="questions" aria-pressed="false"><span class="dock-num">04</span><span>โจทย์ &amp; Mock</span></button>
+      <button type="button" data-tab="errors" aria-pressed="false"><span class="dock-num">05</span><span>ทบทวน</span></button>
     </nav>
+
     <div class="masthead-actions">
-      <button type="button" id="ai-settings">AI Engine</button>
-      <button type="button" id="hub-sandbox">กระดานวาด</button>
-      <button type="button" id="theme" aria-pressed="false">ธีมมืด</button>
+      <button type="button" id="ai-settings" class="btn-metric tabular-num">AI Engine</button>
+      <button type="button" id="copilot-toggle" class="btn-accent-outline">STEM Copilot</button>
+      <button type="button" id="theme" aria-pressed="true">ครีม</button>
       <a class="account" href="/auth/logout">ออกจากระบบ</a>
     </div>
   </header>
-  <div class="workspace">
-    <aside class="shelf">
-      <h2>สารบัญ</h2>
+
+  <div class="workspace" id="workspace">
+    <aside id="shelf" class="shelf" aria-label="สารบัญรายวิชาและบทเรียน">
+      <div class="shelf-head">
+        <h2>สารบัญ STEM</h2>
+        <div class="search-box">
+          <input type="search" id="taxonomy-search" placeholder="กรองบทเรียน..." aria-label="ค้นหาบทเรียน">
+        </div>
+      </div>
       <nav id="taxonomy" aria-label="รายวิชาและบท"></nav>
     </aside>
+
     <main id="main">
       <header class="chapter-head">
-        <div>
+        <div class="chapter-title-wrap">
           <p id="breadcrumb" class="breadcrumb">วิทยาศาสตร์และคณิตศาสตร์</p>
-          <h1 id="chapter">ตำราทั้งหมด</h1>
+          <h1 id="chapter">จักรวาลความรู้ STEM</h1>
         </div>
         <div class="hub-actions">
           <button id="hub-create" class="primary" type="button">+ สร้างโจทย์ STEM</button>
-          <button id="hub-import" type="button">นำเข้าจาก AI ภายนอก</button>
+          <button id="hub-import" type="button">นำเข้าโมเดล / AI</button>
           <button id="hub-prompt" type="button">Prompt Bridge</button>
+          <button id="hub-sandbox" type="button">กระดานวาด</button>
           <button id="add" type="button" disabled>อัปโหลดเอกสาร</button>
         </div>
       </header>
-      <div id="sections" class="sections" role="group" aria-label="เนื้อหาของบท">
-        <button data-tab="notes" aria-pressed="true">ตำรา</button>
-        <button data-tab="tutors" aria-pressed="false" data-chapter-tab hidden>เทคนิคและตกผลึก</button>
-        <button data-tab="lab" aria-pressed="false" data-chapter-tab hidden>แผนภาพและซิมูเลชัน</button>
-        <button data-tab="questions" aria-pressed="false">โจทย์และฝึกทำ</button>
-        <button data-tab="errors" aria-pressed="false">ข้อผิดพลาด</button>
-      </div>
+
       <p id="status" role="status"></p>
       <section id="uploads" aria-label="งานสกัดตำรา" hidden></section>
-      <section id="hub-dashboard" aria-label="ภาพรวม STEM"></section>
-      <section id="workbench-home" aria-label="ภาพรวมบทเรียน" hidden></section>
+      <section id="hub-dashboard" aria-label="ภาพรวมและจักรวาลความรู้" hidden></section>
+      <section id="workbench-home" aria-label="มุมมองบทเรียน" hidden></section>
       <section id="content" aria-label="เนื้อหา"></section>
     </main>
   </div>
+
+  <aside id="copilot-drawer" class="copilot-drawer" aria-label="4-Key STEM Copilot" hidden>
+    <header class="copilot-head">
+      <div>
+        <h2>STEM Copilot</h2>
+        <p id="copilot-context" class="pill-tag is-subtle">ทุกบท (General STEM)</p>
+      </div>
+      <div class="copilot-head-actions">
+        <select id="copilot-threads" aria-label="เลือกบทสนทนา"></select>
+        <button type="button" id="copilot-new" class="btn-quiet">ใหม่</button>
+        <button type="button" id="copilot-close" class="btn-quiet" aria-label="ปิด Copilot">ปิด</button>
+      </div>
+    </header>
+
+    <div class="copilot-modes" role="group" aria-label="โหมดของ Copilot">
+      <button type="button" data-copilot-intent="tutor" aria-pressed="true">ติวและถาม-ตอบ (Key 2)</button>
+      <button type="button" data-copilot-intent="generate_exam" aria-pressed="false">สร้างชุดข้อสอบ (Key 3)</button>
+    </div>
+
+    <div id="copilot-exam-options" class="copilot-exam-options" hidden>
+      <label class="inline-field">จำนวนข้อ
+        <input type="number" id="copilot-count" min="1" max="15" value="5" class="tabular-num">
+      </label>
+      <div id="copilot-formats" class="chip-row"></div>
+    </div>
+
+    <div id="copilot-messages" class="copilot-messages"></div>
+    <p id="copilot-status" class="hint" role="status"></p>
+
+    <form id="copilot-form" class="copilot-form">
+      <textarea id="copilot-input" rows="2" placeholder="ถามแนวคิด พิสูจน์สูตร หรือสั่งสร้างข้อสอบ..."></textarea>
+      <button type="submit" id="copilot-send" class="primary">ส่ง</button>
+    </form>
+  </aside>
+
   <dialog id="upload">
     <form id="upload-form">
-      <div class="dialog-title"><h2>อัปโหลดเอกสาร</h2><button id="close" type="button" aria-label="ปิด">×</button></div>
-      <p id="upload-chapter"></p>
+      <div class="dialog-title"><h2>อัปโหลดเอกสาร</h2><button id="close" type="button" aria-label="ปิด">ปิด</button></div>
+      <p id="upload-chapter" class="hint"></p>
       <label>ประเภทเอกสาร
         <select name="type">
           <option value="handwritten_note">โน้ตลายมือ</option>
@@ -82,13 +150,17 @@
           <option value="textbook" selected>Textbook Standard</option><option value="deep">Deep Exam Prep</option></select></label>
       </div>
       <details><summary>เลือกเครื่องมือ</summary><div id="job-tools"></div></details>
-      <p id="cost" class="hint" role="status"></p>
+      <p id="cost" class="hint tabular-num" role="status"></p>
       <p class="hint">PDF สูงสุด 25 MB และ 60 หน้า ภาพสูงสุด 8 MB</p>
       <button class="primary" type="submit">อัปโหลดและเริ่มสกัด</button>
       <p id="upload-status" role="status"></p>
     </form>
   </dialog>
-  <dialog id="engine"><div class="dialog-title"><h2>AI Engine</h2><button type="button" id="engine-close">ปิด</button></div>
-    <div id="engine-content"></div><p id="engine-status" role="status"></p></dialog>
+
+  <dialog id="engine">
+    <div class="dialog-title"><h2>4-Key AI Engine</h2><button type="button" id="engine-close">ปิด</button></div>
+    <div id="engine-content"></div>
+    <p id="engine-status" role="status"></p>
+  </dialog>
 </body>
 </html>

@@ -37,7 +37,7 @@ function createApp({ env = process.env, fetchImpl = fetch, katexDir, threeDir } 
   } catch {}
 
   app.disable('x-powered-by');
-  app.get('/health', (_req, res) => res.json({ ok: true, service: '3PSTEM', version: '2.1.0' }));
+  app.get('/health', (_req, res) => res.json({ ok: true, service: '3PSTEM', version: '2.2.0' }));
 
   const resolvedKatexDir = katexDir || path.dirname(require.resolve('katex/dist/katex.js'));
   let resolvedThreeDir = threeDir || '';
@@ -76,6 +76,39 @@ function createApp({ env = process.env, fetchImpl = fetch, katexDir, threeDir } 
     app.use('/sandbox-libs/jsxgraph', express.static(resolvedJsxDir, { index: false, setHeaders: sandboxHeaders }));
   }
 
+  let publicOrigin = 'https://stem.tpwork.site';
+  try {
+    publicOrigin = new URL(env.PUBLIC_BASE_URL || 'https://stem.tpwork.site').origin;
+  } catch {}
+  const sandboxHtmlPath = path.resolve(__dirname, 'sandbox/widget-sandbox.html');
+  app.get('/widget-sandbox.html', (req, res) => {
+    const origins = new Set([publicOrigin]);
+    const hostHeader = String(req.get('host') || '').trim();
+    if (/^[a-z0-9.-]+(?::\d+)?$/i.test(hostHeader)) {
+      origins.add('http://' + hostHeader);
+      origins.add('https://' + hostHeader);
+    }
+    const allowedSrc = [...origins].join(' ');
+    res.set({
+      'Content-Security-Policy': [
+        "default-src 'none'",
+        `script-src ${allowedSrc} 'unsafe-inline' blob:`,
+        `style-src ${allowedSrc} 'unsafe-inline'`,
+        `img-src ${allowedSrc} data: blob:`,
+        `font-src ${allowedSrc} data:`,
+        "connect-src 'none'",
+        "form-action 'none'",
+        "frame-ancestors 'self'",
+        "object-src 'none'",
+        "base-uri 'none'"
+      ].join('; '),
+      'X-Content-Type-Options': 'nosniff',
+      'Referrer-Policy': 'no-referrer',
+      'Cache-Control': 'public, max-age=300'
+    });
+    res.sendFile(sandboxHtmlPath);
+  });
+
   app.use((_req, res, next) => {
     res.set({
       'X-Content-Type-Options': 'nosniff',
@@ -87,7 +120,7 @@ function createApp({ env = process.env, fetchImpl = fetch, katexDir, threeDir } 
         `img-src 'self' data: blob: ${portalOrigin}`,
         "font-src 'self' data: https://fonts.gstatic.com",
         `connect-src 'self' ${portalOrigin}`,
-        'frame-src \'self\' https://phet.colorado.edu https://www.geogebra.org https://www.desmos.com',
+        "frame-src 'self' https://phet.colorado.edu https://www.geogebra.org https://www.desmos.com",
         "frame-ancestors 'none'",
         "object-src 'none'",
         "base-uri 'none'"
@@ -100,7 +133,7 @@ function createApp({ env = process.env, fetchImpl = fetch, katexDir, threeDir } 
     env: { ...env, PUBLIC_BASE_URL: env.PUBLIC_BASE_URL || 'https://stem.tpwork.site' },
     fetchImpl,
     serviceName: '3PSTEM',
-    statusDetails: { version: '2.1.0' }
+    statusDetails: { version: '2.2.0' }
   });
 
   const jsonParser = express.json({ limit: '10mb' });

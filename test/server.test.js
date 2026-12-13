@@ -43,7 +43,7 @@ async function request(baseUrl, method, path, { headers = {}, body } = {}) {
   };
 }
 
-test('health, status and sandbox-libs are served with safe cross-origin headers without cookies', async t => {
+test('health, status, widget-sandbox.html and sandbox-libs are served with safe isolated headers without cookies', async t => {
   const app = createApp({
     env: {
       PUBLIC_BASE_URL: 'https://stem.tpwork.site',
@@ -57,12 +57,22 @@ test('health, status and sandbox-libs are served with safe cross-origin headers 
   const health = await request(baseUrl, 'GET', '/health');
   assert.equal(health.status, 200);
   assert.equal(health.body.service, '3PSTEM');
+  assert.equal(health.body.version, '2.2.0');
 
   const status = await request(baseUrl, 'GET', '/api/status');
   assert.equal(status.status, 200);
   assert.equal(status.body.sso, true);
+  assert.equal(status.body.version, '2.2.0');
 
-  // Opaque-origin sandboxed srcdoc widgets must load Three.js, JSXGraph and KaTeX without cookies
+  // Sandbox runner HTML must load without SSO cookies under strict connect-src 'none' + frame-ancestors 'self'
+  const sandboxPage = await request(baseUrl, 'GET', '/widget-sandbox.html');
+  assert.equal(sandboxPage.status, 200);
+  assert.match(sandboxPage.headers['content-security-policy'], /connect-src 'none'/);
+  assert.match(sandboxPage.headers['content-security-policy'], /frame-ancestors 'self'/);
+  assert.equal(sandboxPage.headers['x-content-type-options'], 'nosniff');
+  assert.equal(sandboxPage.headers['referrer-policy'], 'no-referrer');
+  assert.match(sandboxPage.raw, /"three":"\/sandbox-libs\/three\/three\.module\.min\.js"/);
+
   for (const libPath of [
     '/sandbox-libs/three/three.module.min.js',
     '/sandbox-libs/three/three.core.min.js',
@@ -78,7 +88,7 @@ test('health, status and sandbox-libs are served with safe cross-origin headers 
   }
 });
 
-test('SSO fails closed when unauthenticated and BFF allows v2 routes while blocking unknown paths', async t => {
+test('SSO fails closed, serves Phase 2 frontend modules behind SSO, and BFF allows v2 routes while blocking unknown paths', async t => {
   const upstreamCalls = [];
   const app = createApp({
     env: {
@@ -102,17 +112,40 @@ test('SSO fails closed when unauthenticated and BFF allows v2 routes while block
   });
   const baseUrl = await startServer(t, app);
 
-  // Unauthenticated request to root redirects to Portal, BFF returns 401
+  // Unauthenticated requests redirect or 401
   const anonPage = await request(baseUrl, 'GET', '/');
   assert.equal(anonPage.status, 302);
   assert.match(anonPage.headers.location, /^https:\/\/nexus\.test/);
+
+  const anonJs = await request(baseUrl, 'GET', '/js/labs-3d.js');
+  assert.equal(anonJs.status, 302);
 
   const anonApi = await request(baseUrl, 'GET', '/bff/presets');
   assert.equal(anonApi.status, 401);
 
   const authHeaders = { authorization: 'Bearer valid-sso' };
 
-  // Legacy and Phase 1 v2 BFF routes proxy to /api/v1/stem/*
+  // All Phase 2 static JS modules & root shell load cleanly behind SSO
+  for (const staticPath of [
+    '/',
+    '/app.css',
+    '/js/icons.js',
+    '/js/math-eval.js',
+    '/js/starter-labs.js',
+    '/js/sandbox-runner.js',
+    '/js/labs-3d.js',
+    '/js/labs-2d.js',
+    '/js/galaxy.js',
+    '/js/copilot.js',
+    '/diagrams.js',
+    '/app.js',
+    '/workbench.js',
+    '/hub.js'
+  ]) {
+    const res = await request(baseUrl, 'GET', staticPath, { headers: authHeaders });
+    assert.equal(res.status, 200, `${staticPath} failed with ${res.status}`);
+  }
+
   for (const [method, path, body] of [
     ['GET', '/bff/taxonomy', undefined],
     ['GET', '/bff/presets', undefined],
@@ -136,7 +169,6 @@ test('SSO fails closed when unauthenticated and BFF allows v2 routes while block
   assert.ok(upstreamCalls.some(c => c.method === 'POST' && c.path === '/api/v1/stem/chat/message'));
   assert.ok(upstreamCalls.some(c => c.method === 'DELETE' && c.path === '/api/v1/stem/diagrams/9'));
 
-  // Disallowed routes fail closed with 403
   for (const [method, path] of [
     ['GET', '/bff/'],
     ['GET', '/bff/internal/secret'],

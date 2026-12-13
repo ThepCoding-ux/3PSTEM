@@ -1,0 +1,168 @@
+(function (host) {
+  const icon = (name, size = 15) => (host.StemIcons ? host.StemIcons.svg(name, size) : '');
+  const currentTheme = () => (document.documentElement.dataset.theme === 'cream' ? 'cream' : 'dark');
+
+  function makeButton(iconName, label, onClick, cls = 'btn-quiet') {
+    const btn = document.createElement('button');
+    btn.type = 'button';
+    btn.className = cls;
+    btn.innerHTML = `${icon(iconName, 14)}<span>${StemMath.escape(label)}</span>`;
+    btn.addEventListener('click', onClick);
+    return btn;
+  }
+
+  function buildFrame(spec, token, initialHeight) {
+    const frame = document.createElement('iframe');
+    frame.className = 'sandbox-frame';
+    frame.setAttribute('sandbox', 'allow-scripts');
+    frame.referrerPolicy = 'no-referrer';
+    frame.loading = 'lazy';
+    frame.title = spec.title || 'Interactive AI Widget';
+    frame.src = '/widget-sandbox.html';
+    frame.style.height = (Number.isInteger(spec.height) ? spec.height : initialHeight) + 'px';
+
+    const pushRender = () => {
+      try {
+        frame.contentWindow?.postMessage({
+          type: '3pstem:sandbox:render',
+          token,
+          html: spec.html,
+          libs: Array.isArray(spec.libs) ? spec.libs : [],
+          theme: currentTheme()
+        }, '*');
+      } catch {}
+    };
+
+    return { frame, pushRender };
+  }
+
+  function mount(container, spec, options = {}) {
+    const token = crypto.randomUUID();
+    const wrap = document.createElement('div');
+    wrap.className = 'sandbox-runner';
+
+    const bar = document.createElement('div');
+    bar.className = 'sandbox-toolbar';
+
+    const libsMeta = document.createElement('div');
+    libsMeta.className = 'sandbox-libs';
+    const libs = Array.isArray(spec.libs) ? spec.libs : [];
+    const libLabel = document.createElement('span');
+    libLabel.className = 'pill-tag';
+    libLabel.textContent = libs.length ? 'Libs: ' + libs.join(', ') : 'HTML5 Canvas/DOM';
+    const shieldTag = document.createElement('span');
+    shieldTag.className = 'pill-tag is-subtle';
+    shieldTag.textContent = 'Isolated Sandbox';
+    libsMeta.append(shieldTag, libLabel);
+
+    const actions = document.createElement('div');
+    actions.className = 'sandbox-actions';
+
+    const stage = document.createElement('div');
+    stage.className = 'sandbox-stage';
+
+    const codeDrawer = document.createElement('pre');
+    codeDrawer.className = 'sandbox-code';
+    codeDrawer.hidden = true;
+    const codeEl = document.createElement('code');
+    codeEl.textContent = String(spec.html || '');
+    codeDrawer.append(codeEl);
+
+    let { frame, pushRender } = buildFrame(spec, token, 420);
+    let ready = false;
+
+    const ac = new AbortController();
+    const attachListener = target => {
+      target.addEventListener('load', () => {
+        if (ready) pushRender();
+      }, { signal: ac.signal });
+    };
+    attachListener(frame);
+
+    window.addEventListener('message', event => {
+      if (!wrap.isConnected) {
+        ac.abort();
+        return;
+      }
+      if (event.source !== frame.contentWindow || !event.data || typeof event.data !== 'object') return;
+      if (event.data.type === '3pstem:sandbox:ready') {
+        ready = true;
+        pushRender();
+      } else if (event.data.type === '3pstem:sandbox:height' && event.data.token === token) {
+        const h = Number(event.data.height);
+        if (Number.isFinite(h) && h >= 200 && h <= 920) {
+          frame.style.height = h + 'px';
+        }
+      }
+    }, { signal: ac.signal });
+
+    window.addEventListener('3pstem:theme-change', event => {
+      if (!wrap.isConnected) {
+        ac.abort();
+        return;
+      }
+      const theme = event.detail?.theme || currentTheme();
+      try {
+        frame.contentWindow?.postMessage({ type: '3pstem:sandbox:theme', token, theme }, '*');
+      } catch {}
+    }, { signal: ac.signal });
+
+    const reloadBtn = makeButton('rotateCcw', 'โหลดใหม่', () => {
+      ready = false;
+      const next = buildFrame(spec, token, parseInt(frame.style.height, 10) || 420);
+      frame = next.frame;
+      pushRender = next.pushRender;
+      attachListener(frame);
+      stage.replaceChildren(frame);
+    });
+
+    const codeBtn = makeButton('code', 'ดูโค้ด HTML', () => {
+      codeDrawer.hidden = !codeDrawer.hidden;
+      codeBtn.setAttribute('aria-pressed', String(!codeDrawer.hidden));
+    });
+    codeBtn.setAttribute('aria-pressed', 'false');
+
+    const expandBtn = makeButton('maximize', 'ขยายเต็มจอ', () => {
+      if (typeof options.onExpand === 'function') {
+        options.onExpand();
+        return;
+      }
+      const dialog = document.createElement('dialog');
+      dialog.className = 'hub-dialog is-fullscreen';
+      const head = document.createElement('div');
+      head.className = 'dialog-title';
+      const heading = document.createElement('h2');
+      heading.textContent = spec.title || 'Interactive AI Widget';
+      const closeBtn = makeButton('x', 'ปิด', () => dialog.close());
+      head.append(heading, closeBtn);
+      const modalBody = document.createElement('div');
+      modalBody.className = 'sandbox-modal-body';
+      mount(modalBody, { ...spec, height: 680 }, { inline: true });
+      dialog.append(head, modalBody);
+      document.body.append(dialog);
+      dialog.addEventListener('close', () => dialog.remove(), { once: true });
+      dialog.showModal();
+    });
+
+    actions.append(reloadBtn, codeBtn);
+    if (!options.inline) actions.append(expandBtn);
+    bar.append(libsMeta, actions);
+    stage.append(frame);
+
+    wrap.append(bar, stage, codeDrawer);
+    if (spec.summary) {
+      const cap = document.createElement('p');
+      cap.className = 'hint';
+      cap.textContent = spec.summary;
+      wrap.append(cap);
+    }
+    container.replaceChildren(wrap);
+
+    return {
+      destroy() { ac.abort(); },
+      reload: pushRender
+    };
+  }
+
+  host.StemSandbox = { mount };
+})(window);

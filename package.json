@@ -1,6 +1,6 @@
 {
   "name": "3pstem",
-  "version": "2.1.0",
+  "version": "2.2.0",
   "description": "3PSTEM Interactive Learning Workbench & Scientific Playground for TPWork",
   "private": true,
   "main": "server.js",

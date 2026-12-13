@@ -1,0 +1,236 @@
+<!doctype html>
+<html lang="th" data-theme="dark">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <title>3PSTEM Widget Sandbox</title>
+  <script type="importmap">{"imports":{"three":"/sandbox-libs/three/three.module.min.js"}}</script>
+  <style id="sandbox-base-style">
+    :root, :root[data-theme="dark"] {
+      color-scheme: dark;
+      --bg: #0b0d14;
+      --surface: #11141c;
+      --raised: #1a1e28;
+      --text: #eef0f5;
+      --secondary: #a3a9b8;
+      --muted: #7a8296;
+      --accent: #2dd4bf;
+      --cyan: #38bdf8;
+      --border: rgba(238, 240, 245, 0.12);
+      --positive: #4cc38a;
+      --warning: #e5a84b;
+      --negative: #e5484d;
+    }
+    :root[data-theme="cream"] {
+      color-scheme: light;
+      --bg: #f7f4ee;
+      --surface: #fdfbf7;
+      --raised: #efe9df;
+      --text: #1f1b16;
+      --secondary: #5e554a;
+      --muted: #7b7266;
+      --accent: #0f766e;
+      --cyan: #0284c7;
+      --border: rgba(31, 27, 22, 0.12);
+      --positive: #16a34a;
+      --warning: #d97706;
+      --negative: #dc2626;
+    }
+    * { box-sizing: border-box; }
+    html, body {
+      margin: 0;
+      padding: 0;
+      background: var(--bg);
+      color: var(--text);
+      font: 400 14px/1.6 system-ui, -apple-system, "IBM Plex Sans Thai", sans-serif;
+      overflow-x: hidden;
+    }
+    #root { padding: 12px; min-height: 180px; }
+    #sandbox-error {
+      display: none;
+      margin: 12px;
+      padding: 10px 12px;
+      border-radius: 8px;
+      border: 1px solid var(--negative);
+      background: color-mix(in srgb, var(--negative) 12%, var(--surface));
+      color: var(--text);
+      font: 400 13px/1.5 ui-monospace, monospace;
+      white-space: pre-wrap;
+    }
+    #sandbox-error.is-visible { display: block; }
+    button, input, select {
+      font: inherit;
+      color: var(--text);
+      background: var(--raised);
+      border: 1px solid var(--border);
+      border-radius: 6px;
+      padding: 4px 10px;
+    }
+    button { cursor: pointer; }
+    input[type="range"] { padding: 0; accent-color: var(--accent); border: 0; background: transparent; }
+    canvas, svg { max-width: 100%; display: block; }
+  </style>
+</head>
+<body>
+  <div id="root"></div>
+  <div id="sandbox-error" role="alert"></div>
+  <script>
+    (function () {
+      const root = document.getElementById('root');
+      const errBox = document.getElementById('sandbox-error');
+      const loadedScripts = new Map();
+      const loadedStyles = new Set();
+      let activeToken = '';
+
+      function showError(msg) {
+        if (!msg) return;
+        errBox.textContent = String(msg);
+        errBox.classList.add('is-visible');
+        postHeight();
+      }
+
+      function clearError() {
+        errBox.textContent = '';
+        errBox.classList.remove('is-visible');
+      }
+
+      window.addEventListener('error', event => {
+        showError('Widget Error: ' + (event.message || 'Unknown error'));
+      });
+      window.addEventListener('unhandledrejection', event => {
+        const reason = event.reason && event.reason.message ? event.reason.message : event.reason;
+        showError('Widget Async Error: ' + String(reason || 'Unhandled promise rejection'));
+      });
+
+      function postHeight() {
+        if (!activeToken) return;
+        const measured = Math.max(root.scrollHeight, document.documentElement.scrollHeight, 220);
+        const height = Math.max(200, Math.min(900, Math.ceil(measured + 8)));
+        window.parent.postMessage({ type: '3pstem:sandbox:height', token: activeToken, height }, '*');
+      }
+
+      if (typeof ResizeObserver === 'function') {
+        const observer = new ResizeObserver(() => postHeight());
+        observer.observe(root);
+      }
+
+      function loadStyle(href) {
+        if (loadedStyles.has(href)) return;
+        loadedStyles.add(href);
+        const link = document.createElement('link');
+        link.rel = 'stylesheet';
+        link.href = href;
+        document.head.appendChild(link);
+      }
+
+      function loadScript(src) {
+        if (loadedScripts.has(src)) return loadedScripts.get(src);
+        const promise = new Promise((resolve, reject) => {
+          const s = document.createElement('script');
+          s.src = src;
+          s.onload = () => resolve();
+          s.onerror = () => reject(new Error('Failed to load ' + src));
+          document.head.appendChild(s);
+        });
+        loadedScripts.set(src, promise);
+        return promise;
+      }
+
+      async function ensureLibs(libs) {
+        if (!Array.isArray(libs)) return;
+        if (libs.includes('katex')) {
+          loadStyle('/sandbox-libs/katex/katex.min.css');
+          await loadScript('/sandbox-libs/katex/katex.min.js');
+          await loadScript('/sandbox-libs/katex/contrib/mhchem.min.js').catch(() => {});
+        }
+        if (libs.includes('jsxgraph')) {
+          loadStyle('/sandbox-libs/jsxgraph/jsxgraph.css');
+          await loadScript('/sandbox-libs/jsxgraph/jsxgraphcore.js');
+        }
+      }
+
+      function isLocalAsset(url) {
+        return typeof url === 'string' && url.startsWith('/sandbox-libs/');
+      }
+
+      async function renderWidget(payload) {
+        activeToken = String(payload.token || '');
+        document.documentElement.dataset.theme = payload.theme === 'cream' ? 'cream' : 'dark';
+        clearError();
+        document.querySelectorAll('[data-sandbox-user="1"]').forEach(el => el.remove());
+        root.replaceChildren();
+
+        await ensureLibs(payload.libs || []);
+
+        const parsed = new DOMParser().parseFromString(String(payload.html || ''), 'text/html');
+        parsed.querySelectorAll('base, meta[http-equiv], iframe').forEach(el => el.remove());
+
+        const scripts = [];
+        for (const el of parsed.head.children) {
+          const tag = el.tagName;
+          if (tag === 'STYLE') {
+            const st = document.createElement('style');
+            st.dataset.sandboxUser = '1';
+            st.textContent = el.textContent;
+            document.head.appendChild(st);
+          } else if (tag === 'LINK' && el.getAttribute('rel') === 'stylesheet' && isLocalAsset(el.getAttribute('href'))) {
+            loadStyle(el.getAttribute('href'));
+          } else if (tag === 'SCRIPT') {
+            scripts.push(el);
+          }
+        }
+
+        const fragment = document.createDocumentFragment();
+        for (const child of [...parsed.body.childNodes]) {
+          if (child.nodeType === 1) {
+            child.querySelectorAll('script').forEach(inner => {
+              scripts.push(inner);
+              inner.remove();
+            });
+            if (child.tagName === 'SCRIPT') {
+              scripts.push(child);
+              continue;
+            }
+          }
+          fragment.appendChild(document.importNode(child, true));
+        }
+        root.appendChild(fragment);
+
+        for (const oldScript of scripts) {
+          const type = (oldScript.getAttribute('type') || '').trim();
+          const src = oldScript.getAttribute('src');
+          if (src && !isLocalAsset(src)) continue;
+          const next = document.createElement('script');
+          next.dataset.sandboxUser = '1';
+          if (type) next.type = type;
+          if (src) {
+            await new Promise((resolve, reject) => {
+              next.src = src;
+              next.onload = resolve;
+              next.onerror = () => reject(new Error('Failed script ' + src));
+              document.body.appendChild(next);
+            });
+          } else {
+            next.textContent = oldScript.textContent || '';
+            document.body.appendChild(next);
+          }
+        }
+        postHeight();
+      }
+
+      window.addEventListener('message', event => {
+        if (event.source !== window.parent || !event.data || typeof event.data !== 'object') return;
+        if (event.data.type === '3pstem:sandbox:theme') {
+          document.documentElement.dataset.theme = event.data.theme === 'cream' ? 'cream' : 'dark';
+          return;
+        }
+        if (event.data.type === '3pstem:sandbox:render') {
+          renderWidget(event.data).catch(err => showError(err && err.message ? err.message : err));
+        }
+      });
+
+      window.parent.postMessage({ type: '3pstem:sandbox:ready' }, '*');
+    })();
+  </script>
+</body>
+</html>
