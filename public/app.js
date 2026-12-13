@@ -45,6 +45,8 @@ const state = {
   source: '',
   difficulty: '',
   unsolved: false,
+  uncategorized: false,
+  taxonomyManageMode: false,
   questionId: '',
   obsidian: false
 };
@@ -125,11 +127,34 @@ function syncTabs() {
 window.addEventListener('resize', syncDockLens);
 document.fonts?.ready?.then(syncDockLens).catch(() => {});
 
+function populateUploadTargets() {
+  const subSel = $('upload-subject');
+  const chapSel = $('upload-chapter-select');
+  if (!subSel || !chapSel || !state.taxonomy) return;
+  const subjects = state.taxonomy.subjects || [];
+  subSel.replaceChildren(...subjects.map(s => new Option(s.name_th, s.id)));
+  const wantedSub = state.target.subject_id && subjects.some(s => s.id === state.target.subject_id)
+    ? state.target.subject_id
+    : (subjects[0]?.id || '');
+  if (wantedSub) subSel.value = wantedSub;
+
+  const syncChapters = preferId => {
+    const activeSub = subjects.find(s => s.id === subSel.value) || subjects[0];
+    const chaps = activeSub?.chapters || [];
+    chapSel.replaceChildren(...chaps.map(c => new Option(c.name_th, c.id)));
+    if (preferId && chaps.some(c => c.id === preferId)) chapSel.value = preferId;
+  };
+  subSel.onchange = () => syncChapters('');
+  syncChapters(state.target.chapter_id);
+}
+
 function choose(target, filters = {}, nextTab = null) {
   state.target = target || {};
   state.search = '';
   state.mode = '';
   state.unsolved = false;
+  state.uncategorized = false;
+  $('tax-uncategorized')?.setAttribute('aria-pressed', 'false');
   state.questionId = filters.question_id || '';
   state.source = filters.source || '';
   state.difficulty = filters.difficulty || '';
@@ -139,7 +164,7 @@ function choose(target, filters = {}, nextTab = null) {
   const { subject, chapter, topic } = selectedPath();
   $('breadcrumb').textContent = topic ? subject.name_th + ' / ' + chapter.name_th : subject?.name_th || 'วิทยาศาสตร์และคณิตศาสตร์';
   $('chapter').textContent = topic?.name_th || chapter?.name_th || subject?.name_th || 'จักรวาลความรู้ STEM';
-  $('add').disabled = !chapter;
+  $('add').disabled = false;
 
   window.__stemCopilot?.setContext(state.target, chapter ? `${subject.name_th} / ${chapter.name_th}` : (subject?.name_th || 'ทุกบท (General STEM)'));
 
@@ -150,8 +175,85 @@ function choose(target, filters = {}, nextTab = null) {
   refreshUploads().catch(() => {});
 }
 
+function openUncategorizedQueue() {
+  state.target = {};
+  state.search = '';
+  state.mode = '';
+  state.unsolved = false;
+  state.uncategorized = true;
+  state.questionId = '';
+  state.tab = 'questions';
+  state.questionSubView = 'bank';
+  $('tax-uncategorized')?.setAttribute('aria-pressed', 'true');
+  $('breadcrumb').textContent = 'คลังข้อสอบรวม';
+  $('chapter').textContent = 'โจทย์ที่ยังไม่จัดบท';
+  for (const entry of $('taxonomy').querySelectorAll('[data-target]')) {
+    entry.setAttribute('aria-current', 'false');
+  }
+  reload().catch(error => { $('status').textContent = message(error); });
+}
+
+function openTaxonomyDialog(title, fields, onSubmit) {
+  const { dialog, body } = typeof drawer === 'function' ? drawer(title) : (() => {
+    const d = document.createElement('dialog');
+    const b = document.createElement('div');
+    d.append(b);
+    document.body.append(d);
+    d.showModal();
+    return { dialog: d, body: b };
+  })();
+  const form = document.createElement('form');
+  const inputs = {};
+  for (const f of fields) {
+    const label = document.createElement('label');
+    label.textContent = f.label;
+    const inp = document.createElement('input');
+    inp.type = f.type || 'text';
+    inp.required = !!f.required;
+    inp.value = f.value || '';
+    inp.placeholder = f.placeholder || '';
+    if (f.maxlength) inp.maxLength = f.maxlength;
+    label.append(inp);
+    form.append(label);
+    inputs[f.name] = inp;
+  }
+  const err = document.createElement('p');
+  err.className = 'field-error';
+  err.hidden = true;
+  const saveBtn = document.createElement('button');
+  saveBtn.type = 'submit';
+  saveBtn.className = 'primary';
+  saveBtn.textContent = 'บันทึก';
+  form.append(err, saveBtn);
+  form.addEventListener('submit', async e => {
+    e.preventDefault();
+    saveBtn.disabled = true;
+    err.hidden = true;
+    try {
+      const payload = Object.fromEntries(Object.entries(inputs).map(([k, el]) => [k, el.value.trim()]));
+      await onSubmit(payload);
+      dialog.close();
+    } catch (error) {
+      err.textContent = message(error);
+      err.hidden = false;
+    } finally {
+      saveBtn.disabled = false;
+    }
+  });
+  body.append(form);
+}
+
+function applyTaxonomyUpdate(nextTaxonomy) {
+  if (!nextTaxonomy) return;
+  state.taxonomy = nextTaxonomy;
+  buildTaxonomy();
+  if (typeof refreshDashboard === 'function') refreshDashboard().catch(() => {});
+  if (state.tab === 'overview' && typeof paintDashboard === 'function') paintDashboard(state.dashboard);
+}
+
 function buildTaxonomy() {
   const nav = $('taxonomy');
+  nav.replaceChildren();
   function entry(label, target, cls) {
     const item = button(label, () => choose(target, {}, target.chapter_id ? (state.tab === 'overview' ? 'notes' : state.tab) : 'overview'), cls);
     item.dataset.target = target.subtopic_id || target.chapter_id || target.subject_id || 'all';
@@ -163,22 +265,86 @@ function buildTaxonomy() {
     }
     return item;
   }
+  function miniBtn(label, cls, action) {
+    const b = button(label, action, 'tax-mini-btn' + (cls ? ' ' + cls : ''));
+    return b;
+  }
+
   nav.append(entry('ทุกบท / ภาพรวม STEM', {}));
   for (const subject of state.taxonomy.subjects) {
     const group = document.createElement('details');
+    group.open = state.taxonomyManageMode || state.target.subject_id === subject.id;
     const title = document.createElement('summary');
-    title.textContent = subject.name_th;
+    const nameSpan = document.createElement('span');
+    nameSpan.innerHTML = `<span class="dot-inline" style="background:${esc(subject.color || '#2dd4bf')}"></span>${esc(subject.name_th)}`;
     const counts = document.createElement('span');
     counts.dataset.countTarget = subject.id;
     counts.className = 'hub-count';
-    title.append(counts);
-    group.append(title, entry('ดูทุกบทในวิชานี้', { subject_id: subject.id }));
+    title.append(nameSpan, counts);
+    group.append(title);
+
+    if (state.taxonomyManageMode) {
+      const sBar = node('div', '', 'tax-mini-tools');
+      sBar.append(
+        miniBtn('+ บท', '', () => openTaxonomyDialog(`เพิ่มบทใหม่ใน ${subject.name_th}`, [
+          { name: 'name_th', label: 'ชื่อบท (ไทย)', required: true, maxlength: 160 },
+          { name: 'name_en', label: 'ชื่อบท (อังกฤษ)', maxlength: 160 }
+        ], async vals => {
+          const out = await api('/taxonomy/chapters', requestOptions('POST', { subject_id: subject.id, ...vals }));
+          applyTaxonomyUpdate(out.taxonomy);
+        })),
+        miniBtn('แก้ชื่อ', '', () => openTaxonomyDialog(`แก้ไขวิชา ${subject.name_th}`, [
+          { name: 'name_th', label: 'ชื่อวิชา (ไทย)', value: subject.name_th, required: true, maxlength: 140 },
+          { name: 'name_en', label: 'ชื่อวิชา (อังกฤษ)', value: subject.name_en, maxlength: 140 },
+          { name: 'color', label: 'สีกลุ่มดาว', type: 'color', value: subject.color || '#2dd4bf' }
+        ], async vals => {
+          const out = await api('/taxonomy/subjects/' + encodeURIComponent(subject.id), requestOptions('PATCH', vals));
+          applyTaxonomyUpdate(out.taxonomy);
+        })),
+        miniBtn('ลบ', 'is-danger', async () => {
+          if (!window.confirm(`ลบวิชา "${subject.name_th}" หรือไม่? (โจทย์ทั้งหมดจะถูกย้ายไปที่คิว "ยังไม่จัดบท" อย่างปลอดภัย)`)) return;
+          const out = await api('/taxonomy/subjects/' + encodeURIComponent(subject.id), { method: 'DELETE' });
+          if (state.target.subject_id === subject.id) state.target = {};
+          applyTaxonomyUpdate(out.taxonomy);
+        })
+      );
+      group.append(sBar);
+    }
+
+    group.append(entry('ดูทุกบทในวิชานี้', { subject_id: subject.id }));
     for (const chapter of subject.chapters) {
       const chapterTarget = { subject_id: subject.id, chapter_id: chapter.id };
-      group.append(entry(chapter.name_th, chapterTarget));
+      const chBtn = entry(chapter.name_th, chapterTarget);
+      if (state.taxonomyManageMode) {
+        const wrap = node('div', '', 'tax-row-wrap');
+        const cTools = node('div', '', 'tax-mini-tools');
+        cTools.append(
+          miniBtn('แก้', '', () => openTaxonomyDialog(`แก้ไขบท ${chapter.name_th}`, [
+            { name: 'name_th', label: 'ชื่อบท (ไทย)', value: chapter.name_th, required: true, maxlength: 160 },
+            { name: 'name_en', label: 'ชื่อบท (อังกฤษ)', value: chapter.name_en, maxlength: 160 }
+          ], async vals => {
+            const out = await api('/taxonomy/chapters/' + encodeURIComponent(chapter.id), requestOptions('PATCH', vals));
+            applyTaxonomyUpdate(out.taxonomy);
+          })),
+          miniBtn('ลบ', 'is-danger', async () => {
+            if (!window.confirm(`ลบบท "${chapter.name_th}" หรือไม่? (โจทย์ในบทจะย้ายไปคิว "ยังไม่จัดบท")`)) return;
+            const out = await api('/taxonomy/chapters/' + encodeURIComponent(chapter.id), { method: 'DELETE' });
+            if (state.target.chapter_id === chapter.id) state.target = { subject_id: subject.id };
+            applyTaxonomyUpdate(out.taxonomy);
+          })
+        );
+        wrap.append(chBtn, cTools);
+        group.append(wrap);
+      } else {
+        group.append(chBtn);
+      }
       for (const topic of chapter.subtopics) group.append(entry(topic.name_th, { ...chapterTarget, subtopic_id: topic.id }, 'subtopic'));
     }
     nav.append(group);
+  }
+  const activeKey = state.target.subtopic_id || state.target.chapter_id || state.target.subject_id || 'all';
+  for (const entryEl of nav.querySelectorAll('[data-target]')) {
+    entryEl.setAttribute('aria-current', String(entryEl.dataset.target === activeKey && !state.uncategorized));
   }
 }
 
@@ -187,7 +353,20 @@ async function displayNotes(container, generation, before = '') {
   if (generation !== state.generation) return;
   state.obsidian = result.obsidian_sync;
   if (!before && !result.items.length) {
-    container.append(node('p', state.target.chapter_id ? 'ยังไม่มีตำราในบทนี้ เลือกอัปโหลดเอกสารเพื่อเริ่มสกัด' : 'ยังไม่มีตำราล่าสุด เลือกบทเรียนทางซ้ายเพื่ออัปโหลดเอกสาร', 'hint'));
+    const empty = node('section', '', 'empty-studio-cta');
+    empty.append(
+      node('h2', state.target.chapter_id ? 'บทนี้ยังไม่มีตำรา MathLaTeX' : 'ยังไม่มีตำราในคลังล่าสุด'),
+      node('p', 'อัปโหลด PDF โน้ตลายมือ สไลด์ผู้สอน หรือรูปโจทย์เพื่อให้ AI แปลงเป็นตำรา LaTeX สองบานควบคู่ต้นฉบับ', 'hint'),
+      (() => {
+        const bar = node('div', '', 'tools');
+        bar.append(
+          button('อัปโหลด PDF / ภาพลายมือ', () => $('add')?.click(), 'primary'),
+          button('เปิดศูนย์นำเข้าคลัง', () => $('hub-import')?.click())
+        );
+        return bar;
+      })()
+    );
+    container.append(empty);
     return;
   }
   if (!before && !state.target.chapter_id) container.append(node('h2', 'ตำราล่าสุดทั้งหมด'));
@@ -320,6 +499,23 @@ function displayGlobalLab(container) {
     head.append(button('+ นำเข้า HTML Widget (Sandbox)', () => openImport({ kind: 'diagram' })));
   }
 
+  const switcher = node('div', '', 'lab-switcher-bar');
+  const quickLabs = [
+    ['', 'ทุกห้องทดลอง'],
+    ['surface_3d', 'CALYSTRIA 3D Surface'],
+    ['circuit_sim', 'DC Circuit Sim (Level 2)'],
+    ['optics_wave', 'Physics Wave / Optics'],
+    ['pathway_canvas', 'Bio Metabolic Pathway']
+  ];
+  for (const [rendererKey, lbl] of quickLabs) {
+    const chip = button(lbl, () => {
+      state.labRendererFilter = rendererKey;
+      displayGlobalLab(container);
+    }, 'chip-btn');
+    chip.setAttribute('aria-pressed', String((state.labRendererFilter || '') === rendererKey));
+    switcher.append(chip);
+  }
+
   const filterBar = node('div', '', 'chip-row');
   const subjectChoices = [['', 'ทุกวิชา'], ['math', 'คณิตศาสตร์'], ['physics', 'ฟิสิกส์'], ['chemistry', 'เคมี'], ['biology', 'ชีววิทยา']];
   for (const [sid, lbl] of subjectChoices) {
@@ -331,8 +527,14 @@ function displayGlobalLab(container) {
     filterBar.append(chip);
   }
 
-  const labs = window.StemStarterLabs ? window.StemStarterLabs.forSubject(state.labSubjectFilter) : [];
+  let labs = window.StemStarterLabs ? window.StemStarterLabs.forSubject(state.labSubjectFilter) : [];
+  if (state.labRendererFilter) {
+    labs = labs.filter(l => l.renderer === state.labRendererFilter);
+  }
   const labGrid = node('div', '', 'hub-lab');
+  if (!labs.length) {
+    labGrid.append(node('p', 'ไม่มี Lab ที่ตรงกับตัวกรองนี้', 'hint'));
+  }
   for (const lab of labs) {
     const card = node('article', '', 'chapter-card');
     if (lab.question_title) {
@@ -340,17 +542,27 @@ function displayGlobalLab(container) {
       meta.append(node('span', lab.chapter_id, 'pill-tag is-subtle'), node('span', lab.question_title, 'hint'));
       card.append(meta);
     }
-    StemDiagrams.append(card, lab, { revealed: true });
+    StemDiagrams.append(card, lab, { revealed: true, eager: true });
     labGrid.append(card);
   }
 
-  container.replaceChildren(head, filterBar, labGrid);
+  container.replaceChildren(head, switcher, filterBar, labGrid);
 }
 
 async function displayQuestions(container, generation, before = '') {
+  if (state.uncategorized && !before) {
+    const bar = node('div', '', 'lab-switcher-bar');
+    bar.append(
+      node('span', 'กำลังแสดงโจทย์ที่ยังไม่จัดบทใน 3PMock / Bulk Import', 'pill-tag'),
+      button('ซิงก์เข้าสารบัญอัตโนมัติ', () => window.StemImportCenter ? openImportCenter('sync') : $('hub-import')?.click(), 'primary'),
+      button('ล้างตัวกรอง', () => choose({}, {}, 'questions'))
+    );
+    container.append(bar);
+  }
   const result = await api('/questions?' + params({
     q: state.search, mode: state.mode, source_id: state.source,
     difficulty_id: state.difficulty, unsolved: state.unsolved ? '1' : '',
+    uncategorized: state.uncategorized ? '1' : '',
     question_id: state.questionId, before
   }));
   if (generation !== state.generation) return;
@@ -359,7 +571,7 @@ async function displayQuestions(container, generation, before = '') {
   for (const q of result.items) {
     const row = document.createElement('li');
     const meta = node('div', '', 'question-meta');
-    meta.append(node('span', modeLabels[q.stem_format || q.response_mode] || q.response_mode, 'pill-tag'));
+    meta.append(node('span', modeLabels[q.stem_format || q.response_mode] || q.response_mode || 'ทั่วไป', 'pill-tag'));
     if (q.canvas_preset && q.canvas_preset !== 'blank') meta.append(node('span', q.canvas_preset, 'pill-tag is-subtle'));
     if (q.diagram_count) meta.append(node('span', `${q.diagram_count} แผนภาพ`, 'pill-tag is-subtle tabular-num'));
 
@@ -416,6 +628,7 @@ async function reload() {
   syncTabs();
 
   const isOverview = state.tab === 'overview';
+  document.body.classList.toggle('is-overview', isOverview);
   dashboard.hidden = !isOverview || state.overviewView === 'grid';
   wbHome.hidden = !isOverview || state.overviewView !== 'grid';
 
@@ -531,6 +744,11 @@ async function refreshUploads() {
           await refreshUploads();
         }));
       }
+      row.append(button('ซ่อนรายการนี้', async () => {
+        await api('/resources/' + job.id, { method: 'DELETE' });
+        await refreshUploads();
+        if (typeof refreshDashboard === 'function') refreshDashboard().catch(() => {});
+      }, 'btn-quiet'));
     }
     const trace = document.createElement('details');
     const summary = document.createElement('summary'); summary.textContent = 'Execution trace';
@@ -546,7 +764,8 @@ async function refreshUploads() {
 }
 
 $('add').addEventListener('click', () => {
-  $('upload-chapter').textContent = $('chapter').textContent;
+  populateUploadTargets();
+  $('upload-chapter').textContent = state.target.chapter_id ? $('chapter').textContent : 'เลือกวิชาและบทเรียนปลายทาง';
   $('upload-status').textContent = '';
   $('upload').showModal();
 });
@@ -556,13 +775,25 @@ $('upload-form').addEventListener('submit', async event => {
   const form = event.currentTarget;
   const file = form.elements.file.files[0];
   const submit = form.querySelector('button[type="submit"]');
+  const chosenSub = form.elements.subject_id?.value || state.target.subject_id || '';
+  const chosenChap = form.elements.chapter_id?.value || state.target.chapter_id || '';
+  if (!chosenChap) {
+    $('upload-status').textContent = 'กรุณาเลือกหรือสร้างบทเรียนปลายทางก่อนอัปโหลด';
+    return;
+  }
   submit.disabled = true;
   $('upload-status').textContent = 'กำลังอัปโหลด…';
   try {
-    await api('/resources?' + params({
-      type: form.elements.type.value, filename: file.name, pages: form.elements.pages.value.trim(),
-      preset: form.elements.preset.value, tools: JSON.stringify(uploadFlags())
-    }), {
+    await api('/resources?' + new URLSearchParams(Object.entries({
+      subject_id: chosenSub,
+      chapter_id: chosenChap,
+      subtopic_id: chosenChap === state.target.chapter_id ? (state.target.subtopic_id || '') : '',
+      type: form.elements.type.value,
+      filename: file.name,
+      pages: form.elements.pages.value.trim(),
+      preset: form.elements.preset.value,
+      tools: JSON.stringify(uploadFlags())
+    }).filter(([, value]) => value)).toString(), {
       method: 'POST', headers: { 'content-type': 'application/octet-stream' }, body: file
     });
     form.reset();
@@ -575,9 +806,30 @@ $('upload-form').addEventListener('submit', async event => {
 $('sections').addEventListener('click', event => {
   const tab = event.target.closest('button')?.dataset.tab;
   if (!tab) return;
+  state.uncategorized = false;
+  $('tax-uncategorized')?.setAttribute('aria-pressed', 'false');
   state.tab = tab;
   reload().catch(error => { $('status').textContent = message(error); });
 });
+
+$('tax-add-subject')?.addEventListener('click', () => {
+  openTaxonomyDialog('เพิ่มรายวิชา STEM ใหม่', [
+    { name: 'name_th', label: 'ชื่อวิชา (ไทย)', required: true, maxlength: 140, placeholder: 'เช่น ดาราศาสตร์ / วิศวกรรมซอฟต์แวร์' },
+    { name: 'name_en', label: 'ชื่อวิชา (อังกฤษ)', maxlength: 140, placeholder: 'เช่น Astronomy' },
+    { name: 'color', label: 'สีกลุ่มดาว', type: 'color', value: '#a78bfa' }
+  ], async vals => {
+    const out = await api('/taxonomy/subjects', requestOptions('POST', vals));
+    applyTaxonomyUpdate(out.taxonomy);
+  });
+});
+
+$('tax-manage-toggle')?.addEventListener('click', el => {
+  state.taxonomyManageMode = !state.taxonomyManageMode;
+  el.currentTarget.setAttribute('aria-pressed', String(state.taxonomyManageMode));
+  buildTaxonomy();
+});
+
+$('tax-uncategorized')?.addEventListener('click', () => openUncategorizedQueue());
 
 window.__stemCopilot = window.StemCopilot?.create({
   api,

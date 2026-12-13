@@ -8,26 +8,27 @@
   <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
   <link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=IBM+Plex+Sans+Thai:wght@400;500;600&family=JetBrains+Mono:wght@400;500&family=Plus+Jakarta+Sans:wght@400;500;600&display=swap">
   <link rel="stylesheet" href="/assets/katex/katex.min.css">
-  <link rel="stylesheet" href="/app.css?v=p4-1">
+  <link rel="stylesheet" href="/app.css?v=v3-1">
   <script defer src="/assets/katex/katex.min.js"></script>
   <script defer src="/assets/katex/contrib/mhchem.min.js"></script>
-  <script defer src="/assets/math.js?v=p4-1"></script>
-  <script defer src="/js/icons.js?v=p4-1"></script>
-  <script defer src="/js/math-eval.js?v=p4-1"></script>
-  <script defer src="/js/starter-labs.js?v=p4-1"></script>
-  <script defer src="/js/sandbox-runner.js?v=p4-1"></script>
-  <script defer src="/js/labs-3d.js?v=p4-1"></script>
-  <script defer src="/js/labs-2d.js?v=p4-1"></script>
-  <script defer src="/js/circuit-mna.js?v=p4-1"></script>
-  <script defer src="/js/circuit-sim.js?v=p4-1"></script>
-  <script defer src="/js/galaxy.js?v=p4-1"></script>
-  <script defer src="/js/copilot.js?v=p4-1"></script>
-  <script defer src="/canvas.js?v=p4-1"></script>
-  <script defer src="/diagrams.js?v=p4-1"></script>
-  <script defer src="/js/mock-paper.js?v=p4-1"></script>
-  <script defer src="/app.js?v=p4-1"></script>
-  <script defer src="/workbench.js?v=p4-1"></script>
-  <script defer src="/hub.js?v=p4-1"></script>
+  <script defer src="/assets/math.js?v=v3-1"></script>
+  <script defer src="/js/icons.js?v=v3-1"></script>
+  <script defer src="/js/math-eval.js?v=v3-1"></script>
+  <script defer src="/js/starter-labs.js?v=v3-1"></script>
+  <script defer src="/js/sandbox-runner.js?v=v3-1"></script>
+  <script defer src="/js/labs-3d.js?v=v3-1"></script>
+  <script defer src="/js/labs-2d.js?v=v3-1"></script>
+  <script defer src="/js/circuit-mna.js?v=v3-1"></script>
+  <script defer src="/js/circuit-sim.js?v=v3-1"></script>
+  <script defer src="/js/galaxy.js?v=v3-1"></script>
+  <script defer src="/js/copilot.js?v=v3-1"></script>
+  <script defer src="/canvas.js?v=v3-1"></script>
+  <script defer src="/diagrams.js?v=v3-1"></script>
+  <script defer src="/js/mock-paper.js?v=v3-1"></script>
+  <script defer src="/js/import-center.js?v=v3-1"></script>
+  <script defer src="/app.js?v=v3-1"></script>
+  <script defer src="/workbench.js?v=v3-1"></script>
+  <script defer src="/hub.js?v=v3-1"></script>
   <script defer src="https://tpwork.site/public/nexus-noggon.js?v=20261207-dock"></script>
 </head>
 <body>
@@ -42,12 +43,15 @@
         </svg>
         <span>3PSTEM</span>
       </a>
-      <nav class="ecosystem" aria-label="บริการ TPwork">
-        <a href="https://tpwork.site">Nexus</a>
-        <a href="https://mock.tpwork.site">3PMock</a>
-        <a href="https://apply.tpwork.site">3PApply</a>
-        <a href="https://net-link.tpwork.site">NET-LINK</a>
-      </nav>
+      <details class="eco-menu">
+        <summary class="eco-trigger">บริการ</summary>
+        <nav class="ecosystem eco-popover" aria-label="บริการ TPwork">
+          <a href="https://tpwork.site">Nexus Portal</a>
+          <a href="https://mock.tpwork.site">3PMock</a>
+          <a href="https://apply.tpwork.site">3PApply</a>
+          <a href="https://net-link.tpwork.site">NET-LINK</a>
+        </nav>
+      </details>
     </div>
 
     <nav id="sections" class="glass-dock" aria-label="โหมดการทำงานหลัก">
@@ -70,10 +74,17 @@
   <div class="workspace" id="workspace">
     <aside id="shelf" class="shelf" aria-label="สารบัญรายวิชาและบทเรียน">
       <div class="shelf-head">
-        <h2>สารบัญ STEM</h2>
+        <div class="shelf-title-row">
+          <h2>สารบัญ STEM</h2>
+          <div class="shelf-manage-actions">
+            <button type="button" id="tax-add-subject" class="btn-quiet">+ วิชา</button>
+            <button type="button" id="tax-manage-toggle" class="btn-quiet" aria-pressed="false">จัดการ</button>
+          </div>
+        </div>
         <div class="search-box">
           <input type="search" id="taxonomy-search" placeholder="กรองบทเรียน..." aria-label="ค้นหาบทเรียน">
         </div>
+        <button type="button" id="tax-uncategorized" class="chip-btn tax-uncat-btn" aria-pressed="false">โจทย์ยังไม่จัดบท</button>
       </div>
       <nav id="taxonomy" aria-label="รายวิชาและบท"></nav>
     </aside>
@@ -85,11 +96,11 @@
           <h1 id="chapter">จักรวาลความรู้ STEM</h1>
         </div>
         <div class="hub-actions">
-          <button id="hub-create" class="primary" type="button">+ สร้างโจทย์ STEM</button>
-          <button id="hub-import" type="button">นำเข้าโมเดล / AI</button>
+          <button id="hub-import" class="primary" type="button">นำเข้าคลัง / CSV / AI</button>
+          <button id="hub-create" type="button">+ สร้างโจทย์</button>
           <button id="hub-prompt" type="button">Prompt Bridge</button>
           <button id="hub-sandbox" type="button">กระดานวาด</button>
-          <button id="add" type="button" disabled>อัปโหลดเอกสาร</button>
+          <button id="add" type="button">อัปโหลด PDF / ภาพ</button>
         </div>
       </header>
 
@@ -137,8 +148,16 @@
 
   <dialog id="upload">
     <form id="upload-form">
-      <div class="dialog-title"><h2>อัปโหลดเอกสาร</h2><button id="close" type="button" aria-label="ปิด">ปิด</button></div>
+      <div class="dialog-title"><h2>อัปโหลดเอกสาร / ตำรา</h2><button id="close" type="button" aria-label="ปิด">ปิด</button></div>
       <p id="upload-chapter" class="hint"></p>
+      <div class="upload-controls">
+        <label>รายวิชา
+          <select name="subject_id" id="upload-subject"></select>
+        </label>
+        <label>บทเรียนปลายทาง
+          <select name="chapter_id" id="upload-chapter-select" required></select>
+        </label>
+      </div>
       <label>ประเภทเอกสาร
         <select name="type">
           <option value="handwritten_note">โน้ตลายมือ</option>

@@ -150,32 +150,30 @@ function paintDashboard(data) {
   host.hidden = false;
 
   const galaxyMount = node('div', '', 'galaxy-mount');
-  const actions = node('div', '', 'tools');
-  actions.append(
-    button('+ สร้างโจทย์ STEM', openCreate, 'primary'),
-    button('นำเข้าโมเดล / AI', () => openImport()),
-    button('Prompt Bridge', () => openPrompt()),
-    button('กระดานวาด Sandbox', openSandbox),
-    button('เปิด STEM Copilot', () => window.__stemCopilot?.open())
-  );
-
-  const children = [actions, galaxyMount];
+  const children = [galaxyMount];
 
   if (safeData) {
     const cards = node('div', '', 'kpi-grid');
     const modeDetail = Object.entries(safeData.modes || {})
       .map(([key, number]) => (modeLabels[key] || key) + ' ' + number)
       .join(' · ');
-    for (const [label, value, detail] of [
-      ['ตำราทั้งหมด', safeData.notes ?? '—', ''],
-      ['โจทย์ STEM', Object.values(safeData.modes || {}).reduce((n, x) => n + x, 0), modeDetail],
-      ['รอตรวจวิธีทำ', safeData.pending ?? 0, ''],
-      ['ข้อผิดพลาดค้าง', safeData.errors ?? 0, ''],
-      ['งบ AI Engine', '฿' + price(safeData.budget?.used || 0), 'จาก ฿' + price(safeData.budget?.monthly_cap || 40)]
+    const totalQ = safeData.total_questions ?? Object.values(safeData.modes || {}).reduce((n, x) => n + x, 0);
+    const uncat = safeData.uncategorized_total ?? 0;
+
+    for (const [label, value, detail, actionBtn] of [
+      ['ตำราทั้งหมด', safeData.notes ?? '—', '', null],
+      ['โจทย์ STEM', totalQ.toLocaleString('th-TH'), modeDetail, null],
+      ['ยังไม่จัดบท', uncat.toLocaleString('th-TH'), 'พร้อมซิงก์จาก 3PMock / CSV', uncat > 0 ? button('เปิดคิวจัดหมวด', () => {
+        if (typeof openUncategorizedQueue === 'function') return openUncategorizedQueue();
+      }, 'btn-quiet') : null],
+      ['รอตรวจวิธีทำ', safeData.pending ?? 0, '', null],
+      ['ข้อผิดพลาดค้าง', safeData.errors ?? 0, '', null],
+      ['งบ AI Engine', '฿' + price(safeData.budget?.used || 0), 'จาก ฿' + price(safeData.budget?.monthly_cap || 40), null]
     ]) {
       const card = node('article', '', 'hub-kpi');
       card.append(node('h3', label), node('strong', String(value)));
       if (detail) card.append(node('small', detail, 'hint'));
+      if (actionBtn) card.append(actionBtn);
       cards.append(card);
     }
 
@@ -191,6 +189,12 @@ function paintDashboard(data) {
         const view = drawer(job.filename);
         return showTrace(job, view.body).catch(error => view.body.textContent = message(error));
       }));
+      if (['failed', 'paused'].includes(job.status)) {
+        row.append(button('ซ่อน', async () => {
+          await api('/resources/' + job.id, { method: 'DELETE' });
+          await Promise.all([refreshDashboard(), typeof refreshUploads === 'function' ? refreshUploads().catch(() => {}) : Promise.resolve()]);
+        }, 'btn-quiet'));
+      }
       activity.append(row);
     }
     for (const review of (safeData.reviews || [])) {
@@ -204,8 +208,7 @@ function paintDashboard(data) {
     }
     if (!safeData.jobs?.length && !safeData.reviews?.length) activity.append(node('p', 'ไม่มีงานค้างในระบบ', 'hint'));
 
-    children.splice(1, 0, cards);
-    children.push(activity);
+    children.push(cards, activity);
   }
 
   host.replaceChildren(...children);
@@ -794,6 +797,31 @@ function openSandbox() {
   mountSandbox();
 }
 
-for (const [id, action] of [['hub-create', openCreate], ['hub-import', () => openImport()], ['hub-prompt', () => openPrompt()], ['hub-sandbox', openSandbox]]) {
+function openImportCenter(initialTab = 'bulk') {
+  if (window.StemImportCenter) {
+    window.StemImportCenter.open({
+      initialTab,
+      api,
+      requestOptions,
+      message,
+      getTaxonomy: () => state.taxonomy,
+      onImported: nextTax => {
+        if (nextTax) {
+          state.taxonomy = nextTax;
+          if (typeof buildTaxonomy === 'function') buildTaxonomy();
+        }
+        refreshDashboard().catch(() => {});
+        if (state.tab === 'questions' || state.tab === 'overview') reload().catch(() => {});
+      },
+      onOpenManual: () => openCreate(),
+      onOpenPdf: () => $('add')?.click(),
+      onOpenAiImport: () => openImport()
+    });
+    return;
+  }
+  openImport();
+}
+
+for (const [id, action] of [['hub-create', openCreate], ['hub-import', () => openImportCenter()], ['hub-prompt', () => openPrompt()], ['hub-sandbox', openSandbox]]) {
   $(id)?.addEventListener('click', () => { if (id === 'hub-sandbox' || state.taxonomy) action(); });
 }

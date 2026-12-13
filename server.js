@@ -16,15 +16,15 @@ const WRITE_ROUTES = new RegExp(
   'i'
 );
 const HUB_READ = new RegExp(
-  '^/(?:hub/dashboard|chapters/[a-z0-9.]+/(?:hub|uncategorized)|papers(?:/' + UUID + '(?:/sessions/' + UUID + ')?)?|chat/threads(?:/' + UUID + ')?)$',
+  '^/(?:hub/dashboard|collections|chapters/[a-z0-9._-]+/(?:hub|uncategorized)|papers(?:/' + UUID + '(?:/sessions/' + UUID + ')?)?|chat/threads(?:/' + UUID + ')?)$',
   'i'
 );
 const HUB_WRITE = new RegExp(
-  '^/(?:hub/(?:prompt|import/(?:preview|commit)|questions)|chapters/[a-z0-9.]+/(?:bind-tutor|bind-question)|papers(?:/' + UUID + '/sessions(?:/' + UUID + '/submit)?)?|chat/message)$',
+  '^/(?:hub/(?:prompt|import/(?:preview|commit)|questions)|taxonomy/(?:subjects|chapters|subtopics|auto-sync)|bulk-import|chapters/[a-z0-9._-]+/(?:bind-tutor|bind-question)|papers(?:/' + UUID + '/sessions(?:/' + UUID + '/submit)?)?|chat/message)$',
   'i'
 );
-const EDIT_ROUTE = new RegExp('^/(?:notes/' + UUID + '|questions/\\d+/rubric|diagrams/\\d+)$', 'i');
-const DELETE_ROUTE = /^\/diagrams\/\d+$/i;
+const EDIT_ROUTE = new RegExp('^/(?:notes/' + UUID + '|questions/\\d+/rubric|diagrams/\\d+|taxonomy/(?:subjects|chapters|subtopics)/[a-z0-9._-]+)$', 'i');
+const DELETE_ROUTE = new RegExp('^/(?:diagrams/\\d+|resources/' + UUID + '|taxonomy/(?:subjects|chapters|subtopics)/[a-z0-9._-]+)$', 'i');
 
 function createApp({ env = process.env, fetchImpl = fetch, katexDir, threeDir } = {}) {
   const app = express();
@@ -43,7 +43,7 @@ function createApp({ env = process.env, fetchImpl = fetch, katexDir, threeDir } 
   const portalOrigins = [...portalOriginsSet].join(' ');
 
   app.disable('x-powered-by');
-  app.get('/health', (_req, res) => res.json({ ok: true, service: '3PSTEM', version: '2.4.0' }));
+  app.get('/health', (_req, res) => res.json({ ok: true, service: '3PSTEM', version: '3.0.0' }));
 
   const resolvedKatexDir = katexDir || path.dirname(require.resolve('katex/dist/katex.js'));
   let resolvedThreeDir = threeDir || '';
@@ -139,7 +139,7 @@ function createApp({ env = process.env, fetchImpl = fetch, katexDir, threeDir } 
     env: { ...env, PUBLIC_BASE_URL: env.PUBLIC_BASE_URL || 'https://stem.tpwork.site' },
     fetchImpl,
     serviceName: '3PSTEM',
-    statusDetails: { version: '2.4.0', portal_widget_url: widgetUrl }
+    statusDetails: { version: '3.0.0', portal_widget_url: widgetUrl }
   });
 
   const jsonParser = express.json({ limit: '16mb' });

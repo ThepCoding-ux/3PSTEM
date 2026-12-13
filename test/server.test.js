@@ -58,12 +58,12 @@ test('health, status, widget-sandbox.html and sandbox-libs are served with safe 
   const health = await request(baseUrl, 'GET', '/health');
   assert.equal(health.status, 200);
   assert.equal(health.body.service, '3PSTEM');
-  assert.equal(health.body.version, '2.4.0');
+  assert.equal(health.body.version, '3.0.0');
 
   const status = await request(baseUrl, 'GET', '/api/status');
   assert.equal(status.status, 200);
   assert.equal(status.body.sso, true);
-  assert.equal(status.body.version, '2.4.0');
+  assert.equal(status.body.version, '3.0.0');
   assert.equal(status.body.portal_widget_url, 'https://cdn.nexus.test/public/nexus-noggon.js');
   assert.match(status.headers['content-security-policy'], /script-src 'self' https:\/\/nexus\.test https:\/\/cdn\.nexus\.test/);
 
@@ -165,7 +165,14 @@ test('SSO fails closed, serves Phase 2 & 3 frontend modules behind SSO, and BFF 
     ['POST', '/bff/chat/message', { message: 'hello' }],
     ['POST', '/bff/questions/12/interactive-submit', { png_data_url: 'data:image/png;base64,AA==' }],
     ['PATCH', '/bff/diagrams/9', { visibility: 'solution_only' }],
-    ['DELETE', '/bff/diagrams/9', undefined]
+    ['DELETE', '/bff/diagrams/9', undefined],
+    ['GET', '/bff/collections', undefined],
+    ['POST', '/bff/taxonomy/subjects', { name_th: 'ดาราศาสตร์' }],
+    ['PATCH', '/bff/taxonomy/subjects/astronomy', { name_th: 'ดาราศาสตร์ขั้นสูง' }],
+    ['DELETE', '/bff/taxonomy/subjects/astronomy', undefined],
+    ['POST', '/bff/taxonomy/auto-sync', { create_missing: true }],
+    ['POST', '/bff/bulk-import', { items: [] }],
+    ['DELETE', '/bff/resources/11111111-1111-4111-8111-111111111111', undefined]
   ]) {
     const res = await request(baseUrl, method, path, { headers: authHeaders, body });
     assert.equal(res.status, 200, `${method} ${path} failed: ${JSON.stringify(res.body)}`);
@@ -173,8 +180,11 @@ test('SSO fails closed, serves Phase 2 & 3 frontend modules behind SSO, and BFF 
   }
 
   assert.ok(upstreamCalls.some(c => c.method === 'GET' && c.path === '/api/v1/stem/presets'));
+  assert.ok(upstreamCalls.some(c => c.method === 'GET' && c.path === '/api/v1/stem/collections'));
+  assert.ok(upstreamCalls.some(c => c.method === 'POST' && c.path === '/api/v1/stem/bulk-import'));
   assert.ok(upstreamCalls.some(c => c.method === 'POST' && c.path === '/api/v1/stem/chat/message'));
   assert.ok(upstreamCalls.some(c => c.method === 'DELETE' && c.path === '/api/v1/stem/diagrams/9'));
+  assert.ok(upstreamCalls.some(c => c.method === 'DELETE' && c.path === '/api/v1/stem/resources/11111111-1111-4111-8111-111111111111'));
 
   for (const [method, path] of [
     ['GET', '/bff/'],

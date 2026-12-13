@@ -1,6 +1,6 @@
 # 3PSTEM Full Ecosystem Deployment Guide (Proxmox)
 
-คู่มือ deploy ระบบ 3PSTEM (`v2.4.0-phase4`) ร่วมกับ Nexus Portal, 3PMock และ NET-LINK บนเครื่อง Proxmox โดยใช้เส้นทาง (`cd` path) จริงของแต่ละบริการ
+คู่มือ deploy ระบบ 3PSTEM (`v3.0.0`) ร่วมกับ Nexus Portal, 3PMock และ NET-LINK บนเครื่อง Proxmox โดยใช้เส้นทาง (`cd` path) จริงของแต่ละบริการ
 
 ## Directory Map บน Proxmox
 
@@ -20,7 +20,7 @@
 ## 0. สำรองฐานข้อมูล SQLite ก่อน Deploy
 
 ```bash
-BACKUP_DIR="/root/backups/stem-phase4-$(date +%Y%m%d-%H%M%S)"
+BACKUP_DIR="/root/backups/stem-v3-$(date +%Y%m%d-%H%M%S)"
 mkdir -p "$BACKUP_DIR"
 
 # 1) Nexus Portal
@@ -42,8 +42,8 @@ ls -lh "$BACKUP_DIR"
 
 | Path | ตัวแปรที่ต้องมี |
 |---|---|
-| `/opt/nexus-portal/.env` | `AES_MASTER_KEY`, `JWT_SECRET`, `COOKIE_DOMAIN=.tpwork.site`, `COOKIE_SECURE=true`, `STEM_VAULT_BRIDGE_TOKEN` (ค่าเดียวกับ 3PMock), 4 Gemini API keys ใน Nexus Vault |
-| `/opt/3pmock/.env` | `STEM_VAULT_BRIDGE_TOKEN` (ค่าเดียวกับ Nexus), `STEM_WORKER_TOKEN` (ค่าเดียวกับ NET-LINK), `CENTRAL_PORTAL_URL=https://tpwork.site`, `CENTRAL_PORTAL_INTERNAL_URL=http://192.168.1.50:3005`, `STEM_NEXUS_INTERNAL_URL=http://192.168.1.50:3005`, `STEM_AI_MONTHLY_THB=40` |
+| `/opt/nexus-portal/.env` | `AES_MASTER_KEY`, `JWT_SECRET`, `COOKIE_DOMAIN=.tpwork.site`, `COOKIE_SECURE=true`, `STEM_VAULT_BRIDGE_TOKEN` (ค่าเดียวกับ 3PMock — หากเว้นว่างจะใช้ `agent_api_key` อัตโนมัติ), Gemini API keys ใน Nexus Vault |
+| `/opt/3pmock/.env` | `STEM_VAULT_BRIDGE_TOKEN` (ค่าเดียวกับ Nexus — หากเว้นว่างจะ fallback ใช้ `settings.gemini_api_key` ของ 3PMock อัตโนมัติ), `STEM_WORKER_TOKEN` (ค่าเดียวกับ NET-LINK), `CENTRAL_PORTAL_URL=https://tpwork.site`, `CENTRAL_PORTAL_INTERNAL_URL=http://192.168.1.50:3005`, `STEM_NEXUS_INTERNAL_URL=http://192.168.1.50:3005`, `STEM_AI_MONTHLY_THB=40` |
 | `/opt/3pstem/.env` | `PORT=3096`, `PUBLIC_BASE_URL=https://stem.tpwork.site`, `CENTRAL_PORTAL_URL=https://tpwork.site`, `CENTRAL_PORTAL_INTERNAL_URL=http://192.168.1.50:3005`, `MOCK_API_INTERNAL_URL=http://192.168.1.50:3090`, `PORTAL_WIDGET_URL=https://tpwork.site/public/nexus-noggon.js` |
 | `/root/edge-obsidian-hub/.env` | `STEM_WORKER_TOKEN` (ค่าเดียวกับ 3PMock), `STEM_MOCK_INTERNAL_URL=http://192.168.1.50:3090`, `ENCRYPTION_KEY` (ค่าเดิมห้ามเปลี่ยน), `JWT_SECRET` |
 
@@ -118,9 +118,10 @@ docker compose up -d --build edge-obsidian-hub
 ## 3. Cloudflare Tunnel & ตรวจสอบหลัง Deploy
 
 1. ตรวจสอบ Cloudflare Tunnel สำหรับ `stem.tpwork.site` ให้ชี้ไปที่ `http://<IP ของ Proxmox CT>:3096` (หรือ `http://192.168.1.50:3096`)
-2. ตรวจสอบ health และ sandbox endpoints บนเครื่อง Proxmox:
+2. ตรวจสอบ health, logs และ sandbox endpoints บนเครื่อง Proxmox:
 
 ```bash
+docker logs nexus-central-portal --tail 25
 curl -s http://127.0.0.1:3005/api/status | head -c 200 && echo
 curl -s http://127.0.0.1:3090/health && echo
 curl -s http://127.0.0.1:3096/health && echo
@@ -128,7 +129,7 @@ curl -sI http://127.0.0.1:3096/widget-sandbox.html | head -n 8
 curl -sI http://127.0.0.1:3096/sandbox-libs/three/three.module.min.js | head -n 6
 ```
 
-3. ทดสอบใช้งานจริงผ่านเบราว์เซอร์:
-   - เปิด `https://tpwork.site` → ตรวจว่าเห็นการ์ด **3PSTEM Workbench** (`https://stem.tpwork.site`) ในรายการบริการ
-   - เปิด `https://stem.tpwork.site` → ทดสอบ Orbital Galaxy (`01`), ตำรา MathLaTeX (`02`), ห้องทดลอง 3D/2D & DC Circuit Sim (`03`), ข้อสอบ & Mock Paper Runner + 11-Preset Canvas (`04`), 4-Key STEM Copilot และปุ่ม **น้องก้อนๆ** (`Ctrl+K` / `⌘K`)
-   - เปิด `https://mock.tpwork.site/import` และ `/library` → ทดสอบนำเข้าข้อสอบแบบ `short`, `circuit_sim`, `fbd_physics` และจัดหมวดพร้อมกำหนด `stem_format` + `canvas_preset`
+3. ทดสอบใช้งานจริงผ่านเบราว์เซอร์ (`v3.0.0`):
+   - เปิด `https://tpwork.site` → ตรวจว่าโหลดหน้า dashboard ได้ปกติไม่เกิด HTTP 500 และเห็นการ์ด **3PSTEM Workbench** (`https://stem.tpwork.site`)
+   - เปิด `https://stem.tpwork.site` → ตรวจ Masthead แถวเดียว + Liquid Glass Dock, Constellation Filament Graph (`01`), อัปโหลด/ซ่อนงานค้าง (`02`), CALYSTRIA 3D Surface 10 presets & Bio Pathway zoom (`03`), ศูนย์นำเข้า CSV/JSON 10,000+ ข้อ + Sync คลัง 3PMock (`นำเข้าคลัง / CSV / AI`), และจัดการเพิ่ม/ลบวิชา-บทในแถบซ้ายได้ทันที
+   - เปิด `https://mock.tpwork.site/import` และ `/library` → ทดสอบ Sync เข้าสู่สารบัญ 3PSTEM หรืออัปโหลด CSV/JSON ชุดใหญ่ได้ต่อเนื่อง

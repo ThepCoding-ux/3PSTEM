@@ -1,9 +1,15 @@
 (function (host) {
   const DEFAULT_PRESETS = [
-    { label: 'Ripple', expr: '1.6*cos(sqrt(x^2 + y^2 + 0.25))' },
-    { label: 'Paraboloid', expr: '2.5 - 0.25*(x^2 + y^2)' },
-    { label: 'Saddle', expr: '0.28*(x^2 - y^2)' },
-    { label: 'Gaussian', expr: '2.4*exp(-0.35*(x^2 + y^2))' }
+    { id: 'gaussian_wave', label: 'Gaussian + wave', expr: '2.2*exp(-0.22*(x^2 + y^2)) + 0.55*sin(1.4*x)*cos(1.4*y)' },
+    { id: 'gaussian_hill', label: 'Gaussian hill', expr: '2.8*exp(-0.32*(x^2 + y^2))' },
+    { id: 'paraboloid', label: 'Paraboloid', expr: '2.5 - 0.25*(x^2 + y^2)' },
+    { id: 'saddle', label: 'Saddle', expr: '0.28*(x^2 - y^2)' },
+    { id: 'sinusoidal_landscape', label: 'Sinusoidal landscape', expr: '1.1*sin(x) + 1.1*cos(y)' },
+    { id: 'mexican_hat', label: 'Mexican hat', expr: '2.6*(1 - 0.35*(x^2 + y^2))*exp(-0.18*(x^2 + y^2))' },
+    { id: 'rosenbrock', label: 'Rosenbrock', expr: '0.08*(1 - x)^2 + 0.2*(y - x^2)^2' },
+    { id: 'himmelblau', label: 'Himmelblau', expr: '0.03*((x^2 + y - 3)^2 + (x + y^2 - 2)^2)' },
+    { id: 'ripple', label: 'Ripple', expr: '1.6*cos(sqrt(x^2 + y^2 + 0.25))' },
+    { id: 'custom', label: 'Custom', expr: 'x*y*exp(-0.2*(x^2 + y^2))' }
   ];
 
   const icon = (name, size = 15) => (host.StemIcons ? host.StemIcons.svg(name, size) : '');
@@ -20,37 +26,20 @@
   function heightColor(t, cream) {
     const u = Math.max(0, Math.min(1, t));
     if (cream) {
-      // Deep slate -> Teal (#0f766e) -> Warm Amber (#d97706)
       if (u < 0.5) {
         const k = u * 2;
-        return [
-          (30 + (15 - 30) * k) / 255,
-          (58 + (118 - 58) * k) / 255,
-          (95 + (110 - 95) * k) / 255
-        ];
+        return [(30 + (15 - 30) * k) / 255, (58 + (118 - 58) * k) / 255, (95 + (110 - 95) * k) / 255];
       }
       const k = (u - 0.5) * 2;
-      return [
-        (15 + (217 - 15) * k) / 255,
-        (118 + (119 - 118) * k) / 255,
-        (110 + (6 - 110) * k) / 255
-      ];
+      return [(15 + (217 - 15) * k) / 255, (118 + (119 - 118) * k) / 255, (110 + (6 - 110) * k) / 255];
     }
-    // Dark lab: Deep Navy (#1b3b64) -> Teal (#2dd4bf) -> Cyan/Ice (#e0f7fa)
+    // CALYSTRIA Dark: Indigo Midnight (#162a4f) -> Neon Teal (#2dd4bf) -> Icy White (#ecfeff)
     if (u < 0.55) {
       const k = u / 0.55;
-      return [
-        (27 + (45 - 27) * k) / 255,
-        (59 + (212 - 59) * k) / 255,
-        (100 + (191 - 100) * k) / 255
-      ];
+      return [(22 + (45 - 22) * k) / 255, (42 + (212 - 42) * k) / 255, (79 + (191 - 79) * k) / 255];
     }
     const k = (u - 0.55) / 0.45;
-    return [
-      (45 + (224 - 45) * k) / 255,
-      (212 + (247 - 212) * k) / 255,
-      (191 + (250 - 191) * k) / 255
-    ];
+    return [(45 + (236 - 45) * k) / 255, (212 + (254 - 212) * k) / 255, (191 + (255 - 191) * k) / 255];
   }
 
   function paintIsoFallback(canvas, fn, state) {
@@ -62,7 +51,7 @@
     canvas.height = h * dpr;
     const ctx = canvas.getContext('2d');
     ctx.setTransform(dpr, 0, 0, dpr, 0, 0);
-    ctx.fillStyle = isCream() ? '#fdfbf7' : '#0b0d14';
+    ctx.fillStyle = isCream() ? '#fdfbf7' : '#05070c';
     ctx.fillRect(0, 0, w, h);
 
     const N = 26;
@@ -94,7 +83,7 @@
     }
 
     ctx.lineWidth = 1;
-    ctx.strokeStyle = isCream() ? 'rgba(15, 118, 110, 0.55)' : 'rgba(45, 212, 191, 0.55)';
+    ctx.strokeStyle = isCream() ? 'rgba(15, 118, 110, 0.55)' : 'rgba(45, 212, 191, 0.58)';
     for (let i = 0; i <= N; i++) {
       ctx.beginPath();
       let started = false;
@@ -130,8 +119,8 @@
 
   function mount(container, rawSpec = {}) {
     const spec = {
-      title: rawSpec.title || '3D Surface Explorer',
-      expr: rawSpec.expr || 'sin(x)*cos(y)',
+      title: rawSpec.title || 'CALYSTRIA 3D Surface Explorer',
+      expr: rawSpec.expr || DEFAULT_PRESETS[0].expr,
       range: Array.isArray(rawSpec.range) ? [...rawSpec.range] : [-4, 4],
       zScale: Number.isFinite(rawSpec.zScale) ? rawSpec.zScale : 1,
       probe: Array.isArray(rawSpec.probe) ? [...rawSpec.probe] : [0, 0],
@@ -147,7 +136,7 @@
       range: [spec.range[0], spec.range[1]],
       zScale: spec.zScale,
       probe: [spec.probe[0], spec.probe[1]],
-      wireframe: false,
+      wireframe: true,
       tangentPlane: true,
       autoOrbit: !isReducedMotion(),
       theta: 0.72,
@@ -198,7 +187,7 @@
       state.wireframe = !state.wireframe;
       b.setAttribute('aria-pressed', String(state.wireframe));
       updateThemeColors();
-    }, false);
+    }, true);
 
     const tanBtn = mkBtn('layers', 'ระนาบสัมผัส', b => {
       state.tangentPlane = !state.tangentPlane;
@@ -245,12 +234,28 @@
     const applyBtn = document.createElement('button');
     applyBtn.type = 'button';
     applyBtn.className = 'primary';
-    applyBtn.textContent = 'อัปเดต';
+    applyBtn.textContent = 'Apply';
     const exprErr = document.createElement('p');
     exprErr.className = 'field-error';
     exprErr.hidden = true;
     exprRow.append(exprInput, applyBtn);
     exprGroup.append(exprLabel, exprRow, exprErr);
+
+    const presetRow = document.createElement('div');
+    presetRow.className = 'chip-row';
+    const syncPresetChips = () => {
+      const normalized = state.expr.replace(/\s+/g, '');
+      let matched = false;
+      for (const btn of presetRow.querySelectorAll('button')) {
+        const hit = btn.dataset.expr && btn.dataset.expr.replace(/\s+/g, '') === normalized;
+        if (hit) matched = true;
+        btn.setAttribute('aria-pressed', String(!!hit));
+      }
+      if (!matched) {
+        const customBtn = presetRow.querySelector('button[data-preset-id="custom"]');
+        if (customBtn) customBtn.setAttribute('aria-pressed', 'true');
+      }
+    };
 
     const applyExpr = val => {
       const attempt = StemMathEval.tryCompile(val);
@@ -263,6 +268,7 @@
       state.expr = val.trim();
       activeFn = attempt.fn;
       exprInput.value = state.expr;
+      syncPresetChips();
       refreshFormula();
       rebuildMesh();
       updateProbeVisual();
@@ -279,16 +285,17 @@
     });
 
     // Presets
-    const presetRow = document.createElement('div');
-    presetRow.className = 'chip-row';
     for (const p of spec.presets) {
       const chip = document.createElement('button');
       chip.type = 'button';
       chip.className = 'chip-btn';
       chip.textContent = p.label;
+      chip.dataset.expr = p.expr;
+      if (p.id) chip.dataset.presetId = p.id;
       chip.addEventListener('click', () => applyExpr(p.expr));
       presetRow.append(chip);
     }
+    syncPresetChips();
 
     // Sliders
     const slidersBox = document.createElement('div');
@@ -443,18 +450,34 @@
       fillLight.position.set(-8, -5, -7);
       scene.add(ambient, dirLight, fillLight);
 
-      const gridHelper = new THREE.GridHelper(12, 12, 0x334155, 0x1e293b);
+      const gridHelper = new THREE.GridHelper(12, 12, 0x334155, 0x131b2b);
       scene.add(gridHelper);
 
       const axesHelper = new THREE.AxesHelper(5.5);
       scene.add(axesHelper);
 
-      const SEG = 56;
+      const coneGeo = new THREE.ConeGeometry(0.14, 0.42, 12);
+      const mkTip = (hex, x, y, z, rx, rz) => {
+        const m = new THREE.Mesh(coneGeo, new THREE.MeshBasicMaterial({ color: hex }));
+        m.position.set(x, y, z);
+        if (rx) m.rotation.x = rx;
+        if (rz) m.rotation.z = rz;
+        return m;
+      };
+      scene.add(
+        mkTip(0xf87171, 5.6, 0, 0, 0, -Math.PI / 2),
+        mkTip(0x2dd4bf, 0, 5.6, 0, 0, 0),
+        mkTip(0x60a5fa, 0, 0, -5.6, -Math.PI / 2, 0)
+      );
+
+      const SEG = 60;
       const surfaceGeo = new THREE.BufferGeometry();
       const surfaceMat = new THREE.MeshStandardMaterial({
         vertexColors: true,
-        roughness: 0.42,
-        metalness: 0.08,
+        roughness: 0.34,
+        metalness: 0.12,
+        transparent: true,
+        opacity: 0.9,
         side: THREE.DoubleSide
       });
       const surfaceMesh = new THREE.Mesh(surfaceGeo, surfaceMat);
@@ -464,7 +487,7 @@
         color: 0x2dd4bf,
         wireframe: true,
         transparent: true,
-        opacity: 0.28
+        opacity: 0.22
       });
       const wireMesh = new THREE.Mesh(surfaceGeo, wireMat);
       wireMesh.visible = state.wireframe;
@@ -492,7 +515,7 @@
 
       updateThemeColors = () => {
         const cream = isCream();
-        scene.background = new THREE.Color(cream ? 0xfdfbf7 : 0x0b0d14);
+        scene.background = new THREE.Color(cream ? 0xfdfbf7 : 0x05070c);
         wireMat.color.setHex(cream ? 0x0f766e : 0x2dd4bf);
         wireMesh.visible = state.wireframe;
         probeMat.color.setHex(cream ? 0xd97706 : 0x38bdf8);

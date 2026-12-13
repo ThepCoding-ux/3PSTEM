@@ -5,11 +5,12 @@ const path = require('node:path');
 
 const ROOT = path.resolve(__dirname, '..');
 
-test('Phase 4: index.html embeds external nexus-noggon.js without inline scripts and versions assets to p4-1', () => {
+test('Phase 4 / v3.0.0: index.html embeds external nexus-noggon.js without inline scripts and versions assets to v3-1', () => {
   const html = fs.readFileSync(path.join(ROOT, 'public/index.html'), 'utf8');
   assert.match(html, /<script\s+defer\s+src="https:\/\/tpwork\.site\/public\/nexus-noggon\.js\?v=[^"]+"\s*><\/script>/);
-  assert.match(html, /\/app\.css\?v=p4-1/);
-  assert.match(html, /\/js\/mock-paper\.js\?v=p4-1/);
+  assert.match(html, /\/app\.css\?v=v3-1/);
+  assert.match(html, /\/js\/mock-paper\.js\?v=v3-1/);
+  assert.match(html, /\/js\/import-center\.js\?v=v3-1/);
   assert.doesNotMatch(html, /<script(?![^>]*\bsrc=)[^>]*>/i);
 
   const css = fs.readFileSync(path.join(ROOT, 'public/app.css'), 'utf8');

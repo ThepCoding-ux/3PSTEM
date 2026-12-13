@@ -175,7 +175,7 @@
     if (renderer === 'interactive_html' && host.StemSandbox) return host.StemSandbox.mount(target, spec, options);
     if (renderer === 'svg') { paintVector(target, spec); return null; }
 
-    if (options.eager && !sources[renderer]) {
+    if (options.eager !== false && !sources[renderer]) {
       renderLegacyClick(target, renderer, spec).catch(() => {
         if (renderer === 'jsxgraph' || renderer === 'function_plot') paintVector(target, spec, renderer === 'function_plot');
       });
@@ -331,7 +331,7 @@
       const revealBtn = document.createElement('button');
       revealBtn.type = 'button';
       revealBtn.innerHTML = `${icon('eye', 14)}<span>เปิดคำใบ้ / แผนภาพ</span>`;
-      revealBtn.addEventListener('click', () => mountRenderer(target, renderer, spec, options));
+      revealBtn.addEventListener('click', () => mountRenderer(target, renderer, spec, { ...options, eager: true }));
       gate.append(p, revealBtn);
       target.append(gate);
       return frame;

@@ -266,6 +266,39 @@
       inspector.append(h3, p, subList, labJump);
     }
 
+    const fitHud = document.createElement('div');
+    fitHud.className = 'galaxy-hud-corner';
+    const fitAllBtn = document.createElement('button');
+    fitAllBtn.type = 'button';
+    fitAllBtn.className = 'btn-quiet';
+    fitAllBtn.textContent = 'Fit All';
+    const switchGridBtn = document.createElement('button');
+    switchGridBtn.type = 'button';
+    switchGridBtn.className = 'btn-quiet';
+    switchGridBtn.textContent = 'มุมมองการ์ด';
+    fitHud.append(fitAllBtn, switchGridBtn);
+    stage.append(fitHud);
+
+    let maxExtent = 255;
+    for (const n of allNodes) {
+      maxExtent = Math.max(maxExtent, Math.hypot(n.x, n.y) + (n.r || 24) + 42);
+    }
+    const autoFitScale = (w, h) => Math.min(1.15, Math.max(0.38, (Math.min(w, h) * 0.45) / maxExtent));
+    let fitDone = false;
+
+    const resetFit = () => {
+      const rect = stage.getBoundingClientRect();
+      const s = autoFitScale(Math.max(300, rect.width || 640), Math.max(340, rect.height || 460));
+      selectedSubjectId = null;
+      selectedChapterId = null;
+      cam.targetX = 0;
+      cam.targetY = 0;
+      cam.targetScale = s;
+      renderInspector();
+    };
+    fitAllBtn.addEventListener('click', resetFit);
+    switchGridBtn.addEventListener('click', () => onSwitchView?.('grid'));
+
     function worldToScreen(wx, wy, w, h) {
       return [
         w / 2 + (wx - cam.x) * cam.scale,
@@ -280,15 +313,47 @@
       ];
     }
 
+    const stars = Array.from({ length: 42 }, (_, i) => ({
+      rx: ((Math.sin(i * 127.1) * 43758.5453) % 1 + 1) % 1,
+      ry: ((Math.sin(i * 269.5) * 43758.5453) % 1 + 1) % 1,
+      r: (i % 3 === 0 ? 1.4 : 0.85),
+      a: 0.14 + (i % 4) * 0.06
+    }));
+
+    function drawFilament(ctx, x1, y1, x2, y2, curveSign, color, alpha, width = 1.3) {
+      const mx = (x1 + x2) / 2;
+      const my = (y1 + y2) / 2;
+      const dx = x2 - x1;
+      const dy = y2 - y1;
+      const nx = -dy * 0.16 * curveSign;
+      const ny = dx * 0.16 * curveSign;
+      ctx.save();
+      ctx.globalAlpha = alpha;
+      ctx.strokeStyle = color;
+      ctx.lineWidth = width;
+      ctx.beginPath();
+      ctx.moveTo(x1, y1);
+      ctx.quadraticCurveTo(mx + nx, my + ny, x2, y2);
+      ctx.stroke();
+      ctx.restore();
+    }
+
     function renderFrame() {
       if (!wrap.isConnected) return;
       const rect = stage.getBoundingClientRect();
       const w = Math.max(300, Math.round(rect.width || 640));
-      const h = Math.max(340, Math.round(rect.height || 440));
+      const h = Math.max(340, Math.round(rect.height || 460));
       const dpr = Math.min(window.devicePixelRatio || 1, 2);
       if (canvas.width !== w * dpr || canvas.height !== h * dpr) {
         canvas.width = w * dpr;
         canvas.height = h * dpr;
+      }
+
+      if (!fitDone) {
+        const s = autoFitScale(w, h);
+        cam.x = 0; cam.y = 0; cam.scale = s;
+        cam.targetX = 0; cam.targetY = 0; cam.targetScale = s;
+        fitDone = true;
       }
 
       if (isReducedMotion()) {
@@ -305,60 +370,75 @@
       const ctx = canvas.getContext('2d');
       ctx.setTransform(dpr, 0, 0, dpr, 0, 0);
       const cream = isCream();
-      ctx.fillStyle = cream ? '#f7f4ee' : '#07080d';
+      ctx.fillStyle = cream ? '#f7f4ee' : '#040507';
       ctx.fillRect(0, 0, w, h);
+
+      // Subtle starfield
+      for (const st of stars) {
+        ctx.fillStyle = cream ? `rgba(15,118,110,${st.a * 0.5})` : `rgba(226,232,240,${st.a})`;
+        ctx.beginPath();
+        ctx.arc(st.rx * w, st.ry * h, st.r, 0, Math.PI * 2);
+        ctx.fill();
+      }
 
       const [cx0, cy0] = worldToScreen(0, 0, w, h);
       // Concentric orbital hairlines
-      ctx.strokeStyle = cream ? 'rgba(31, 27, 22, 0.08)' : 'rgba(238, 240, 245, 0.07)';
+      ctx.strokeStyle = cream ? 'rgba(31, 27, 22, 0.08)' : 'rgba(238, 240, 245, 0.06)';
       ctx.lineWidth = 1;
-      for (const radius of [90, 165, 250]) {
+      for (const radius of [95, 175, 255]) {
         ctx.beginPath();
         ctx.arc(cx0, cy0, radius * cam.scale, 0, Math.PI * 2);
         ctx.stroke();
       }
 
-      // Connecting spokes & local orbits
-      for (const s of subjectNodes) {
+      // Glowing Constellation Filaments
+      subjectNodes.forEach((s, si) => {
         const [sx, sy] = worldToScreen(s.x, s.y, w, h);
-        ctx.strokeStyle = cream ? 'rgba(31,27,22,0.1)' : 'rgba(238,240,245,0.09)';
-        ctx.beginPath(); ctx.moveTo(cx0, cy0); ctx.lineTo(sx, sy); ctx.stroke();
+        const focused = selectedSubjectId === s.id || hoveredNode === s;
+        drawFilament(ctx, cx0, cy0, sx, sy, si % 2 === 0 ? 1 : -1, s.color || '#2dd4bf', focused ? 0.65 : 0.28, focused ? 1.8 : 1.1);
 
-        // Local dashed ring
         ctx.save();
-        ctx.setLineDash([3, 4]);
-        ctx.strokeStyle = cream ? 'rgba(31,27,22,0.1)' : 'rgba(238,240,245,0.08)';
+        ctx.setLineDash([3, 5]);
+        ctx.strokeStyle = cream ? 'rgba(31,27,22,0.08)' : 'rgba(238,240,245,0.06)';
         ctx.beginPath(); ctx.arc(sx, sy, 76 * cam.scale, 0, Math.PI * 2); ctx.stroke();
         ctx.restore();
 
-        for (const ch of s.chapters) {
+        s.chapters.forEach((ch, ci) => {
           const [px, py] = worldToScreen(ch.x, ch.y, w, h);
-          ctx.strokeStyle = cream ? 'rgba(31,27,22,0.08)' : 'rgba(238,240,245,0.07)';
-          ctx.beginPath(); ctx.moveTo(sx, sy); ctx.lineTo(px, py); ctx.stroke();
-        }
-      }
+          const chFocused = focused || selectedChapterId === ch.id || hoveredNode === ch;
+          drawFilament(ctx, sx, sy, px, py, ci % 2 === 0 ? 1 : -1, s.color || '#2dd4bf', chFocused ? 0.58 : 0.22, chFocused ? 1.5 : 0.9);
+        });
+      });
 
-      // Central 3PSTEM core
-      ctx.fillStyle = cream ? '#fdfbf7' : '#11141c';
+      // Central 3PSTEM core aura + node
+      const coreR = 26 * Math.min(1.25, Math.max(0.75, cam.scale));
+      if (!cream) {
+        const grad = ctx.createRadialGradient(cx0, cy0, 2, cx0, cy0, coreR * 2.2);
+        grad.addColorStop(0, 'rgba(45, 212, 191, 0.22)');
+        grad.addColorStop(1, 'rgba(45, 212, 191, 0)');
+        ctx.fillStyle = grad;
+        ctx.beginPath(); ctx.arc(cx0, cy0, coreR * 2.2, 0, Math.PI * 2); ctx.fill();
+      }
+      ctx.fillStyle = cream ? '#fdfbf7' : '#0b0e16';
       ctx.strokeStyle = cream ? '#0f766e' : '#2dd4bf';
       ctx.lineWidth = 1.6;
-      ctx.beginPath(); ctx.arc(cx0, cy0, 26 * Math.min(1.3, cam.scale), 0, Math.PI * 2); ctx.fill(); ctx.stroke();
+      ctx.beginPath(); ctx.arc(cx0, cy0, coreR, 0, Math.PI * 2); ctx.fill(); ctx.stroke();
       ctx.fillStyle = cream ? '#1f1b16' : '#eef0f5';
       ctx.font = '500 11px "Plus Jakarta Sans", sans-serif';
       ctx.textAlign = 'center';
       ctx.textBaseline = 'middle';
       ctx.fillText('3PSTEM', cx0, cy0);
 
-      // Chapter planet nodes
+      // Chapter star nodes
       for (const s of subjectNodes) {
         for (const ch of s.chapters) {
           const [px, py] = worldToScreen(ch.x, ch.y, w, h);
-          const rr = ch.r * Math.min(1.25, Math.max(0.85, cam.scale * 0.9));
+          const rr = ch.r * Math.min(1.25, Math.max(0.72, cam.scale * 0.92));
           const isActive = ch.id === selectedChapterId || ch === hoveredNode;
 
-          ctx.fillStyle = cream ? '#fdfbf7' : '#11141c';
+          ctx.fillStyle = cream ? '#fdfbf7' : '#0e121b';
           ctx.strokeStyle = ch.errors > 0 ? '#e5a84b' : ch.color;
-          ctx.lineWidth = isActive ? 2.4 : 1.5;
+          ctx.lineWidth = isActive ? 2.4 : 1.4;
           ctx.beginPath(); ctx.arc(px, py, rr, 0, Math.PI * 2); ctx.fill(); ctx.stroke();
 
           if (isActive) {
@@ -368,9 +448,9 @@
           }
 
           ctx.fillStyle = ch.color;
-          ctx.beginPath(); ctx.arc(px, py, 3.5, 0, Math.PI * 2); ctx.fill();
+          ctx.beginPath(); ctx.arc(px, py, 3.2, 0, Math.PI * 2); ctx.fill();
 
-          ctx.fillStyle = cream ? '#1f1b16' : '#eef0f5';
+          ctx.fillStyle = cream ? '#1f1b16' : '#d6dce8';
           ctx.font = '400 11px "IBM Plex Sans Thai", sans-serif';
           ctx.textAlign = 'center';
           ctx.textBaseline = 'top';
@@ -381,10 +461,10 @@
       // Subject stars on top
       for (const s of subjectNodes) {
         const [sx, sy] = worldToScreen(s.x, s.y, w, h);
-        const rr = s.r * Math.min(1.2, Math.max(0.85, cam.scale * 0.9));
+        const rr = s.r * Math.min(1.2, Math.max(0.76, cam.scale * 0.92));
         const isActive = s.id === selectedSubjectId || s === hoveredNode;
 
-        ctx.fillStyle = cream ? '#fdfbf7' : '#1a1e28';
+        ctx.fillStyle = cream ? '#fdfbf7' : '#121724';
         ctx.strokeStyle = s.color;
         ctx.lineWidth = isActive ? 2.6 : 1.8;
         ctx.beginPath(); ctx.arc(sx, sy, rr, 0, Math.PI * 2); ctx.fill(); ctx.stroke();
@@ -404,15 +484,34 @@
       const [wx, wy] = screenToWorld(sx, sy, rect.width, rect.height);
       for (let i = allNodes.length - 1; i >= 0; i--) {
         const n = allNodes[i];
-        if (Math.hypot(wx - n.x, wy - n.y) <= n.r + 6) return { node: n, sx, sy };
+        if (Math.hypot(wx - n.x, wy - n.y) <= n.r + 8) return { node: n, sx, sy };
       }
       return null;
     }
 
+    let panning = false, movedDuringDrag = false, dragLast = null;
+    canvas.addEventListener('pointerdown', e => {
+      if (hitNode(e.clientX, e.clientY)) return;
+      panning = true;
+      movedDuringDrag = false;
+      dragLast = [e.clientX, e.clientY];
+      canvas.setPointerCapture?.(e.pointerId);
+    });
     canvas.addEventListener('pointermove', e => {
+      if (panning && dragLast) {
+        const dx = e.clientX - dragLast[0];
+        const dy = e.clientY - dragLast[1];
+        if (Math.abs(dx) + Math.abs(dy) > 3) movedDuringDrag = true;
+        cam.targetX -= dx / cam.scale;
+        cam.targetY -= dy / cam.scale;
+        cam.x = cam.targetX;
+        cam.y = cam.targetY;
+        dragLast = [e.clientX, e.clientY];
+        return;
+      }
       const hit = hitNode(e.clientX, e.clientY);
       hoveredNode = hit ? hit.node : null;
-      canvas.style.cursor = hit ? 'pointer' : 'default';
+      canvas.style.cursor = hit ? 'pointer' : 'grab';
       if (hit) {
         tooltip.hidden = false;
         tooltip.style.left = Math.min(canvas.clientWidth - 180, hit.sx + 12) + 'px';
@@ -422,8 +521,17 @@
         tooltip.hidden = true;
       }
     });
+    canvas.addEventListener('pointerup', () => { panning = false; });
+    canvas.addEventListener('pointercancel', () => { panning = false; });
+
+    canvas.addEventListener('wheel', e => {
+      e.preventDefault();
+      const factor = e.deltaY < 0 ? 1.12 : 0.89;
+      cam.targetScale = Math.max(0.32, Math.min(2.8, cam.targetScale * factor));
+    }, { passive: false });
 
     canvas.addEventListener('click', e => {
+      if (movedDuringDrag) return;
       const hit = hitNode(e.clientX, e.clientY);
       if (!hit) return;
       if (hit.node.kind === 'subject') focusSubject(hit.node.id);

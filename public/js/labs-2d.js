@@ -938,14 +938,24 @@
         const y1 = from.y + (dy / dist) * 20;
         const x2 = to.x - (dx / dist) * 52;
         const y2 = to.y - (dy / dist) * 20;
+        const cx1 = x1 + dx * 0.35;
+        const cy1 = y1 + (Math.abs(dy) < 20 ? -24 : 0);
+        const cx2 = x2 - dx * 0.35;
+        const cy2 = y2 + (Math.abs(dy) < 20 ? 24 : 0);
         const color = e.kind === 'inhibit' ? pal.neg : (e.kind === 'activate' ? pal.accent : pal.text);
         const markerEnd = e.kind === 'inhibit' ? 'url(#pw-inh)' : (e.kind === 'activate' ? 'url(#pw-act)' : 'url(#pw-arrow)');
-        const attrs = { x1, y1, x2, y2, stroke: color, 'stroke-width': 1.8, 'marker-end': markerEnd };
+        const attrs = {
+          d: `M${x1},${y1} C${cx1},${cy1} ${cx2},${cy2} ${x2},${y2}`,
+          fill: 'none',
+          stroke: color,
+          'stroke-width': e.kind === 'activate' ? 2.1 : 1.7,
+          'marker-end': markerEnd
+        };
         if (e.kind === 'reversible') attrs['stroke-dasharray'] = '5,4';
-        svgEl.append(s('line', attrs));
+        svgEl.append(s('path', attrs));
 
         if (e.label) {
-          const t = s('text', { x: (x1 + x2) / 2, y: (y1 + y2) / 2 - 6, 'text-anchor': 'middle', fill: pal.text, 'font-size': 11 });
+          const t = s('text', { x: (x1 + x2) / 2, y: (y1 + y2) / 2 - 8, 'text-anchor': 'middle', fill: pal.text, 'font-size': 11 });
           t.textContent = e.label;
           svgEl.append(t);
         }
@@ -957,24 +967,30 @@
         const isMatch = q && (n.label.toLowerCase().includes(q) || (n.group || '').toLowerCase().includes(q) || (n.detail || '').toLowerCase().includes(q));
         const g = s('g', { transform: `translate(${n.x},${n.y})`, style: 'cursor:pointer' });
         const rect = s('rect', {
-          x: -66, y: -22, width: 132, height: 44, rx: 10,
+          x: -68, y: -22, width: 136, height: 44, rx: 12,
           fill: pal.bg,
           stroke: isSelected ? pal.accent : (isMatch ? pal.warn : pal.axis),
           'stroke-width': isSelected || isMatch ? 2.2 : 1.2
         });
-        const label = s('text', { x: 0, y: 4, 'text-anchor': 'middle', fill: pal.ink, 'font-size': 12 });
-        label.textContent = n.label.length > 22 ? n.label.slice(0, 20) + '…' : n.label;
-        g.append(rect, label);
+        const dot = s('circle', { cx: -52, cy: 0, r: 4, fill: isSelected ? pal.accent : (isMatch ? pal.warn : pal.cyan) });
+        const label = s('text', { x: 6, y: 4, 'text-anchor': 'middle', fill: pal.ink, 'font-size': 12 });
+        label.textContent = n.label.length > 18 ? n.label.slice(0, 16) + '…' : n.label;
+        g.append(rect, dot, label);
         g.addEventListener('click', () => selectNode(n.id));
         svgEl.append(g);
       }
       applyViewBox();
     }
 
-    zoomIn.addEventListener('click', () => { zoom = Math.min(2.6, zoom * 1.2); applyViewBox(); });
-    zoomOut.addEventListener('click', () => { zoom = Math.max(0.55, zoom / 1.2); applyViewBox(); });
+    zoomIn.addEventListener('click', () => { zoom = Math.min(2.8, zoom * 1.2); applyViewBox(); });
+    zoomOut.addEventListener('click', () => { zoom = Math.max(0.45, zoom / 1.2); applyViewBox(); });
     fitBtn.addEventListener('click', () => { zoom = 1; panX = 0; panY = 0; applyViewBox(); });
     searchInput.addEventListener('input', () => { query = searchInput.value; renderSvg(); });
+    svgEl.addEventListener('wheel', e => {
+      e.preventDefault();
+      zoom = e.deltaY < 0 ? Math.min(2.8, zoom * 1.12) : Math.max(0.45, zoom / 1.12);
+      applyViewBox();
+    }, { passive: false });
 
     let panning = false, lastPt = null;
     svgEl.addEventListener('pointerdown', e => {
