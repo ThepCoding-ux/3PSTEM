@@ -48,6 +48,7 @@ test('health, status, widget-sandbox.html and sandbox-libs are served with safe 
     env: {
       PUBLIC_BASE_URL: 'https://stem.tpwork.site',
       CENTRAL_PORTAL_URL: 'https://nexus.test',
+      PORTAL_WIDGET_URL: 'https://cdn.nexus.test/public/nexus-noggon.js',
       MOCK_API_INTERNAL_URL: 'http://mock.test:3090'
     },
     fetchImpl: async () => Response.json({ authenticated: true, id: 1, username: 'alice', role: 'admin' })
@@ -57,12 +58,14 @@ test('health, status, widget-sandbox.html and sandbox-libs are served with safe 
   const health = await request(baseUrl, 'GET', '/health');
   assert.equal(health.status, 200);
   assert.equal(health.body.service, '3PSTEM');
-  assert.equal(health.body.version, '2.3.0');
+  assert.equal(health.body.version, '2.4.0');
 
   const status = await request(baseUrl, 'GET', '/api/status');
   assert.equal(status.status, 200);
   assert.equal(status.body.sso, true);
-  assert.equal(status.body.version, '2.3.0');
+  assert.equal(status.body.version, '2.4.0');
+  assert.equal(status.body.portal_widget_url, 'https://cdn.nexus.test/public/nexus-noggon.js');
+  assert.match(status.headers['content-security-policy'], /script-src 'self' https:\/\/nexus\.test https:\/\/cdn\.nexus\.test/);
 
   // Sandbox runner HTML must load without SSO cookies under strict connect-src 'none' + frame-ancestors 'self'
   const sandboxPage = await request(baseUrl, 'GET', '/widget-sandbox.html');

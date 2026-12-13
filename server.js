@@ -35,9 +35,15 @@ function createApp({ env = process.env, fetchImpl = fetch, katexDir, threeDir } 
   try {
     if (env.CENTRAL_PORTAL_URL) portalOrigin = new URL(env.CENTRAL_PORTAL_URL).origin;
   } catch {}
+  const widgetUrl = String(env.PORTAL_WIDGET_URL || `${portalOrigin}/public/nexus-noggon.js`).trim();
+  const portalOriginsSet = new Set([portalOrigin]);
+  try {
+    portalOriginsSet.add(new URL(widgetUrl).origin);
+  } catch {}
+  const portalOrigins = [...portalOriginsSet].join(' ');
 
   app.disable('x-powered-by');
-  app.get('/health', (_req, res) => res.json({ ok: true, service: '3PSTEM', version: '2.3.0' }));
+  app.get('/health', (_req, res) => res.json({ ok: true, service: '3PSTEM', version: '2.4.0' }));
 
   const resolvedKatexDir = katexDir || path.dirname(require.resolve('katex/dist/katex.js'));
   let resolvedThreeDir = threeDir || '';
@@ -115,11 +121,11 @@ function createApp({ env = process.env, fetchImpl = fetch, katexDir, threeDir } 
       'Referrer-Policy': 'same-origin',
       'Content-Security-Policy': [
         "default-src 'self'",
-        `script-src 'self' ${portalOrigin}`,
-        `style-src 'self' 'unsafe-inline' ${portalOrigin} https://fonts.googleapis.com`,
-        `img-src 'self' data: blob: ${portalOrigin}`,
+        `script-src 'self' ${portalOrigins}`,
+        `style-src 'self' 'unsafe-inline' ${portalOrigins} https://fonts.googleapis.com`,
+        `img-src 'self' data: blob: ${portalOrigins}`,
         "font-src 'self' data: https://fonts.gstatic.com",
-        `connect-src 'self' ${portalOrigin}`,
+        `connect-src 'self' ${portalOrigins}`,
         "frame-src 'self' https://phet.colorado.edu https://www.geogebra.org https://www.desmos.com",
         "frame-ancestors 'none'",
         "object-src 'none'",
@@ -133,7 +139,7 @@ function createApp({ env = process.env, fetchImpl = fetch, katexDir, threeDir } 
     env: { ...env, PUBLIC_BASE_URL: env.PUBLIC_BASE_URL || 'https://stem.tpwork.site' },
     fetchImpl,
     serviceName: '3PSTEM',
-    statusDetails: { version: '2.3.0' }
+    statusDetails: { version: '2.4.0', portal_widget_url: widgetUrl }
   });
 
   const jsonParser = express.json({ limit: '16mb' });

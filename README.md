@@ -1,11 +1,11 @@
 # 3PSTEM (`stem.tpwork.site`)
 
-Standalone interactive STEM playground, MathLaTeX textbook studio, and multi-format problem workbench for the TPWork ecosystem.
+Standalone interactive STEM playground, MathLaTeX textbook studio, Level-2 DC circuit simulator, and multi-format problem workbench for the TPWork ecosystem.
 
 ## Architecture
 - **Stateless Express BFF (`server.js`)** authenticating via Nexus Portal SSO (`CENTRAL_PORTAL_INTERNAL_URL`) and proxying STEM APIs (`/bff/*`) to **3PMock** (`MOCK_API_INTERNAL_URL`).
 - **Sandboxed Library Server (`/sandbox-libs/*`)** serving local vendored Three.js, KaTeX (with `mhchem`), and JSXGraph to `<iframe sandbox="allow-scripts">` widgets without exposing user cookies or upstream networks.
-- **Universal Ecosystem Integration** supporting Nexus Portal's `nexus-noggon.js` widget (`Ctrl+K` / `⌘K`).
+- **Universal Ecosystem Integration** embedding Nexus Portal's `nexus-noggon.js` widget (`Ctrl+K` / `⌘K`) while auto-suppressing during fullscreen Mock Paper exams and interactive circuit labs.
 
 ## Local Development & Tests
 ```bash
@@ -14,5 +14,11 @@ npm test
 PORT=3096 MOCK_API_INTERNAL_URL=http://127.0.0.1:3090 CENTRAL_PORTAL_URL=https://tpwork.site npm start
 ```
 
+## Proxmox Production Deployment
+See [DEPLOY.md](./DEPLOY.md) for the exact Proxmox `cd` paths (`/opt/nexus-portal`, `/opt/3pmock`, `/opt/3pstem`, `/root/edge-obsidian-hub`), SQLite backup scripts, legacy container teardown, and post-deploy verification.
+
 ## Versioning
 - `v2.1.0-phase1`: Standalone repository split, BFF support for multi-STEM formats, Mock Papers, STEM Copilot chat, diagram visibility, and `/sandbox-libs/*`.
+- `v2.2.0-phase2`: Scientific Lab UI, Ink Dark & Warm Cream themes, Orbital Knowledge Galaxy, CSP-safe 3D Surface Explorer, 2D Graph/Physics/Pathway labs, isolated widget sandbox, visibility gating, and 4-Key STEM Copilot drawer.
+- `v2.3.0-phase3`: Level-2 MNA DC Circuit Simulator (`circuit_sim`), 11-Preset Smart Answer Canvas with Apple Pencil palm rejection, and Multi-Format Mock Paper Builder & Dual-Mode Runner.
+- `v2.4.0-phase4`: 3PMock multi-format scanner/bulk classification (`12` formats / `11` canvas presets), Nexus Portal 3PSTEM registry + `get_3pstem_summary` tool + น้องก้อนๆ integration, and `DEPLOY.md`.

@@ -1,0 +1,134 @@
+# 3PSTEM Full Ecosystem Deployment Guide (Proxmox)
+
+คู่มือ deploy ระบบ 3PSTEM (`v2.4.0-phase4`) ร่วมกับ Nexus Portal, 3PMock และ NET-LINK บนเครื่อง Proxmox โดยใช้เส้นทาง (`cd` path) จริงของแต่ละบริการ
+
+## Directory Map บน Proxmox
+
+| บริการ | Repository (GitHub) | Path จริงบน Proxmox | Port | URL ปลายทาง |
+|---|---|---|---|---|
+| **Nexus Central Portal** | `ThepCoding-ux/docker-hub-nexus-portal` | `/opt/nexus-portal` | `3005` | `https://tpwork.site` |
+| **3PMock Back-Office** | `ThepCoding-ux/docker-hub-3pmock` | `/opt/3pmock` | `3090` | `https://mock.tpwork.site` |
+| **3PSTEM Workbench** | `ThepCoding-ux/3PSTEM` | `/opt/3pstem` | `3096` | `https://stem.tpwork.site` |
+| **NET-LINK Knowledge Hub** | `ThepCoding-ux/docker-hub-edge-obsidian-hub` | `/root/edge-obsidian-hub` | `3080` | `https://net-link.tpwork.site` |
+| **3PApply Study Runner** | `ThepCoding-ux/docker-hub-3papply` | `/opt/3papply` | `3095` | `https://apply.tpwork.site` |
+
+> [!IMPORTANT]
+> **ต้องหยุดและลบ container `3pstem` ตัวเก่าใน `/opt/3pmock` ก่อน** (`docker compose --profile stem stop 3pstem`) มิฉะนั้นจะชนพอร์ต `3096` กับ repo แยก `/opt/3pstem`
+
+---
+
+## 0. สำรองฐานข้อมูล SQLite ก่อน Deploy
+
+```bash
+BACKUP_DIR="/root/backups/stem-phase4-$(date +%Y%m%d-%H%M%S)"
+mkdir -p "$BACKUP_DIR"
+
+# 1) Nexus Portal
+[ -f /opt/nexus-portal/data/portal.db ] && cp -a /opt/nexus-portal/data/portal.db "$BACKUP_DIR/portal.db"
+[ -f /opt/nexus-portal/portal.db ] && cp -a /opt/nexus-portal/portal.db "$BACKUP_DIR/portal.db"
+
+# 2) 3PMock
+[ -f /opt/3pmock/data/3pmock_v5.db ] && cp -a /opt/3pmock/data/3pmock_v5.db "$BACKUP_DIR/3pmock_v5.db"
+
+# 3) NET-LINK Knowledge Hub
+[ -f /root/edge-obsidian-hub/data/encrypted_hdd/knowledge_hub.db ] && cp -a /root/edge-obsidian-hub/data/encrypted_hdd/knowledge_hub.db "$BACKUP_DIR/knowledge_hub.db"
+
+ls -lh "$BACKUP_DIR"
+```
+
+---
+
+## 1. ตรวจสอบ `.env` ของแต่ละบริการ
+
+| Path | ตัวแปรที่ต้องมี |
+|---|---|
+| `/opt/nexus-portal/.env` | `AES_MASTER_KEY`, `JWT_SECRET`, `COOKIE_DOMAIN=.tpwork.site`, `COOKIE_SECURE=true`, `STEM_VAULT_BRIDGE_TOKEN` (ค่าเดียวกับ 3PMock), 4 Gemini API keys ใน Nexus Vault |
+| `/opt/3pmock/.env` | `STEM_VAULT_BRIDGE_TOKEN` (ค่าเดียวกับ Nexus), `STEM_WORKER_TOKEN` (ค่าเดียวกับ NET-LINK), `CENTRAL_PORTAL_URL=https://tpwork.site`, `CENTRAL_PORTAL_INTERNAL_URL=http://192.168.1.50:3005`, `STEM_NEXUS_INTERNAL_URL=http://192.168.1.50:3005`, `STEM_AI_MONTHLY_THB=40` |
+| `/opt/3pstem/.env` | `PORT=3096`, `PUBLIC_BASE_URL=https://stem.tpwork.site`, `CENTRAL_PORTAL_URL=https://tpwork.site`, `CENTRAL_PORTAL_INTERNAL_URL=http://192.168.1.50:3005`, `MOCK_API_INTERNAL_URL=http://192.168.1.50:3090`, `PORTAL_WIDGET_URL=https://tpwork.site/public/nexus-noggon.js` |
+| `/root/edge-obsidian-hub/.env` | `STEM_WORKER_TOKEN` (ค่าเดียวกับ 3PMock), `STEM_MOCK_INTERNAL_URL=http://192.168.1.50:3090`, `ENCRYPTION_KEY` (ค่าเดิมห้ามเปลี่ยน), `JWT_SECRET` |
+
+---
+
+## 2. Build และ Deploy ตามลำดับ (ใช้ `cd` Path จริง)
+
+### 2.1 Nexus Central Portal (`/opt/nexus-portal`)
+
+```bash
+cd /opt/nexus-portal
+git fetch origin --tags
+git checkout main
+git pull origin main
+docker compose config --quiet
+docker compose up -d --build nexus-portal
+```
+
+### 2.2 3PMock Back-Office (`/opt/3pmock` — ปิด `3pstem` ตัวเดิมก่อน)
+
+```bash
+cd /opt/3pmock
+docker compose --profile stem stop 3pstem 2>/dev/null || true
+docker compose --profile stem rm -f 3pstem 2>/dev/null || true
+git fetch origin --tags
+git checkout main
+git pull origin main
+docker compose config --quiet
+docker compose up -d --build 3pmock
+```
+
+### 2.3 Standalone 3PSTEM (`/opt/3pstem`)
+
+สำหรับครั้งแรก ให้ clone repo ก่อนแล้วจึง build:
+
+```bash
+# เฉพาะครั้งแรกที่ยังไม่มี /opt/3pstem
+git clone https://github.com/ThepCoding-ux/3PSTEM.git /opt/3pstem
+
+cd /opt/3pstem
+git fetch origin --tags
+git checkout main
+git pull origin main
+
+# สร้าง .env หากยังไม่มี
+cat <<'EOF' > /opt/3pstem/.env
+PORT=3096
+PUBLIC_BASE_URL=https://stem.tpwork.site
+CENTRAL_PORTAL_URL=https://tpwork.site
+CENTRAL_PORTAL_INTERNAL_URL=http://192.168.1.50:3005
+MOCK_API_INTERNAL_URL=http://192.168.1.50:3090
+PORTAL_WIDGET_URL=https://tpwork.site/public/nexus-noggon.js
+EOF
+
+docker compose config --quiet
+docker compose up -d --build 3pstem
+```
+
+### 2.4 NET-LINK Knowledge Hub (`/root/edge-obsidian-hub`)
+
+```bash
+cd /root/edge-obsidian-hub
+git fetch origin --tags
+git checkout main
+git pull origin main
+docker compose config --quiet
+docker compose up -d --build edge-obsidian-hub
+```
+
+---
+
+## 3. Cloudflare Tunnel & ตรวจสอบหลัง Deploy
+
+1. ตรวจสอบ Cloudflare Tunnel สำหรับ `stem.tpwork.site` ให้ชี้ไปที่ `http://<IP ของ Proxmox CT>:3096` (หรือ `http://192.168.1.50:3096`)
+2. ตรวจสอบ health และ sandbox endpoints บนเครื่อง Proxmox:
+
+```bash
+curl -s http://127.0.0.1:3005/api/status | head -c 200 && echo
+curl -s http://127.0.0.1:3090/health && echo
+curl -s http://127.0.0.1:3096/health && echo
+curl -sI http://127.0.0.1:3096/widget-sandbox.html | head -n 8
+curl -sI http://127.0.0.1:3096/sandbox-libs/three/three.module.min.js | head -n 6
+```
+
+3. ทดสอบใช้งานจริงผ่านเบราว์เซอร์:
+   - เปิด `https://tpwork.site` → ตรวจว่าเห็นการ์ด **3PSTEM Workbench** (`https://stem.tpwork.site`) ในรายการบริการ
+   - เปิด `https://stem.tpwork.site` → ทดสอบ Orbital Galaxy (`01`), ตำรา MathLaTeX (`02`), ห้องทดลอง 3D/2D & DC Circuit Sim (`03`), ข้อสอบ & Mock Paper Runner + 11-Preset Canvas (`04`), 4-Key STEM Copilot และปุ่ม **น้องก้อนๆ** (`Ctrl+K` / `⌘K`)
+   - เปิด `https://mock.tpwork.site/import` และ `/library` → ทดสอบนำเข้าข้อสอบแบบ `short`, `circuit_sim`, `fbd_physics` และจัดหมวดพร้อมกำหนด `stem_format` + `canvas_preset`
