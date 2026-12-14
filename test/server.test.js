@@ -58,12 +58,12 @@ test('health, status, widget-sandbox.html and sandbox-libs are served with safe 
   const health = await request(baseUrl, 'GET', '/health');
   assert.equal(health.status, 200);
   assert.equal(health.body.service, '3PSTEM');
-  assert.equal(health.body.version, '3.3.0');
+  assert.equal(health.body.version, '3.4.0');
 
   const status = await request(baseUrl, 'GET', '/api/status');
   assert.equal(status.status, 200);
   assert.equal(status.body.sso, true);
-  assert.equal(status.body.version, '3.3.0');
+  assert.equal(status.body.version, '3.4.0');
   assert.equal(status.body.portal_widget_url, 'https://cdn.nexus.test/public/nexus-noggon.js');
   assert.match(status.headers['content-security-policy'], /script-src 'self' https:\/\/nexus\.test https:\/\/cdn\.nexus\.test/);
 

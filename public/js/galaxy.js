@@ -14,17 +14,20 @@
 
   function mount(container, {
     api, requestOptions, message, taxonomy, dashboard, activeTarget,
-    onSelectChapter, onOpenTab, onOpenCopilot, onOpenCandidates,
+    onSelectChapter, onSelectCollection, onOpenTab, onOpenCopilot, onOpenCandidates,
     onTaxonomyUpdate, onStartPractice
   }) {
     let viewMode = 'planetary'; // 'planetary' | 'neural' | 'obsidian'
     let showSubtopics = false;
     let showContests = true;
+    let populatedOnly = true;
     let searchQuery = '';
     let selectedNodeId = activeTarget?.subtopic_id || activeTarget?.chapter_id || activeTarget?.subject_id || null;
     let hoveredNode = null;
     let cam = { x: 0, y: 0, scale: 1, targetX: 0, targetY: 0, targetScale: 1 };
     let tickTime = 0;
+    let lastSyncedAt = null;
+    let syncNote = '';
 
     let graphData = buildGraphFromFallback(taxonomy, dashboard);
     let model = computeLayout(graphData);
@@ -42,10 +45,10 @@
           name_th: s.name_th,
           name_en: s.name_en,
           color: s.color || COLORS[s.id] || '#2dd4bf',
-          questions: ds.questions || 0,
+          questions: ds.questions ?? s.question_count ?? 0,
           solved: 0,
           freehand: 0,
-          diagrams: 0,
+          diagrams: s.diagram_count || 0,
           errors: ds.errors || 0,
           notes: ds.notes ?? null,
           uncategorized: ds.uncategorized || 0,
@@ -56,10 +59,10 @@
               subject_id: s.id,
               name_th: c.name_th,
               name_en: c.name_en,
-              questions: dc.questions || 0,
+              questions: dc.questions ?? c.question_count ?? 0,
               solved: 0,
               freehand: 0,
-              diagrams: 0,
+              diagrams: c.diagram_count || 0,
               errors: dc.errors || 0,
               notes: dc.notes ?? null,
               subtopics: (c.subtopics || []).map(t => ({
@@ -67,23 +70,40 @@
                 chapter_id: c.id,
                 subject_id: s.id,
                 name_th: t.name_th,
-                questions: 0
+                questions: t.question_count || 0
               }))
             };
           })
         };
       });
-      return { subjects, contests: [], synapses: [] };
+      return { subjects, contests: tax?.contests || [], collections: tax?.collections || [], synapses: [] };
     }
 
     function computeLayout(data) {
-      const subjects = data.subjects || [];
+      const rawSubjects = data.subjects || [];
+      const hasAnyPopulated = rawSubjects.some(s =>
+        (s.questions || 0) > 0 || (s.notes || 0) > 0 || (s.diagrams || 0) > 0 ||
+        (s.chapters || []).some(c => (c.questions || 0) > 0 || (c.notes || 0) > 0 || (c.diagrams || 0) > 0 || (c.errors || 0) > 0)
+      );
+      const useFiltered = populatedOnly && hasAnyPopulated;
+      const subjects = rawSubjects
+        .map(s => {
+          const keptCh = useFiltered
+            ? (s.chapters || []).filter(c => (c.questions || 0) > 0 || (c.notes || 0) > 0 || (c.diagrams || 0) > 0 || (c.errors || 0) > 0 || c.id === selectedNodeId)
+            : (s.chapters || []);
+          return { ...s, chapters: keptCh };
+        })
+        .filter(s => !useFiltered || s.chapters.length > 0 || (s.questions || 0) > 0 || s.id === selectedNodeId);
+
       const contests = data.contests || [];
+      const collections = data.collections || [];
       const nodes = [];
       const edges = [];
       const nodeMap = new Map();
 
       const addNode = n => {
+        if (n.vx == null) n.vx = 0;
+        if (n.vy == null) n.vy = 0;
         nodeMap.set(n.id, n);
         nodes.push(n);
         return n;
@@ -99,7 +119,7 @@
         const sx = Math.cos(angle) * dist;
         const sy = Math.sin(angle) * dist;
         const sColor = subj.color || COLORS[subj.id] || '#2dd4bf';
-        const sNode = addNode({
+        addNode({
           kind: 'subject',
           id: subj.id,
           label: subj.name_th,
@@ -113,16 +133,16 @@
           uncategorized: Number(subj.uncategorized || 0),
           chapterCount: (subj.chapters || []).length,
           px: sx, py: sy, nx: 0, ny: 0, ox: sx, oy: sy,
-          r: 23,
+          r: 22,
           chapters: subj.chapters || []
         });
         edges.push({ from: 'core', to: subj.id, color: sColor, kind: 'orbital' });
 
         const chList = subj.chapters || [];
         chList.forEach((ch, cIdx) => {
-          const spread = Math.max(0.28, Math.min(0.42, 1.8 / Math.max(1, chList.length)));
+          const spread = Math.max(0.28, Math.min(0.45, 2.0 / Math.max(1, chList.length)));
           const cAngle = angle + ((cIdx - (chList.length - 1) / 2) * spread);
-          const cDist = 112 + (cIdx % 2) * 44;
+          const cDist = 114 + (cIdx % 2) * 46;
           const cx = sx + Math.cos(cAngle) * cDist;
           const cy = sy + Math.sin(cAngle) * cDist;
           const cNode = addNode({
@@ -139,19 +159,20 @@
             lab_queued: Number(ch.lab_queued || 0),
             errors: Number(ch.errors || 0),
             notes: ch.notes ?? null,
-            px: cx, py: cy, nx: 0, ny: 0, ox: cx * 1.05, oy: cy * 1.05,
-            vx: 0, vy: 0,
-            r: 12 + Math.min(8, Math.floor(Math.log10(Math.max(1, Number(ch.questions || 0) + 1)) * 2.5)),
+            px: cx, py: cy, nx: 0, ny: 0, ox: cx * 1.06, oy: cy * 1.06,
+            r: 10 + Math.min(7, Math.floor(Math.log10(Math.max(1, Number(ch.questions || 0) + 1)) * 2.3)),
             subtopics: ch.subtopics || []
           });
           flatChapters.push(cNode);
           edges.push({ from: subj.id, to: ch.id, color: sColor, kind: 'branch' });
 
           if (showSubtopics) {
-            const subs = ch.subtopics || [];
+            const subs = useFiltered
+              ? (ch.subtopics || []).filter(tp => (tp.questions || 0) > 0 || tp.id === selectedNodeId)
+              : (ch.subtopics || []);
             subs.forEach((tp, tIdx) => {
               const tAngle = cAngle + ((tIdx - (subs.length - 1) / 2) * 0.42);
-              const tDist = 52 + (tIdx % 2) * 18;
+              const tDist = 54 + (tIdx % 2) * 18;
               const tx = cx + Math.cos(tAngle) * tDist;
               const ty = cy + Math.sin(tAngle) * tDist;
               const tNode = addNode({
@@ -173,54 +194,82 @@
         });
       });
 
+      const collectionNodes = [];
       const contestNodes = [];
-      if (showContests && contests.length) {
-        const ringR = showSubtopics ? 440 : 410;
-        contests.forEach((ct, k) => {
-          const cAngle = (k / contests.length) * Math.PI * 2 - Math.PI / 2;
-          const x = Math.cos(cAngle) * ringR;
-          const y = Math.sin(cAngle) * ringR;
-          const parentCh = ct.chapter_id ? nodeMap.get(ct.chapter_id) : null;
-          const color = parentCh ? parentCh.color : (COLORS[ct.subject_id] || '#a78bfa');
-          const ctNode = addNode({
+      if (showContests) {
+        const ringPacks = [
+          ...collections.slice(0, 14).map(col => {
+            const rawColId = String(col.collection_id ?? String(col.id ?? '').replace(/^col:/, ''));
+            return {
+              kind: 'collection',
+              id: 'col:' + rawColId,
+              collectionId: rawColId,
+              subjectId: col.subject_id || '',
+              chapterId: col.chapter_id || '',
+              label: col.title,
+              sublabel: 'ชุดข้อสอบ 3PMock จริง',
+              questions: Number(col.question_count ?? col.total ?? 0),
+              avg_diff: col.avg_diff || null
+            };
+          }),
+          ...contests.slice(0, 12).map(ct => ({
             kind: 'contest',
-            id: ct.id,
+            id: ct.id || ('contest:' + ct.contest_name),
             contest_name: ct.contest_name,
-            subjectId: ct.subject_id,
-            chapterId: ct.chapter_id,
+            subjectId: ct.subject_id || '',
+            chapterId: ct.chapter_id || '',
             label: ct.contest_name,
-            sublabel: parentCh ? `สนามสอบ · เชื่อม ${parentCh.label}` : 'แหล่งข้อสอบ',
-            color,
+            sublabel: 'สนามสอบ / แหล่งข้อสอบ',
             questions: Number(ct.total || 0),
-            avg_diff: ct.avg_diff,
-            px: x, py: y, nx: 0, ny: 0, ox: x, oy: y,
-            r: 10 + Math.min(7, Math.floor(Math.log10(Math.max(1, ct.total + 1)) * 2.2))
+            avg_diff: ct.avg_diff || null
+          }))
+        ];
+        if (ringPacks.length) {
+          const ringR = showSubtopics ? 445 : 415;
+          ringPacks.forEach((pk, k) => {
+            const cAngle = (k / ringPacks.length) * Math.PI * 2 - Math.PI / 2;
+            const x = Math.cos(cAngle) * ringR;
+            const y = Math.sin(cAngle) * ringR;
+            const parentCh = pk.chapterId ? nodeMap.get(pk.chapterId) : null;
+            const parentSubj = !parentCh && pk.subjectId ? nodeMap.get(pk.subjectId) : null;
+            const color = parentCh ? parentCh.color : (parentSubj ? parentSubj.color : (pk.kind === 'collection' ? '#f59e0b' : (COLORS[pk.subjectId] || '#a78bfa')));
+            const rNode = addNode({
+              ...pk,
+              sublabel: parentCh ? `${pk.sublabel} · ${parentCh.label}` : pk.sublabel,
+              color,
+              px: x, py: y, nx: 0, ny: 0, ox: x, oy: y,
+              r: 9 + Math.min(6, Math.floor(Math.log10(Math.max(1, pk.questions + 1)) * 2.1))
+            });
+            if (pk.kind === 'collection') collectionNodes.push(rNode);
+            else contestNodes.push(rNode);
+            if (parentCh) edges.push({ from: parentCh.id, to: rNode.id, color, kind: pk.kind });
+            else if (parentSubj) edges.push({ from: parentSubj.id, to: rNode.id, color, kind: pk.kind });
+            else edges.push({ from: 'core', to: rNode.id, color, kind: pk.kind });
           });
-          contestNodes.push(ctNode);
-          if (parentCh) edges.push({ from: parentCh.id, to: ctNode.id, color, kind: 'contest' });
-        });
+        }
       }
 
-      // Cross-chapter synapses (both auto & user Obsidian links)
+      // Cross-chapter synapses (live co-occurrence + user Obsidian links)
       const synapses = [];
       for (const syn of (data.synapses || [])) {
         if (nodeMap.has(syn.source_node) && nodeMap.has(syn.target_node)) {
           synapses.push(syn);
-          edges.push({ from: syn.source_node, to: syn.target_node, color: syn.custom ? '#e5a84b' : '#2dd4bf', kind: 'synapse', label: syn.label, custom: syn.custom });
+          edges.push({ from: syn.source_node, to: syn.target_node, color: syn.custom ? '#e5a84b' : '#2dd4bf', kind: 'synapse', label: syn.label, custom: syn.custom, derived: syn.derived });
         }
       }
 
-      // Compute clean 4-column Neural Network coordinates (Unknown-10 / Unknown-4 aesthetic)
+      // Compute wide, uncrowded 4-column Neural Network coordinates
       const colSubjects = subjects.map(s => nodeMap.get(s.id)).filter(Boolean);
+      const externalPacks = [...collectionNodes, ...contestNodes].slice(0, 16);
       const cols = [
-        { x: -390, list: colSubjects },
-        { x: -120, list: flatChapters },
-        { x: 165, list: showSubtopics ? flatTopics.slice(0, 28) : contestNodes.slice(0, 14) },
-        ...(showSubtopics && contestNodes.length ? [{ x: 420, list: contestNodes.slice(0, 14) }] : [])
+        { x: -500, list: colSubjects },
+        { x: -170, list: flatChapters },
+        { x: 170, list: showSubtopics ? flatTopics.slice(0, 20) : externalPacks },
+        ...(showSubtopics && externalPacks.length ? [{ x: 500, list: externalPacks }] : [])
       ];
       cols.forEach(col => {
         const len = col.list.length;
-        const stepY = len > 18 ? 34 : (len > 10 ? 48 : 74);
+        const stepY = len > 16 ? 48 : (len > 10 ? 58 : 78);
         const startY = -((len - 1) * stepY) / 2;
         col.list.forEach((n, idx) => {
           n.nx = col.x;
@@ -228,7 +277,7 @@
         });
       });
 
-      // Resolve Planetary/Obsidian node positions with gentle repulsion so sibling labels don't overlap
+      // Resolve Planetary/Obsidian node positions with repulsion so sibling labels don't overlap
       const movable = nodes.filter(n => n.kind === 'chapter');
       for (let step = 0; step < 36; step++) {
         for (let i = 0; i < movable.length; i++) {
@@ -236,7 +285,7 @@
             const a = movable[i], b = movable[j];
             const dx = b.px - a.px, dy = b.py - a.py;
             const d = Math.hypot(dx, dy) || 1;
-            const minD = 72;
+            const minD = 76;
             if (d < minD) {
               const push = ((minD - d) / d) * 0.35;
               a.px -= dx * push; a.py -= dy * push;
@@ -248,7 +297,7 @@
         }
       }
 
-      return { nodes, nodeMap, edges, synapses, subjectNodes: colSubjects, flatChapters, contestNodes };
+      return { nodes, nodeMap, edges, synapses, subjectNodes: colSubjects, flatChapters, collectionNodes, contestNodes };
     }
 
     const wrap = document.createElement('div');
@@ -307,6 +356,14 @@
       return b;
     };
 
+    const popToggleBtn = mkHudBtn('', 'เฉพาะที่มีข้อมูล', populatedOnly, () => {
+      populatedOnly = !populatedOnly;
+      popToggleBtn.setAttribute('aria-pressed', String(populatedOnly));
+      model = computeLayout(graphData);
+      paintQuickStrip();
+      renderInspector();
+      resetFit();
+    });
     const subToggleBtn = mkHudBtn('', 'หัวข้อย่อย', showSubtopics, () => {
       showSubtopics = !showSubtopics;
       subToggleBtn.setAttribute('aria-pressed', String(showSubtopics));
@@ -319,10 +376,11 @@
       model = computeLayout(graphData);
       resetFit();
     });
+    const syncBtn = mkHudBtn('', 'ซิงก์สด', null, () => refreshLiveGraph(true));
     const zoomInBtn = mkHudBtn('plus', 'ขยาย', null, () => { cam.targetScale = Math.min(2.6, cam.targetScale * 1.25); });
     const fitAllBtn = mkHudBtn('rotateCcw', 'Fit All', null, () => resetFit());
 
-    hudActions.append(subToggleBtn, contestToggleBtn, zoomInBtn, fitAllBtn);
+    hudActions.append(popToggleBtn, subToggleBtn, contestToggleBtn, syncBtn, zoomInBtn, fitAllBtn);
     hud.append(modeGroup, searchInput, hudActions);
 
     const tooltip = document.createElement('div');
@@ -621,10 +679,11 @@
         return;
       }
 
-      if (sel && (sel.kind === 'contest' || sel.kind === 'subtopic')) {
+      if (sel && (sel.kind === 'collection' || sel.kind === 'contest' || sel.kind === 'subtopic')) {
         const badge = document.createElement('span');
         badge.className = 'pill-tag';
-        badge.innerHTML = `<span class="dot-inline" style="background:${esc(sel.color)}"></span><span>${sel.kind === 'contest' ? 'สนามสอบ / แหล่งโจทย์' : 'หัวข้อย่อย'}</span>`;
+        const kindLbl = sel.kind === 'collection' ? 'ชุดข้อสอบ 3PMock' : (sel.kind === 'contest' ? 'สนามสอบ / แหล่งโจทย์' : 'หัวข้อย่อย');
+        badge.innerHTML = `<span class="dot-inline" style="background:${esc(sel.color)}"></span><span>${kindLbl}</span>`;
         const h3 = document.createElement('h3'); h3.textContent = sel.label;
         const meta = document.createElement('p');
         meta.className = 'hint tabular-num';
@@ -635,10 +694,17 @@
           const pBtn = document.createElement('button'); pBtn.type = 'button'; pBtn.className = 'primary';
           pBtn.innerHTML = `${icon('play', 15)}<span>ฝึกทำทันที (10 ข้อ)</span>`;
           pBtn.addEventListener('click', () => {
-            if (sel.kind === 'contest') onStartPractice({ contest_name: sel.contest_name, title: `ฝึก ${sel.label}` });
-            else onStartPractice({ subtopic_id: sel.id, chapter_id: sel.chapterId, title: `ฝึก ${sel.label}` });
+            if (sel.kind === 'collection') onStartPractice({ collection_id: sel.collectionId, title: `ฝึก · ${sel.label}` });
+            else if (sel.kind === 'contest') onStartPractice({ contest_name: sel.contest_name, title: `ฝึก · ${sel.label}` });
+            else onStartPractice({ subtopic_id: sel.id, chapter_id: sel.chapterId, title: `ฝึก · ${sel.label}` });
           });
           ctas.append(pBtn);
+        }
+        if (sel.kind === 'collection' && onSelectCollection) {
+          const openColBtn = document.createElement('button'); openColBtn.type = 'button';
+          openColBtn.textContent = 'เปิดหน้าชุดข้อสอบ';
+          openColBtn.addEventListener('click', () => onSelectCollection(sel.collectionId));
+          ctas.append(openColBtn);
         }
         const backBtn = document.createElement('button'); backBtn.type = 'button';
         backBtn.textContent = 'กลับภาพรวม';
@@ -656,7 +722,16 @@
       h3.textContent = 'MindCorpus · จักรวาลความรู้ STEM';
       const p = document.createElement('p');
       p.className = 'hint tabular-num';
-      p.textContent = `${model.subjectNodes.length} วิชา · ${model.flatChapters.length} บท · ${totalQ.toLocaleString('th-TH')} โจทย์ · วิธีทำ ${totalFreehand.toLocaleString('th-TH')} · Lab ${totalDiag}`;
+      const colSummary = model.collectionNodes.length ? ` · ${model.collectionNodes.length} ชุด 3PMock` : '';
+      p.textContent = `${model.subjectNodes.length} วิชา · ${model.flatChapters.length} บท · ${totalQ.toLocaleString('th-TH')} โจทย์ · วิธีทำ ${totalFreehand.toLocaleString('th-TH')} · Lab ${totalDiag}${colSummary}`;
+
+      const syncInfo = document.createElement('p');
+      syncInfo.className = 'hint tabular-num';
+      syncInfo.textContent = syncNote
+        ? syncNote
+        : (lastSyncedAt
+          ? `ซิงก์สดล่าสุด: ${new Date(lastSyncedAt).toLocaleTimeString('th-TH')}`
+          : 'กำลังเชื่อมข้อมูลสดจากคลัง 3PMock');
 
       const subList = document.createElement('div');
       subList.className = 'inspector-chapter-list';
@@ -696,19 +771,28 @@
         rootCtas.append(row2);
       }
 
-      inspector.append(h3, p, subList, rootCtas);
+      inspector.append(h3, p, syncInfo, subList, rootCtas);
     }
 
-    async function refreshLiveGraph() {
+    async function refreshLiveGraph(forceRefit = false) {
       if (!api) return;
       try {
         const res = await api('/hub/graph');
         if (!wrap.isConnected || !res?.subjects) return;
+        lastSyncedAt = res.updated_at || new Date().toISOString();
+        syncNote = '';
         graphData = res;
         model = computeLayout(graphData);
+        if (forceRefit) fitDone = false;
         paintQuickStrip();
         renderInspector();
-      } catch {}
+      } catch (err) {
+        const is404 = err?.message === 'HTTP_404' || /404/.test(String(err?.message || ''));
+        syncNote = is404
+          ? 'Backend /hub/graph ยังไม่รองรับ v3.4 (HTTP 404) — ใช้ข้อมูลสำรองจากคลัง'
+          : `ซิงก์ไม่สำเร็จ: ${message ? message(err) : (err?.message || 'error')}`;
+        renderInspector();
+      }
     }
 
     function worldToScreen(wx, wy, w, h) {
@@ -769,6 +853,49 @@
       ctx.fillText('3PSTEM', cx, cy);
     }
 
+    function stepObsidianPhysics() {
+      const nList = model.nodes;
+      if (!nList.length) return;
+      const minD = 88;
+      for (let i = 0; i < nList.length; i++) {
+        const a = nList[i];
+        const ax = a.ox ?? a.px ?? 0, ay = a.oy ?? a.py ?? 0;
+        for (let j = i + 1; j < nList.length; j++) {
+          const b = nList[j];
+          const bx = b.ox ?? b.px ?? 0, by = b.oy ?? b.py ?? 0;
+          const dx = bx - ax, dy = by - ay;
+          const dist = Math.hypot(dx, dy) || 0.5;
+          if (dist < minD) {
+            const force = (minD - dist) * 0.018 / dist;
+            if (a !== draggingNode) { a.vx -= dx * force; a.vy -= dy * force; }
+            if (b !== draggingNode) { b.vx += dx * force; b.vy += dy * force; }
+          }
+        }
+      }
+      for (const edge of model.edges) {
+        const n1 = edge.from === 'core' ? { ox: 0, oy: 0 } : model.nodeMap.get(edge.from);
+        const n2 = model.nodeMap.get(edge.to);
+        if (!n1 || !n2) continue;
+        const x1 = n1.ox ?? n1.px ?? 0, y1 = n1.oy ?? n1.py ?? 0;
+        const x2 = n2.ox ?? n2.px ?? 0, y2 = n2.oy ?? n2.py ?? 0;
+        const dx = x2 - x1, dy = y2 - y1;
+        const dist = Math.hypot(dx, dy) || 1;
+        const rest = edge.kind === 'orbital' ? 210 : (edge.kind === 'synapse' ? 170 : 125);
+        const stretch = (dist - rest) * 0.008 / dist;
+        if (edge.from !== 'core' && n1 !== draggingNode) { n1.vx += dx * stretch; n1.vy += dy * stretch; }
+        if (n2 !== draggingNode) { n2.vx -= dx * stretch; n2.vy -= dy * stretch; }
+      }
+      for (const n of nList) {
+        if (n === draggingNode) { n.vx = 0; n.vy = 0; continue; }
+        n.vx = (n.vx - (n.ox ?? n.px ?? 0) * 0.0012) * 0.82;
+        n.vy = (n.vy - (n.oy ?? n.py ?? 0) * 0.0012) * 0.82;
+        const spd = Math.hypot(n.vx, n.vy);
+        if (spd > 4.5) { n.vx *= 4.5 / spd; n.vy *= 4.5 / spd; }
+        n.ox = (n.ox ?? n.px ?? 0) + n.vx;
+        n.oy = (n.oy ?? n.py ?? 0) + n.vy;
+      }
+    }
+
     function renderFrame() {
       if (!wrap.isConnected) return;
       const rect = stage.getBoundingClientRect();
@@ -790,6 +917,7 @@
       if (isReducedMotion()) {
         cam.x = cam.targetX; cam.y = cam.targetY; cam.scale = cam.targetScale;
       } else {
+        if (viewMode === 'obsidian') stepObsidianPhysics();
         cam.x += (cam.targetX - cam.x) * 0.16;
         cam.y += (cam.targetY - cam.y) * 0.16;
         cam.scale += (cam.targetScale - cam.scale) * 0.16;
@@ -821,16 +949,22 @@
           ctx.stroke();
         }
       } else if (viewMode === 'neural') {
-        // Subtle column guides in Neural Network mode
-        const colMeta = [[-390, 'รายวิชา'], [-120, 'บทเรียน'], [165, showSubtopics ? 'หัวข้อย่อย' : 'สนามสอบ'], ...(showSubtopics ? [[420, 'สนามสอบ']] : [])];
+        // Subtle column guides in Neural Network mode clearing the top HUD bar
+        const hasExternal = (model.collectionNodes.length + model.contestNodes.length) > 0;
+        const colMeta = [
+          [-500, 'รายวิชา'],
+          [-170, 'บทเรียน'],
+          [170, showSubtopics ? 'หัวข้อย่อย' : 'ชุดข้อสอบ / สนามสอบ'],
+          ...(showSubtopics && hasExternal ? [[500, 'ชุดข้อสอบ / สนามสอบ']] : [])
+        ];
         ctx.font = '500 10.5px "IBM Plex Sans Thai", sans-serif';
         ctx.textAlign = 'center';
         for (const [wx, lbl] of colMeta) {
           const [sx] = worldToScreen(wx, 0, w, h);
           ctx.strokeStyle = cream ? 'rgba(31,27,22,0.05)' : 'rgba(238,240,245,0.04)';
-          ctx.beginPath(); ctx.moveTo(sx, 48); ctx.lineTo(sx, h - 20); ctx.stroke();
-          ctx.fillStyle = cream ? 'rgba(31,27,22,0.5)' : 'rgba(163,169,184,0.65)';
-          ctx.fillText(lbl, sx, 54);
+          ctx.beginPath(); ctx.moveTo(sx, 66); ctx.lineTo(sx, h - 20); ctx.stroke();
+          ctx.fillStyle = cream ? 'rgba(31,27,22,0.55)' : 'rgba(163,169,184,0.72)';
+          ctx.fillText(lbl, sx, 70);
         }
       }
 
@@ -903,11 +1037,15 @@
 
       // Track label bounding boxes to prevent colliding pill cards
       const placedLabels = [];
-      const tryPlaceLabel = (cx, topY, text, color, subtle) => {
+      const tryPlaceLabel = (anchorX, anchorY, text, color, subtle, align = 'center') => {
         ctx.font = '400 10.5px "IBM Plex Sans Thai", sans-serif';
         const tw = ctx.measureText(text).width;
         const padX = 6, boxW = tw + padX * 2, boxH = 16;
-        let x = cx - boxW / 2, y = topY;
+        let x = align === 'left' ? anchorX : (align === 'right' ? anchorX - boxW : anchorX - boxW / 2);
+        if (align === 'left' && x + boxW > w - 12 && anchorX > boxW + 24) {
+          x = anchorX - boxW - 22;
+        }
+        const y = anchorY;
         const collides = placedLabels.some(b => x < b.x + b.w + 4 && x + boxW + 4 > b.x && y < b.y + b.h + 2 && y + boxH + 2 > b.y);
         if (collides) return;
         placedLabels.push({ x, y, w: boxW, h: boxH });
@@ -919,12 +1057,12 @@
         ctx.fillStyle = subtle ? (cream ? '#5e554a' : '#9aa3b2') : (cream ? '#1f1b16' : '#e4e8f0');
         ctx.textAlign = 'center';
         ctx.textBaseline = 'middle';
-        ctx.fillText(text, cx, y + boxH / 2);
+        ctx.fillText(text, x + boxW / 2, y + boxH / 2);
       };
 
-      // Draw nodes in layer order: contests/subtopics -> chapters -> subjects
+      // Draw nodes in layer order: collections/contests/subtopics -> chapters -> subjects
       const ordered = [
-        ...model.nodes.filter(n => n.kind === 'contest' || n.kind === 'subtopic'),
+        ...model.nodes.filter(n => n.kind === 'collection' || n.kind === 'contest' || n.kind === 'subtopic'),
         ...model.nodes.filter(n => n.kind === 'chapter'),
         ...model.nodes.filter(n => n.kind === 'subject')
       ];
@@ -962,12 +1100,16 @@
         } else {
           ctx.fillStyle = n.color;
           ctx.beginPath(); ctx.arc(sx, sy, n.kind === 'chapter' ? 3.4 : 2.3, 0, Math.PI * 2); ctx.fill();
-          const showLbl = n.kind === 'chapter' || isActive || cam.scale >= 0.85 || viewMode === 'neural';
+          const showLbl = n.kind === 'chapter' || n.kind === 'collection' || isActive || cam.scale >= 0.85 || viewMode === 'neural';
           if (showLbl) {
-            const txt = n.questions > 0 && (isActive || viewMode === 'neural')
+            const txt = n.questions > 0 && (isActive || viewMode === 'neural' || n.kind === 'collection')
               ? `${n.label} (${n.questions > 999 ? (n.questions / 1000).toFixed(1) + 'k' : n.questions})`
               : n.label;
-            tryPlaceLabel(sx, sy + rr + 4, txt.slice(0, 26), n.color, n.kind === 'subtopic');
+            if (viewMode === 'neural') {
+              tryPlaceLabel(sx + rr + 6, sy - 8, txt.slice(0, 26), n.color, n.kind === 'subtopic', 'left');
+            } else {
+              tryPlaceLabel(sx, sy + rr + 4, txt.slice(0, 26), n.color, n.kind === 'subtopic', 'center');
+            }
           }
         }
         ctx.restore();
@@ -1070,6 +1212,7 @@
     };
     const ac = new AbortController();
     window.addEventListener('3pstem:theme-change', renderFrame, { signal: ac.signal });
+    window.addEventListener('3pstem:data-changed', () => refreshLiveGraph(), { signal: ac.signal });
 
     renderInspector();
     rafId = requestAnimationFrame(loop);

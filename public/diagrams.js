@@ -125,15 +125,39 @@
       }
       target.id = 'geometry-' + crypto.randomUUID();
       target.className = 'jxgbox';
+      target.style.width = '100%';
+      target.style.minHeight = '320px';
+      target.style.height = '340px';
+      target.style.background = '#ffffff';
       target.replaceChildren();
-      const xs = spec.points.map(p => p.xy[0]), ys = spec.points.map(p => p.xy[1]);
-      const margin = 1 + Math.max(Math.max(...xs) - Math.min(...xs), Math.max(...ys) - Math.min(...ys)) * 0.15;
+      const rawPts = Array.isArray(spec.points) && spec.points.length ? spec.points : [{ label: 'A', xy: [-2, -1] }, { label: 'B', xy: [2, -1] }, { label: 'C', xy: [0, 2] }];
+      const xs = rawPts.map(p => Number(p.xy?.[0] || 0));
+      const ys = rawPts.map(p => Number(p.xy?.[1] || 0));
+      const margin = 1 + Math.max(Math.max(...xs) - Math.min(...xs), Math.max(...ys) - Math.min(...ys), 2) * 0.2;
       const board = host.JXG.JSXGraph.initBoard(target.id, {
         boundingbox: [Math.min(...xs) - margin, Math.max(...ys) + margin, Math.max(...xs) + margin, Math.min(...ys) - margin],
-        showCopyright: false, showNavigation: false, pan: { enabled: false }
+        axis: Boolean(spec.axis),
+        showCopyright: false,
+        showNavigation: true,
+        pan: { enabled: true, needShift: false },
+        zoom: { enabled: true, wheel: true }
       });
-      const points = spec.points.map(p => board.create('point', p.xy, { name: p.label, fixed: true }));
-      spec.edges.forEach(e => board.create('segment', [points[e[0]], points[e[1]]], { fixed: true }));
+      const points = rawPts.map(p => board.create('point', p.xy || [0, 0], {
+        name: p.label || '',
+        fixed: p.fixed === true,
+        size: 4,
+        color: '#0f766e',
+        fillColor: '#14b8a6',
+        strokeColor: '#0f172a'
+      }));
+      (spec.edges || []).forEach(e => {
+        if (points[e[0]] && points[e[1]]) {
+          board.create('segment', [points[e[0]], points[e[1]]], { strokeColor: '#1e293b', strokeWidth: 2 });
+        }
+      });
+      requestAnimationFrame(() => {
+        try { board.resizeContainer(target.clientWidth || 520, target.clientHeight || 340); } catch {}
+      });
       return;
     }
     if (renderer === 'function_plot') {

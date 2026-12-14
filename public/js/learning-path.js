@@ -19,6 +19,7 @@
     dashboard,
     activeTarget = {},
     onSelectChapter,
+    onStartPractice,
     onOpenArena,
     onOpenArchive
   }) {
@@ -33,28 +34,49 @@
       for (const c of (s.chapters || [])) dashChapters.set(c.id, c);
     }
 
-    const defaultSubj = activeTarget.subject_id || (subjects.some(s => s.id === 'math') ? 'math' : subjects[0].id);
+    const hasPopulated = subjects.some(s => (s.chapters || []).some(c => {
+      const dc = dashChapters.get(c.id) || {};
+      return (dc.questions ?? c.question_count ?? 0) > 0 || (dc.notes ?? 0) > 0 || (c.diagram_count ?? 0) > 0;
+    }));
+
+    const populatedSubjects = subjects.filter(s => (s.chapters || []).some(c => {
+      const dc = dashChapters.get(c.id) || {};
+      return (dc.questions ?? c.question_count ?? 0) > 0 || (dc.notes ?? 0) > 0 || (c.diagram_count ?? 0) > 0;
+    }));
+
+    const defaultSubj = activeTarget.subject_id || (populatedSubjects[0]?.id || (subjects.some(s => s.id === 'math') ? 'math' : subjects[0].id));
     let currentSubjectId = defaultSubj;
+    let showEmpty = !hasPopulated;
 
     const shell = el('div', 'learning-path-shell');
 
     function renderView() {
       shell.replaceChildren();
+      const subjList = showEmpty ? subjects : (populatedSubjects.length ? populatedSubjects : subjects);
       const visibleSubjects = currentSubjectId === 'all'
-        ? subjects
-        : subjects.filter(s => s.id === currentSubjectId);
+        ? subjList
+        : subjList.filter(s => s.id === currentSubjectId);
 
       const allChapters = [];
-      for (const s of visibleSubjects) {
+      let hiddenCount = 0;
+      for (const s of (visibleSubjects.length ? visibleSubjects : subjList)) {
         for (const c of (s.chapters || [])) {
           const dc = dashChapters.get(c.id) || {};
+          const qCnt = dc.questions ?? c.question_count ?? 0;
+          const nCnt = dc.notes ?? 0;
+          const dCnt = c.diagram_count ?? 0;
+          if (!showEmpty && qCnt === 0 && nCnt === 0 && dCnt === 0 && activeTarget.chapter_id !== c.id) {
+            hiddenCount++;
+            continue;
+          }
           allChapters.push({
             ...c,
             subject_id: s.id,
             subject_th: s.name_th,
             accent: SUBJECT_ACCENTS[s.id] || '#2563eb',
-            notes: dc.notes ?? 0,
-            questions: dc.questions ?? 0,
+            notes: nCnt,
+            questions: qCnt,
+            diagrams: dCnt,
             errors: dc.errors ?? 0
           });
         }
@@ -69,7 +91,7 @@
 
       // 1. Subject Switcher Bar
       const subjBar = el('div', 'lp-subject-bar');
-      for (const s of subjects) {
+      for (const s of subjList) {
         const b = el('button', 'chip-btn', s.name_th);
         b.type = 'button';
         b.setAttribute('aria-pressed', String(currentSubjectId === s.id));
@@ -88,31 +110,50 @@
       });
       subjBar.append(allBtn);
 
+      if (hasPopulated) {
+        const empBtn = el('button', 'btn-quiet', showEmpty ? 'ซ่อนบทว่าง' : `แสดงบทว่างเพิ่ม${hiddenCount ? ` (+${hiddenCount})` : ''}`);
+        empBtn.type = 'button';
+        empBtn.setAttribute('aria-pressed', String(showEmpty));
+        empBtn.addEventListener('click', () => {
+          showEmpty = !showEmpty;
+          renderView();
+        });
+        subjBar.append(empBtn);
+      }
+
       // 2. Hero Card + Primary CTA
       const hero = el('section', 'lp-hero');
       const heroCopy = el('div', 'lp-hero-copy');
-      const eyebrow = el('span', 'pill-tag', 'เส้นทางการเรียนรู้ STEM แบบเป็นลำดับ');
-      const title = el('h2', '', nextChapter ? `บทแนะนำถัดไป: ${nextChapter.name_th}` : 'เส้นทางบทเรียน STEM');
+      const eyebrow = el('span', 'pill-tag', 'เส้นทางการเรียนรู้ STEM ตามคลังข้อมูลจริง');
+      const title = el('h2', '', nextChapter ? `บทพร้อมเรียนถัดไป: ${nextChapter.name_th}` : 'เส้นทางบทเรียน STEM');
       const totalQ = allChapters.reduce((acc, c) => acc + c.questions, 0);
       const totalErr = allChapters.reduce((acc, c) => acc + c.errors, 0);
       const desc = el('p', 'hint',
-        `ครอบคลุม ${allChapters.length} บท · คลังโจทย์ ${totalQ.toLocaleString('th-TH')} ข้อ · ข้อผิดพลาดค้างทบทวน ${totalErr.toLocaleString('th-TH')} จุด`);
+        `แสดง ${allChapters.length} บทที่มีข้อมูล · คลังโจทย์ ${totalQ.toLocaleString('th-TH')} ข้อ · ข้อผิดพลาดค้างทบทวน ${totalErr.toLocaleString('th-TH')} จุด`);
 
       const progWrap = el('div', 'lp-progress-wrap');
       const progTrack = el('div', 'lp-progress');
       const progFill = el('div', 'lp-progress-fill');
       progFill.style.width = `${Math.max(6, pct)}%`;
       progTrack.append(progFill);
-      const progText = el('span', 'tabular-num hint', `${covered}/${allChapters.length} บทที่มีสื่อการสอน (${pct}%)`);
+      const progText = el('span', 'tabular-num hint', `${covered}/${allChapters.length || 1} บทที่มีสื่อและโจทย์ (${pct}%)`);
       progWrap.append(progTrack, progText);
 
       heroCopy.append(eyebrow, title, desc, progWrap);
 
       const heroActions = el('div', 'lp-hero-actions');
-      if (nextChapter) {
+      if (nextChapter && onStartPractice && nextChapter.questions > 0) {
         const goBtn = el('button', 'primary');
         goBtn.type = 'button';
-        goBtn.innerHTML = `${icon('arrowRight', 15)}<span>เรียนต่อ: ${host.StemMath ? host.StemMath.escape(nextChapter.name_th) : nextChapter.name_th}</span>`;
+        goBtn.innerHTML = `${icon('play', 15)}<span>เริ่มฝึกทำทันที: ${host.StemMath ? host.StemMath.escape(nextChapter.name_th) : nextChapter.name_th}</span>`;
+        goBtn.addEventListener('click', () => {
+          onStartPractice({ subject_id: nextChapter.subject_id, chapter_id: nextChapter.id, title: `ฝึกทำ · ${nextChapter.name_th}` });
+        });
+        heroActions.append(goBtn);
+      } else if (nextChapter) {
+        const goBtn = el('button', 'primary');
+        goBtn.type = 'button';
+        goBtn.innerHTML = `${icon('arrowRight', 15)}<span>เปิดบท: ${host.StemMath ? host.StemMath.escape(nextChapter.name_th) : nextChapter.name_th}</span>`;
         goBtn.addEventListener('click', () => {
           onSelectChapter?.({ subject_id: nextChapter.subject_id, chapter_id: nextChapter.id }, 'questions');
         });
@@ -121,14 +162,14 @@
       if (onOpenArena) {
         const arenaBtn = el('button', '');
         arenaBtn.type = 'button';
-        arenaBtn.textContent = 'สนามสอบ PDF';
+        arenaBtn.textContent = 'สนามสอบ PDF (สอวน./TMO)';
         arenaBtn.addEventListener('click', () => onOpenArena());
         heroActions.append(arenaBtn);
       }
       if (onOpenArchive) {
         const archBtn = el('button', '');
         archBtn.type = 'button';
-        archBtn.textContent = 'คลัง 860K (NuminaMath)';
+        archBtn.textContent = 'คลังข้อสอบกลาง (800K+)';
         archBtn.addEventListener('click', () => onOpenArchive());
         heroActions.append(archBtn);
       }
@@ -168,28 +209,41 @@
         const subtopics = ch.subtopics || [];
         const topicRow = el('div', 'chip-row');
         for (const sub of subtopics.slice(0, 6)) {
-          const tBtn = el('button', 'chip-btn', sub.name_th);
+          if (!showEmpty && (sub.question_count ?? 0) === 0) continue;
+          const cntLbl = (sub.question_count ?? 0) > 0 ? ` (${Number(sub.question_count).toLocaleString('th-TH')})` : '';
+          const tBtn = el('button', 'chip-btn', `${sub.name_th}${cntLbl}`);
           tBtn.type = 'button';
           tBtn.addEventListener('click', () => {
-            onSelectChapter?.({ subject_id: ch.subject_id, chapter_id: ch.id, subtopic_id: sub.id }, 'questions');
+            if (onStartPractice && (sub.question_count ?? 0) > 0) {
+              onStartPractice({ subject_id: ch.subject_id, chapter_id: ch.id, subtopic_id: sub.id, title: `ฝึก · ${sub.name_th}` });
+            } else {
+              onSelectChapter?.({ subject_id: ch.subject_id, chapter_id: ch.id, subtopic_id: sub.id }, 'questions');
+            }
           });
           topicRow.append(tBtn);
         }
 
         const actions = el('div', 'lp-actions');
+        if (onStartPractice && ch.questions > 0) {
+          const fastBtn = el('button', 'primary', `เริ่มฝึกทำ 10 ข้อ`);
+          fastBtn.type = 'button';
+          fastBtn.addEventListener('click', () => onStartPractice({ subject_id: ch.subject_id, chapter_id: ch.id, title: `ฝึกทำ · ${ch.name_th}` }));
+          actions.append(fastBtn);
+        }
+
+        const bQ = el('button', onStartPractice && ch.questions > 0 ? '' : 'primary', ch.questions > 0 ? `หน้าชุดข้อสอบ (${ch.questions.toLocaleString('th-TH')})` : 'เปิดบทและสร้างโจทย์');
+        bQ.type = 'button';
+        bQ.addEventListener('click', () => onSelectChapter?.({ subject_id: ch.subject_id, chapter_id: ch.id }, 'questions'));
+
         const bNotes = el('button', '', 'อ่านตำรา');
         bNotes.type = 'button';
         bNotes.addEventListener('click', () => onSelectChapter?.({ subject_id: ch.subject_id, chapter_id: ch.id }, 'notes'));
-
-        const bQ = el('button', 'primary', ch.questions > 0 ? `ฝึกโจทย์ (${ch.questions.toLocaleString('th-TH')})` : 'เปิดบทและสร้างโจทย์');
-        bQ.type = 'button';
-        bQ.addEventListener('click', () => onSelectChapter?.({ subject_id: ch.subject_id, chapter_id: ch.id }, 'questions'));
 
         const bLab = el('button', '', 'ห้องทดลอง Lab');
         bLab.type = 'button';
         bLab.addEventListener('click', () => onSelectChapter?.({ subject_id: ch.subject_id, chapter_id: ch.id }, 'lab'));
 
-        actions.append(bNotes, bQ, bLab);
+        actions.append(bQ, bNotes, bLab);
         card.append(head);
         if (topicRow.children.length) card.append(topicRow);
         card.append(actions);

@@ -1,6 +1,14 @@
 (function (host) {
   const esc = s => (host.StemMath ? host.StemMath.escape(s) : String(s ?? ''));
   const renderMath = s => (host.StemMath ? host.StemMath.render(s, p => p.replace(/\n/g, '<br>')) : esc(s));
+  const renderAnswerMath = ans => {
+    const raw = String(ans ?? '').trim();
+    if (!raw) return '';
+    if (!raw.includes('$') && (/\\(?:frac|dfrac|tfrac|sqrt|pi|theta|alpha|beta|gamma|sigma|le|ge|neq|approx|infty|cdot|times|pm|sum|int|lim|sin|cos|tan|log|ln)\b/.test(raw) || /[\^_]/.test(raw) || /^[0-9a-zA-Z+\-*().\\{}\s]+\/[0-9a-zA-Z+\-*().\\{}\s]+$/.test(raw))) {
+      return renderMath('$' + raw + '$');
+    }
+    return renderMath(raw);
+  };
 
   const STATUS_TH = {
     idle: 'รออัปโหลด PDF',
@@ -475,10 +483,17 @@
       q: '',
       source: '',
       chapter_id: '',
+      question_type: '',
+      only_unpromoted: false,
+      sort: 'difficulty_asc',
       diff_min: '',
       diff_max: '',
       offset: 0
     };
+    let searchCtrl = null;
+    let searchTimer = null;
+    let cachedTotal = null;
+    let lastQueryKey = '';
 
     const shell = el('div', 'archive-shell');
     container.replaceChildren(shell);
@@ -497,19 +512,49 @@
       ['9.1', '10.0', '9.1–10.0 TMO / IMO']
     ];
 
+    async function launchSingleQuestion(qid, itemTitle) {
+      if (!qid || !window.StemFocusRunner?.launchSet) return false;
+      const qData = await api('/questions?question_id=' + encodeURIComponent(qid));
+      const items = qData?.items || [];
+      if (!items.length) return false;
+      window.StemFocusRunner.launchSet({
+        set: {
+          id: `archive-${qid}`,
+          title: itemTitle || 'ฝึกโจทย์จากคลังกลาง',
+          runner_mode: 'practice'
+        },
+        questions: items,
+        api,
+        requestOptions,
+        message,
+        onDone: onPromoted
+      });
+      return true;
+    }
+
     async function loadStatsAndControls() {
-      const stats = await api('/archive/stats');
+      let stats;
+      try {
+        stats = await api('/archive/stats');
+      } catch (err) {
+        statsBox.replaceChildren(el('section', 'callout is-warning',
+          /404/.test(String(err?.message || ''))
+            ? 'Backend 3PMock ยังไม่มี route คลังกลาง (HTTP 404) — โปรด build /opt/3pmock เป็น v3.4.0'
+            : (message ? message(err) : err.message)
+        ));
+        return;
+      }
       statsBox.replaceChildren();
       controlsBox.replaceChildren();
 
       if (!stats.available || stats.total === 0) {
         const empty = el('section', 'callout');
         empty.innerHTML = `
-          <h3>คลัง NuminaMath-CoT 860K ยังไม่ได้นำเข้าในเครื่องนี้</h3>
-          <p class="hint">บน Proxmox สามารถสตรีมทั้ง 859,594 ข้อจาก Hugging Face เข้า <code>numina_archive.db</code> และคัดข้อสอบแข่งขันเข้าคลังหลักด้วยคำสั่งนี้:</p>
+          <h3>คลังข้อสอบกลาง (800K+ Archive) ยังไม่ได้นำเข้าในเครื่องนี้</h3>
+          <p class="hint">บน Proxmox สามารถสตรีมข้อสอบจากคลังมาตรฐานเข้า <code>numina_archive.db</code> และคัดข้อสอบแข่งขันเข้าคลังหลักด้วยคำสั่งนี้:</p>
           <pre class="prompt-pre">python3 scripts/import-hf-math.py --dataset project-numina/NuminaMath-CoT --archive-db ./data/numina_archive.db --active-db ./data/3pmock_v5.db --promote-core --core-limit 25000</pre>
         `;
-        const pullBtn = el('button', 'primary', 'ทดสอบดึง 500 ข้อแรกจาก Hugging Face');
+        const pullBtn = el('button', 'primary', 'ทดสอบดึง 500 ข้อแรกจากคลัง Hugging Face');
         pullBtn.type = 'button';
         const statusTxt = el('span', 'hint', '');
         pullBtn.addEventListener('click', async () => {
@@ -549,9 +594,9 @@
 
       const kpi = el('div', 'kpi-grid');
       for (const [k, v] of [
-        ['โจทย์ใน Archive (FTS5)', Number(stats.total).toLocaleString('th-TH')],
+        ['โจทย์ในคลังกลาง (FTS5)', Number(stats.total).toLocaleString('th-TH')],
         ['โปรโมตเข้าคลังฝึกแล้ว', Number(stats.promoted || 0).toLocaleString('th-TH')],
-        ['จำนวนหมวดย่อย/แหล่ง', String((stats.by_source || []).length)]
+        ['จำนวนแหล่งข้อสอบ', String((stats.by_source || []).length)]
       ]) {
         const card = el('article', 'hub-kpi');
         card.append(el('h3', '', k), el('strong', 'tabular-num', v));
@@ -562,24 +607,55 @@
       const form = document.createElement('form');
       form.className = 'filters';
       const srcOpts = ['<option value="">ทุกแหล่งข้อมูล</option>', ...(stats.by_source || []).map(s => `<option value="${esc(s.source)}">${esc(s.source)} (${Number(s.count).toLocaleString('th-TH')})</option>`)].join('');
-      const chOpts = ['<option value="">ทุกบทคณิตศาสตร์</option>', ...(stats.by_chapter || []).map(c => `<option value="${esc(c.chapter_id)}">${esc(c.label_th || c.chapter_id)} (${Number(c.count).toLocaleString('th-TH')})</option>`)].join('');
+      const chOpts = ['<option value="">ทุกบทเรียน</option>', ...(stats.by_chapter || []).map(c => `<option value="${esc(c.chapter_id)}">${esc(c.label_th || c.chapter_id)} (${Number(c.count).toLocaleString('th-TH')})</option>`)].join('');
       form.innerHTML = `
-        <input type="search" name="q" placeholder="ค้นหาด้วย FTS5 (เช่น modular, triangle, integral)…" aria-label="ค้นหา Archive">
+        <input type="search" name="q" placeholder="ค้นหาด้วย FTS5 (เช่น modular, triangle, circuit, integral)…" aria-label="ค้นหาคลังข้อสอบกลาง">
         <select name="source" aria-label="แหล่งข้อสอบ">${srcOpts}</select>
         <select name="chapter_id" aria-label="บทเรียน">${chOpts}</select>
+        <select name="question_type" aria-label="ประเภทโจทย์">
+          <option value="">ทุกประเภทโจทย์</option>
+          <option value="mcq">ปรนัย / มีตัวเลือก (MCQ)</option>
+          <option value="short">คำตอบสั้น / ตัวเลข</option>
+          <option value="freehand">แสดงวิธีทำ / พิสูจน์ (Proof)</option>
+        </select>
+        <select name="sort" aria-label="เรียงลำดับ">
+          <option value="difficulty_asc">ง่ายไปยาก (Diff น้อยก่อน)</option>
+          <option value="difficulty_desc">ยากไปง่าย (สอวน. / แข่งขัน)</option>
+          <option value="newest">เพิ่มเข้าคลังล่าสุด</option>
+        </select>
+        <label class="inline-check"><input type="checkbox" name="only_unpromoted"><span>เฉพาะข้อที่ยังไม่โปรโมต</span></label>
         <button type="submit" class="primary">ค้นหาคลัง</button>
       `;
       form.elements.q.value = filter.q;
       form.elements.source.value = filter.source;
       form.elements.chapter_id.value = filter.chapter_id;
-      form.addEventListener('submit', e => {
-        e.preventDefault();
+      form.elements.question_type.value = filter.question_type;
+      form.elements.sort.value = filter.sort;
+      form.elements.only_unpromoted.checked = Boolean(filter.only_unpromoted);
+
+      const syncAndSearch = () => {
         filter.q = form.elements.q.value.trim();
         filter.source = form.elements.source.value;
         filter.chapter_id = form.elements.chapter_id.value;
+        filter.question_type = form.elements.question_type.value;
+        filter.sort = form.elements.sort.value;
+        filter.only_unpromoted = Boolean(form.elements.only_unpromoted.checked);
         filter.offset = 0;
-        runSearch();
+        runSearch(false);
+      };
+
+      form.addEventListener('submit', e => {
+        e.preventDefault();
+        if (searchTimer) clearTimeout(searchTimer);
+        syncAndSearch();
       });
+      form.elements.q.addEventListener('input', () => {
+        if (searchTimer) clearTimeout(searchTimer);
+        searchTimer = setTimeout(syncAndSearch, 260);
+      });
+      for (const name of ['source', 'chapter_id', 'question_type', 'sort', 'only_unpromoted']) {
+        form.elements[name].addEventListener('change', syncAndSearch);
+      }
 
       const tierBar = el('div', 'diff-tier-bar');
       for (const [dMin, dMax, lbl] of diffTiers) {
@@ -592,7 +668,7 @@
           filter.offset = 0;
           tierBar.querySelectorAll('button').forEach(b => b.setAttribute('aria-pressed', 'false'));
           chip.setAttribute('aria-pressed', 'true');
-          runSearch();
+          runSearch(false);
         });
         tierBar.append(chip);
       }
@@ -609,15 +685,21 @@
               q: filter.q,
               source: filter.source,
               chapter_id: filter.chapter_id,
+              question_type: filter.question_type,
+              only_unpromoted: filter.only_unpromoted,
+              sort: filter.sort,
               ...(filter.diff_min ? { diff_min: Number(filter.diff_min) } : {}),
               ...(filter.diff_max ? { diff_max: Number(filter.diff_max) } : {})
             },
             limit: 50
           }));
           bulkStatus.textContent = `เพิ่มเข้าคลัง ${res.promoted_count} ข้อ (ซ้ำข้าม ${res.skipped_duplicates} ข้อ)`;
+          cachedTotal = null;
           await loadStatsAndControls();
-          await runSearch();
+          await runSearch(false);
           onPromoted?.();
+        } catch (err) {
+          bulkStatus.textContent = message ? message(err) : err.message;
         } finally {
           bulkBtn.disabled = false;
         }
@@ -625,30 +707,63 @@
       bulkRow.append(bulkBtn, bulkStatus);
 
       controlsBox.append(form, tierBar, bulkRow);
-      await runSearch();
+      await runSearch(false);
     }
 
     async function runSearch(append = false) {
+      if (!append && searchCtrl) {
+        searchCtrl.abort();
+      }
+      searchCtrl = new AbortController();
       const sp = new URLSearchParams();
       if (filter.q) sp.set('q', filter.q);
       if (filter.source) sp.set('source', filter.source);
       if (filter.chapter_id) sp.set('chapter_id', filter.chapter_id);
+      if (filter.question_type) sp.set('question_type', filter.question_type);
+      if (filter.only_unpromoted) sp.set('only_unpromoted', '1');
+      if (filter.sort) sp.set('sort', filter.sort);
       if (filter.diff_min) sp.set('diff_min', filter.diff_min);
       if (filter.diff_max) sp.set('diff_max', filter.diff_max);
+
+      const qKey = sp.toString();
+      if (!append || qKey !== lastQueryKey) {
+        cachedTotal = null;
+        lastQueryKey = qKey;
+      }
+      if (append && Number.isFinite(cachedTotal)) {
+        sp.set('cached_total', String(cachedTotal));
+      }
       sp.set('limit', '20');
       sp.set('offset', String(filter.offset));
 
-      const data = await api('/archive/search?' + sp.toString());
+      if (!append) {
+        listBox.replaceChildren(el('p', 'hint', 'กำลังค้นหาจากคลังข้อสอบกลาง…'));
+      }
+
+      let data;
+      try {
+        data = await api('/archive/search?' + sp.toString(), { signal: searchCtrl.signal });
+      } catch (err) {
+        if (err?.name === 'AbortError') return;
+        listBox.replaceChildren(el('p', 'hint', message ? message(err) : err.message));
+        return;
+      }
+
       if (!append) listBox.replaceChildren();
       if (!data.available) return;
 
+      if (Number.isFinite(data.total)) cachedTotal = data.total;
+
       if (!data.items.length && !append) {
-        listBox.append(el('p', 'hint', 'ไม่พบข้อสอบที่ตรงกับคำค้นหรือระดับความยากนี้'));
+        listBox.append(el('p', 'hint', 'ไม่พบข้อสอบที่ตรงกับคำค้นหรือตัวกรองนี้'));
         return;
       }
 
       if (!append) {
-        listBox.append(el('p', 'hint tabular-num', `พบทั้งหมด ${Number(data.total).toLocaleString('th-TH')} ข้อ`));
+        const summaryTxt = data.total != null
+          ? `พบทั้งหมด ${Number(data.total).toLocaleString('th-TH')} ข้อ`
+          : `แสดงรายการที่กรอง (หน้า ${Math.floor(filter.offset / 20) + 1})`;
+        listBox.append(el('p', 'hint tabular-num', summaryTxt));
       }
 
       for (const item of data.items) {
@@ -660,9 +775,10 @@
           el('span', 'pill-tag is-subtle', item.source),
           el('span', 'pill-tag is-subtle', item.chapter_label_th || item.chapter_id)
         );
+        if (item.question_type) meta.append(el('span', 'pill-tag is-subtle', item.question_type));
         if (item.answer) {
           const ansPill = el('span', 'pill-tag', '');
-          ansPill.innerHTML = `คำตอบ: ${renderMath(item.answer)}`;
+          ansPill.innerHTML = `คำตอบ: ${renderAnswerMath(item.answer)}`;
           meta.append(ansPill);
         }
 
@@ -677,16 +793,19 @@
         }
 
         const actions = el('div', 'tools');
+        let promBtn = null;
         if (item.promoted_question_id) {
           actions.append(el('span', 'pill-tag', `อยู่ในคลังแล้ว (#${item.promoted_question_id})`));
         } else {
-          const promBtn = el('button', 'primary', 'นำเข้าคลังฝึก');
+          promBtn = el('button', '', 'นำเข้าคลังฝึก');
           promBtn.type = 'button';
           promBtn.addEventListener('click', async () => {
             promBtn.disabled = true;
             try {
               const res = await api('/archive/promote', requestOptions('POST', { ids: [item.id] }));
-              promBtn.replaceWith(el('span', 'pill-tag', `นำเข้าแล้ว (#${res.question_ids?.[0] || 'OK'})`));
+              const qid = res.question_ids?.[0];
+              if (qid) item.promoted_question_id = qid;
+              promBtn.replaceWith(el('span', 'pill-tag', `นำเข้าแล้ว (#${qid || 'OK'})`));
               onPromoted?.();
             } catch (err) {
               promBtn.disabled = false;
@@ -695,6 +814,39 @@
           });
           actions.append(promBtn);
         }
+
+        const practiceNowBtn = el('button', 'primary', 'ฝึกทำข้อนี้ทันที');
+        practiceNowBtn.type = 'button';
+        practiceNowBtn.addEventListener('click', async () => {
+          practiceNowBtn.disabled = true;
+          const prevTxt = practiceNowBtn.textContent;
+          practiceNowBtn.textContent = 'กำลังเปิดข้อ...';
+          try {
+            let qid = item.promoted_question_id;
+            if (!qid) {
+              const res = await api('/archive/promote', requestOptions('POST', { ids: [item.id] }));
+              qid = res.question_ids?.[0];
+              if (qid) {
+                item.promoted_question_id = qid;
+                if (promBtn && promBtn.isConnected) {
+                  promBtn.replaceWith(el('span', 'pill-tag', `นำเข้าแล้ว (#${qid})`));
+                }
+                onPromoted?.();
+              }
+            }
+            const ok = await launchSingleQuestion(qid, item.chapter_label_th || item.source);
+            if (!ok) {
+              actions.append(el('small', 'hint', `นำเข้าเป็นข้อ #${qid || '-'} แล้ว (เปิดได้ที่แท็บสำรวจรายข้อ)`));
+            }
+          } catch (err) {
+            actions.append(el('small', 'hint', message ? message(err) : err.message));
+          } finally {
+            practiceNowBtn.textContent = prevTxt;
+            practiceNowBtn.disabled = false;
+          }
+        });
+        actions.append(practiceNowBtn);
+
         card.append(actions);
         listBox.append(card);
       }

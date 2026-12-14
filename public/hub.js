@@ -129,6 +129,7 @@ async function refreshDashboard() {
     }
   }
   if (!state.target.chapter_id && state.tab === 'overview') paintDashboard(data);
+  window.dispatchEvent(new CustomEvent('3pstem:data-changed', { detail: { dashboard: data } }));
 }
 
 function paintDashboard(data) {
@@ -229,6 +230,7 @@ function paintDashboard(data) {
       dashboard: safeData,
       activeTarget: state.target,
       onSelectChapter: (target, nextTab) => choose(target, {}, nextTab),
+      onStartPractice: opts => (typeof startQuickPractice === 'function' ? startQuickPractice(opts) : choose(opts || {}, {}, 'questions')),
       onOpenArena: () => {
         state.questionSubView = 'arena';
         choose({}, {}, 'questions');
@@ -247,6 +249,7 @@ function paintDashboard(data) {
       dashboard: safeData,
       activeTarget: state.target,
       onSelectChapter: (target, nextTab) => choose(target, {}, nextTab),
+      onSelectCollection: colId => choose({}, { collection_id: String(colId), subview: 'sets' }, 'questions'),
       onOpenTab: nextTab => switchHubTab(nextTab),
       onOpenCopilot: (target, label) => {
         window.__stemCopilot?.setContext(target, label);
@@ -254,33 +257,7 @@ function paintDashboard(data) {
       },
       onOpenCandidates: subjectId => openCandidates(subjectId),
       onTaxonomyUpdate: nextTaxonomy => applyTaxonomyUpdate(nextTaxonomy),
-      onStartPractice: async opts => {
-        if (!window.StemFocusRunner) return;
-        try {
-          const res = await api('/sets/generate', requestOptions('POST', {
-            count: 10,
-            runner_mode: 'practice',
-            unsolved_only: true,
-            ...opts
-          }));
-          if (!res.questions?.length) {
-            message('ยังไม่มีโจทย์ในหมวดนี้');
-            return;
-          }
-          window.StemFocusRunner.launchSet({
-            set: res.set,
-            questions: res.questions,
-            api,
-            requestOptions,
-            message,
-            openPrompt: typeof openPrompt === 'function' ? openPrompt : undefined,
-            openImport: typeof openImport === 'function' ? openImport : undefined,
-            onDone: () => refreshDashboard().catch(() => {})
-          });
-        } catch (err) {
-          message(err);
-        }
-      },
+      onStartPractice: opts => (typeof startQuickPractice === 'function' ? startQuickPractice(opts) : choose(opts || {}, {}, 'questions')),
       onSwitchView: nextView => {
         state.overviewView = nextView;
         paintDashboard(state.dashboard);

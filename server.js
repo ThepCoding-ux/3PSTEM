@@ -50,7 +50,7 @@ function createApp({ env = process.env, fetchImpl = fetch, katexDir, threeDir } 
   const portalOrigins = [...portalOriginsSet].join(' ');
 
   app.disable('x-powered-by');
-  app.get('/health', (_req, res) => res.json({ ok: true, service: '3PSTEM', version: '3.3.0' }));
+  app.get('/health', (_req, res) => res.json({ ok: true, service: '3PSTEM', version: '3.4.0' }));
 
   const resolvedKatexDir = katexDir || path.dirname(require.resolve('katex/dist/katex.js'));
   let resolvedThreeDir = threeDir || '';
@@ -146,7 +146,7 @@ function createApp({ env = process.env, fetchImpl = fetch, katexDir, threeDir } 
     env: { ...env, PUBLIC_BASE_URL: env.PUBLIC_BASE_URL || 'https://stem.tpwork.site' },
     fetchImpl,
     serviceName: '3PSTEM',
-    statusDetails: { version: '3.3.0', portal_widget_url: widgetUrl }
+    statusDetails: { version: '3.4.0', portal_widget_url: widgetUrl }
   });
 
   const jsonParser = express.json({ limit: '16mb' });

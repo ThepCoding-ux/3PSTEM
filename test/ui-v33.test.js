@@ -84,7 +84,7 @@ test('v3.3 UI modules preserve Adaptive Split Studio, Lab Potential Queue, Dynam
   assert.match(focus, /2\. เนื้อหา & เฉลย/);
   assert.match(focus, /3\. Lab & เครื่องมือ/);
   assert.match(focus, /\/questions\/\$\{q\.id\}\/translate/);
-  assert.match(focus, /ดึงโจทย์พิสูจน์จากคลัง 860K/);
+  assert.match(focus, /ดึงโจทย์พิสูจน์จากคลัง/);
 
   const galaxy = fs.readFileSync(path.join(ROOT, 'public/js/galaxy.js'), 'utf8');
   assert.match(galaxy, /Planetary/);

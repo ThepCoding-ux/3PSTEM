@@ -303,3 +303,59 @@ docker compose up -d --build 3papply
 curl -s https://stem.tpwork.site/health && echo
 curl -s http://127.0.0.1:3096/health && echo
 ```
+
+---
+
+## 7. v3.4.0 — Real-Data Sidebar, 3PMock Collections, Archive Speed Indexes, 1-Click Practice & Dynamic Graph
+
+### สาเหตุของ `HTTP_404` บน `/bff/lab-queue` และ `/bff/archive/promote-proofs` บน Proxmox
+
+ในรีโป `docker-hub-3pmock` ไฟล์ `data/3pmock_v5.db` ถูก track อยู่ใน Git และมีการอัปเดตโดยงาน Auto Backup บน Proxmox ทำให้เมื่อรัน `git pull origin main` ใน `/opt/3pmock` คำสั่ง pull จะถูกปฏิเสธเพื่อป้องกันการเขียนทับไฟล์ DB ส่งผลให้ container `3pmock-backoffice` ยังคงรันโค้ดเวอร์ชันเก่ากว่า Frontend `3PSTEM` (`v3.3.0`/`v3.4.0`) และตอบ `404 Not Found` สำหรับ route ใหม่
+
+### ขั้นตอนอัปเกรด Proxmox อย่างปลอดภัย (รักษาข้อมูล `3pmock_v5.db` จริงไว้ 100%)
+
+หมายเหตุ: `v3.4.0` แก้ไขเฉพาะ `docker-hub-3pmock` และ `3PSTEM` (ไม่ต้อง build `3papply`, `nexus-portal`, หรือ `edge-obsidian-hub` ใหม่)
+
+```bash
+# 1) หยุด 3pmock ชั่วคราวแล้วสำรอง SQLite + WAL files ก่อนดึงโค้ด
+cd /opt/3pmock
+docker compose stop 3pmock
+
+BACKUP_DIR="/root/backups/stem-v3.4.0-$(date +%Y%m%d-%H%M%S)"
+mkdir -p "$BACKUP_DIR"
+for f in /opt/3pmock/data/3pmock_v5.db* /opt/3pmock/data/numina_archive.db*; do
+  [ -e "$f" ] && cp -a "$f" "$BACKUP_DIR/"
+done
+
+# 2) ล้างสถานะไฟล์ .db ที่ Git track ไว้ชั่วคราว แล้ว pull v3.4.0 (ต้องคืนไฟล์ DB จริงในขั้นถัดไปทันที)
+git checkout -- data/
+git fetch origin --tags
+git checkout main
+git pull --ff-only origin main || git reset --hard origin/main
+
+# 3) คืนฐานข้อมูลจริงจาก Backup กลับมาและสั่ง git ไม่ให้ track การเปลี่ยนแปลง .db ภายในเครื่อง
+cp -a "$BACKUP_DIR/3pmock_v5.db" /opt/3pmock/data/3pmock_v5.db
+rm -f /opt/3pmock/data/3pmock_v5.db-wal /opt/3pmock/data/3pmock_v5.db-shm
+git update-index --skip-worktree data/3pmock_v5.db 2>/dev/null || true
+
+# 4) Build & start 3pmock v3.4.0 และสร้าง Composite Indexes 4 ตัวบน numina_archive.db
+docker compose config --quiet
+docker compose up -d --build 3pmock
+docker exec 3pmock-backoffice python3 /app/scripts/repair-stem-bank.py \
+  --active-db /app/data/3pmock_v5.db \
+  --archive-db /app/data/numina_archive.db \
+  --promote-proofs 1000
+
+# 5) อัปเดต Standalone 3PSTEM เป็น v3.4.0
+cd /opt/3pstem
+git fetch origin --tags
+git checkout main
+git pull --ff-only origin main
+docker compose config --quiet
+docker compose up -d --build 3pstem
+
+# 6) ตรวจสอบ Health และ Version v3.4.0 ทั้งสองฝั่ง
+curl -s http://127.0.0.1:3096/health && echo
+curl -s https://stem.tpwork.site/health && echo
+```
+

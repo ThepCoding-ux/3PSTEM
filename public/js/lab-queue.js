@@ -28,6 +28,7 @@
       tab: 'recommended',
       chapterId: target.chapter_id || '',
       subjectId: target.subject_id || '',
+      collectionId: target.collection_id || '',
       q: '',
       offset: 0,
       selected: new Set(),
@@ -41,7 +42,7 @@
         <span class="pill-tag is-subtle">คัดข้อมีศักยภาพก่อนสร้าง Lab</span>
       </div>
       <h2>คิวคัดโจทย์สร้าง Interactive Lab เฉพาะข้อ</h2>
-      <p class="hint">จัดอันดับข้อสอบที่เหมาะทำแบบจำลอง 3 มิติ / เรขาคณิต / กราฟ หรือข้อผิดพลาดใน Error Log เลือกส่ง Prompt ชุดไป AI ใหญ่ หรือกดให้ 4-Key AI สร้างเข้าข้อทันที</p>
+      <p class="hint">จัดอันดับข้อสอบที่เหมาะทำแบบจำลอง 3 มิติ / เรขาคณิต / กราฟ จากทั้งคลัง 3PMock, สอวน./TMO และ Error Log เลือกส่ง Prompt ชุดไป AI ใหญ่ หรือกดให้ 4-Key AI สร้างเข้าข้อทันที</p>
     `;
 
     const tabBar = el('div', 'lq-tabs tools');
@@ -59,6 +60,15 @@
       }
     }
     chapSel.value = state.chapterId;
+
+    const colSel = document.createElement('select');
+    colSel.setAttribute('aria-label', 'กรองตามชุดข้อสอบ 3PMock');
+    colSel.append(new Option('ทุกชุดข้อสอบ 3PMock', ''));
+    for (const col of (taxonomy?.collections || [])) {
+      colSel.append(new Option(`${col.title} (${col.question_count || 0} ข้อ)`, String(col.id)));
+    }
+    colSel.value = state.collectionId;
+
     const findBtn = el('button', 'primary', 'กรองคิว');
     findBtn.type = 'submit';
 
@@ -71,7 +81,7 @@
     importBtn.addEventListener('click', () => openImport?.({ kind: 'diagram' }));
     batchBar.append(batchBtn, importBtn);
 
-    filterForm.append(qInput, chapSel, findBtn);
+    filterForm.append(qInput, chapSel, colSel, findBtn);
 
     const statusLine = el('p', 'hint', '');
     const listWrap = el('div', 'lq-list');
@@ -136,13 +146,27 @@
       statusLine.textContent = 'กำลังโหลดรายการคัดกรอง...';
       const qs = new URLSearchParams(Object.entries({
         tab: state.tab,
-        subject_id: state.chapterId ? '' : state.subjectId,
+        subject_id: (state.chapterId || state.collectionId) ? '' : state.subjectId,
         chapter_id: state.chapterId,
+        collection_id: state.collectionId,
         q: state.q,
         limit: '20',
         offset: String(state.offset)
       }).filter(([, v]) => v !== ''));
-      const data = await api('/lab-queue?' + qs.toString());
+      let data;
+      try {
+        data = await api('/lab-queue?' + qs.toString());
+      } catch (err) {
+        const is404 = err?.message === 'HTTP_404' || /404/.test(String(err?.message || ''));
+        statusLine.textContent = is404
+          ? 'Backend 3PMock ยังไม่มี endpoint /stem/lab-queue (HTTP 404) — โปรด build 3PMock เวอร์ชัน v3.4.0 ตามคู่มือ DEPLOY.md'
+          : (message ? message(err) : err.message);
+        listWrap.replaceChildren(el('section', 'callout is-warning', is404
+          ? 'ต้องอัปเดต container 3pmock-backoffice บน Proxmox ให้ตรงกับ 3PSTEM v3.4.0 ก่อนจึงจะโหลดคิวคัดกรองได้'
+          : (message ? message(err) : err.message)));
+        pagerWrap.replaceChildren();
+        return;
+      }
       statusLine.textContent = '';
 
       const counts = data.counts || {};
@@ -168,7 +192,7 @@
       listWrap.replaceChildren();
       const items = data.items || [];
       if (!items.length) {
-        listWrap.append(el('p', 'hint', 'ไม่พบรายการในสถานะนี้ ลองเลือกบทเรียนอื่นหรือกดส่งข้อเข้าคิวจากหน้ารวมโจทย์'));
+        listWrap.append(el('p', 'hint', 'ไม่พบรายการในสถานะนี้ ลองเลือกบทเรียนอื่นหรือชุดข้อสอบอื่น'));
         pagerWrap.replaceChildren();
         return;
       }
@@ -199,6 +223,7 @@
         const scoreBadge = el('span', 'pill-tag lq-score-badge tabular-num', `Potential ${item.potential_score}/100`);
         const renBadge = el('span', 'pill-tag is-subtle', RENDERER_NAMES[item.suggested_renderer] || item.suggested_renderer);
         leftMeta.append(cb, scoreBadge, renBadge);
+        if (item.collection_title) leftMeta.append(el('span', 'pill-tag', item.collection_title));
         if (item.contest_name) leftMeta.append(el('span', 'pill-tag is-subtle', item.contest_name));
         if (item.stem_chapter_id) leftMeta.append(el('span', 'pill-tag is-subtle', item.stem_chapter_id));
         if (item.diagram_count > 0) leftMeta.append(el('span', 'pill-tag', `มี ${item.diagram_count} Lab`));
@@ -329,6 +354,7 @@
       e.preventDefault();
       state.q = qInput.value.trim();
       state.chapterId = chapSel.value;
+      state.collectionId = colSel.value;
       loadList(true).catch(err => { statusLine.textContent = message(err); });
     });
 

@@ -1298,6 +1298,8 @@
     const cfg = {
       chapter_id: target.chapter_id || '',
       subject_id: target.subject_id || '',
+      subtopic_id: target.subtopic_id || '',
+      collection_id: target.collection_id || '',
       contest_name: '',
       diff_min: '',
       diff_max: '',
@@ -1316,7 +1318,7 @@
         <span class="pill-tag is-subtle tabular-num">แสดงวิธีทำ/พิสูจน์ ${Number(rec.freehand_count || 0).toLocaleString('th-TH')} ข้อ</span>
       </div>
       <h2>จัดชุดฝึกทำทีละข้อแบบ 3PApply</h2>
-      <p class="hint">เลือกบท สนามสอบ หรือระดับความยาก 1.0–10.0 แล้วเริ่มทำทีละข้อพร้อม Split Lab, แปลไทยเฉพาะข้อ, กระดาษทด และบันทึกสถิติ Error Log อัตโนมัติ</p>
+      <p class="hint">เลือกบท ชุดข้อสอบ 3PMock สนามสอบ หรือระดับความยาก 1.0–10.0 แล้วเริ่มทำทีละข้อพร้อม Split Lab, แปลไทยเฉพาะข้อ, กระดาษทด และบันทึกสถิติ Error Log อัตโนมัติ</p>
     `;
 
     const allChapters = [];
@@ -1330,6 +1332,18 @@
     const chSel = document.createElement('select');
     chSel.append(new Option('ทุกบทเรียน', ''), ...allChapters.map(([id, lbl]) => new Option(lbl, id)));
     chSel.value = cfg.chapter_id;
+
+    const colSel = document.createElement('select');
+    const colList = (rec.collection_packs?.length ? rec.collection_packs : (taxonomy?.collections || []));
+    colSel.append(
+      new Option('ทุกชุดข้อสอบ 3PMock', ''),
+      ...colList.map(c => {
+        const cid = String(c.collection_id ?? c.id);
+        const cnt = Number(c.total ?? c.question_count ?? 0);
+        return new Option(`${c.title} (${cnt.toLocaleString('th-TH')} ข้อ)`, cid);
+      })
+    );
+    colSel.value = String(cfg.collection_id || '');
 
     const contestSel = document.createElement('select');
     contestSel.append(
@@ -1346,7 +1360,7 @@
     );
 
     const wrapField = (lbl, ctrl) => { const f = el('label', '', lbl); f.append(ctrl); return f; };
-    row1.append(wrapField('บทเรียน', chSel), wrapField('สนามสอบ', contestSel), wrapField('รูปแบบ', modeSel));
+    row1.append(wrapField('บทเรียน', chSel), wrapField('ชุดข้อสอบ 3PMock', colSel), wrapField('สนามสอบ', contestSel), wrapField('รูปแบบ', modeSel));
 
     const diffRow = el('div', 'diff-tier-bar');
     for (const [dMin, dMax, lbl] of [
@@ -1412,9 +1426,19 @@
       }
     }
 
+    chSel.addEventListener('change', () => {
+      cfg.chapter_id = chSel.value;
+      cfg.subtopic_id = '';
+    });
+    colSel.addEventListener('change', () => {
+      cfg.collection_id = colSel.value;
+    });
+
     const buildPayload = (savePaper = false) => ({
       chapter_id: chSel.value || '',
-      subject_id: chSel.value ? '' : (cfg.subject_id || ''),
+      subject_id: (chSel.value || colSel.value) ? '' : (cfg.subject_id || ''),
+      subtopic_id: cfg.subtopic_id || '',
+      collection_id: colSel.value || '',
       contest_name: contestSel.value || '',
       mode: modeSel.value || '',
       diff_min: cfg.diff_min || null,
@@ -1429,6 +1453,27 @@
     saveStartBtn.addEventListener('click', () => launchFromPayload(buildPayload(true)));
 
     optRow.append(countRow, rModeSel, unsolLabel, startBtn, saveStartBtn);
+    if (cfg.chapter_id || cfg.subtopic_id || cfg.collection_id || cfg.subject_id) {
+      const activeBar = el('div', 'active-filter-bar');
+      const lbls = [];
+      if (cfg.subject_id && !cfg.chapter_id) lbls.push(`วิชา: ${cfg.subject_id}`);
+      if (cfg.chapter_id) lbls.push(`บท: ${cfg.chapter_id}`);
+      if (cfg.subtopic_id) lbls.push(`หัวข้อย่อย: ${cfg.subtopic_id}`);
+      if (cfg.collection_id) lbls.push(`ชุดข้อสอบ: #${cfg.collection_id}`);
+      const clearBtn = el('button', 'btn-quiet', 'ล้างตัวกรอง (ดูทุกบท)');
+      clearBtn.type = 'button';
+      clearBtn.addEventListener('click', () => {
+        cfg.subject_id = '';
+        cfg.chapter_id = '';
+        cfg.subtopic_id = '';
+        cfg.collection_id = '';
+        chSel.value = '';
+        colSel.value = '';
+        activeBar.remove();
+      });
+      activeBar.append(el('span', 'pill-tag', `กำลังกรอง: ${lbls.join(' · ')}`), clearBtn);
+      launcher.append(activeBar);
+    }
     launcher.append(row1, diffRow, optRow, statusMsg);
     shell.append(launcher);
 
@@ -1450,7 +1495,7 @@
       }));
       fTools.append(goFree);
     }
-    const pullProofBtn = el('button', '', 'ดึงโจทย์พิสูจน์จากคลัง 860K (+100 ข้อ)');
+    const pullProofBtn = el('button', '', 'ดึงโจทย์พิสูจน์จากคลังกลาง (+100 ข้อ)');
     pullProofBtn.type = 'button';
     pullProofBtn.addEventListener('click', async () => {
       pullProofBtn.disabled = true;
@@ -1461,8 +1506,11 @@
         onRefresh?.();
         await renderSetsHub(container, { target, api, requestOptions, message, taxonomy, onRefresh, openPrompt, openImport });
       } catch (err) {
-        statusMsg.textContent = message ? message(err) : err.message;
-        pullProofBtn.textContent = 'ดึงโจทย์พิสูจน์จากคลัง 860K (+100 ข้อ)';
+        const is404 = err?.message === 'HTTP_404' || /404/.test(String(err?.message || ''));
+        statusMsg.textContent = is404
+          ? 'Backend 3PMock ยังไม่มี endpoint /stem/archive/promote-proofs (HTTP 404) — โปรด build /opt/3pmock เป็น v3.4.0'
+          : (message ? message(err) : err.message);
+        pullProofBtn.textContent = 'ดึงโจทย์พิสูจน์จากคลังกลาง (+100 ข้อ)';
         pullProofBtn.disabled = false;
       }
     });
@@ -1483,6 +1531,36 @@
       }));
       errBanner.append(goErr);
       shell.append(errBanner);
+    }
+
+    if (rec.collection_packs?.length) {
+      const colSection = el('section', '');
+      colSection.append(el('h3', '', 'ชุดข้อสอบ 3PMock — สอวน. / TMO / รายชุด'));
+      const grid = el('div', 'rec-set-grid');
+      for (const cp of rec.collection_packs) {
+        const card = el('article', 'rec-set-card');
+        const pct = cp.total ? Math.round((cp.solved / cp.total) * 100) : 0;
+        card.innerHTML = `
+          <div class="lp-node-meta">
+            <span class="pill-tag">${esc(cp.title)}</span>
+            ${cp.contest_name ? `<span class="pill-tag is-subtle">${esc(cp.contest_name)}</span>` : ''}
+          </div>
+          <div class="hint tabular-num">ทั้งหมด ${Number(cp.total).toLocaleString('th-TH')} ข้อ · ทำแล้ว ${Number(cp.solved || 0).toLocaleString('th-TH')} ข้อ (${pct}%)</div>
+          <div class="lp-progress"><div class="lp-progress-fill" style="width:${Math.max(3, pct)}%"></div></div>
+        `;
+        const btns = el('div', 'tools');
+        const b1 = el('button', 'primary', 'ฝึก 10 ข้อ');
+        b1.type = 'button';
+        b1.addEventListener('click', () => launchFromPayload({ title: `ฝึก · ${cp.title}`, collection_id: cp.collection_id, count: 10, runner_mode: 'practice', unsolved_only: true }));
+        const b2 = el('button', '', 'จับเวลา 15 ข้อ');
+        b2.type = 'button';
+        b2.addEventListener('click', () => launchFromPayload({ title: `Mock · ${cp.title}`, collection_id: cp.collection_id, count: 15, runner_mode: 'exam', unsolved_only: true }));
+        btns.append(b1, b2);
+        card.append(btns);
+        grid.append(card);
+      }
+      colSection.append(grid);
+      shell.append(colSection);
     }
 
     if (rec.contest_packs?.length) {
