@@ -50,7 +50,7 @@ function createApp({ env = process.env, fetchImpl = fetch, katexDir, threeDir } 
   const portalOrigins = [...portalOriginsSet].join(' ');
 
   app.disable('x-powered-by');
-  app.get('/health', (_req, res) => res.json({ ok: true, service: '3PSTEM', version: '3.4.0' }));
+  app.get('/health', (_req, res) => res.json({ ok: true, service: '3PSTEM', version: '3.5.0' }));
 
   const resolvedKatexDir = katexDir || path.dirname(require.resolve('katex/dist/katex.js'));
   let resolvedThreeDir = threeDir || '';
@@ -146,7 +146,7 @@ function createApp({ env = process.env, fetchImpl = fetch, katexDir, threeDir } 
     env: { ...env, PUBLIC_BASE_URL: env.PUBLIC_BASE_URL || 'https://stem.tpwork.site' },
     fetchImpl,
     serviceName: '3PSTEM',
-    statusDetails: { version: '3.4.0', portal_widget_url: widgetUrl }
+    statusDetails: { version: '3.5.0', portal_widget_url: widgetUrl }
   });
 
   const jsonParser = express.json({ limit: '16mb' });
@@ -197,9 +197,18 @@ function createApp({ env = process.env, fetchImpl = fetch, katexDir, threeDir } 
         headers,
         body,
         ...(binary ? { duplex: 'half' } : {}),
-        signal: AbortSignal.timeout(longRunning ? 130000 : 115000),
+        signal: AbortSignal.timeout(longRunning ? 90000 : 25000),
         redirect: 'error'
       });
+      const ct = upstream.headers.get('content-type') || '';
+      if (upstream.status >= 500 && !ct.includes('application/json')) {
+        await upstream.body?.cancel?.().catch(() => {});
+        return res.status(upstream.status).set('Cache-Control', 'private, no-store').json({
+          ok: false,
+          error: 'MOCK_UNAVAILABLE',
+          upstream_status: upstream.status
+        });
+      }
       res.status(upstream.status).set('Cache-Control', 'private, no-store');
       for (const header of ['content-type', 'content-disposition']) {
         const value = upstream.headers.get(header);
@@ -209,13 +218,22 @@ function createApp({ env = process.env, fetchImpl = fetch, katexDir, threeDir } 
       else res.end();
     } catch (error) {
       if (res.headersSent) return next(error);
-      res.status(502).json({ ok: false, error: 'MOCK_UNAVAILABLE' });
+      const timedOut = error?.name === 'TimeoutError' || error?.name === 'AbortError';
+      res.status(timedOut ? 504 : 502).json({ ok: false, error: timedOut ? 'MOCK_TIMEOUT' : 'MOCK_UNAVAILABLE' });
     }
   });
 
   app.use((req, res, next) => {
     const isDocument = req.path === '/' || req.path.endsWith('.html');
-    res.set('Cache-Control', isDocument ? 'private, no-store' : 'private, no-cache, must-revalidate');
+    const isVersionedAsset = !isDocument && (req.path.startsWith('/assets/') || Boolean(req.query.v));
+    res.set(
+      'Cache-Control',
+      isDocument
+        ? 'private, no-store'
+        : isVersionedAsset
+          ? 'private, max-age=3600, stale-while-revalidate=86400'
+          : 'private, no-cache, must-revalidate'
+    );
     next();
   });
 

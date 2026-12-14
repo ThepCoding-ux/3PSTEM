@@ -8,35 +8,37 @@
   <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
   <link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=IBM+Plex+Sans+Thai:wght@400;500;600&family=JetBrains+Mono:wght@400;500&family=Plus+Jakarta+Sans:wght@400;500;600&display=swap">
   <link rel="stylesheet" href="/assets/katex/katex.min.css">
-  <link rel="stylesheet" href="/app.css?v=v3-5">
+  <link rel="stylesheet" href="/app.css?v=v3-6">
   <script defer src="/assets/katex/katex.min.js"></script>
   <script defer src="/assets/katex/contrib/mhchem.min.js"></script>
-  <script defer src="/assets/math.js?v=v3-5"></script>
-  <script defer src="/js/icons.js?v=v3-5"></script>
-  <script defer src="/js/math-eval.js?v=v3-5"></script>
-  <script defer src="/js/starter-labs.js?v=v3-5"></script>
-  <script defer src="/js/sandbox-runner.js?v=v3-5"></script>
-  <script defer src="/js/labs-3d.js?v=v3-5"></script>
-  <script defer src="/js/labs-2d.js?v=v3-5"></script>
-  <script defer src="/js/circuit-mna.js?v=v3-5"></script>
-  <script defer src="/js/circuit-sim.js?v=v3-5"></script>
-  <script defer src="/js/galaxy.js?v=v3-5"></script>
-  <script defer src="/js/learning-path.js?v=v3-5"></script>
-  <script defer src="/js/exam-arena.js?v=v3-5"></script>
-  <script defer src="/js/copilot.js?v=v3-5"></script>
-  <script defer src="/canvas.js?v=v3-5"></script>
-  <script defer src="/diagrams.js?v=v3-5"></script>
-  <script defer src="/js/mock-paper.js?v=v3-5"></script>
-  <script defer src="/js/import-center.js?v=v3-5"></script>
-  <script defer src="/js/auto-lab.js?v=v3-5"></script>
-  <script defer src="/js/lab-queue.js?v=v3-5"></script>
-  <script defer src="/js/focus-runner.js?v=v3-5"></script>
-  <script defer src="/app.js?v=v3-5"></script>
-  <script defer src="/workbench.js?v=v3-5"></script>
-  <script defer src="/hub.js?v=v3-5"></script>
+  <script defer src="/assets/math.js?v=v3-6"></script>
+  <script defer src="/js/icons.js?v=v3-6"></script>
+  <script defer src="/js/loader.js?v=v3-6"></script>
+  <script defer src="/js/math-eval.js?v=v3-6"></script>
+  <script defer src="/js/starter-labs.js?v=v3-6"></script>
+  <script defer src="/js/sandbox-runner.js?v=v3-6"></script>
+  <script defer src="/js/labs-3d.js?v=v3-6"></script>
+  <script defer src="/js/labs-2d.js?v=v3-6"></script>
+  <script defer src="/js/circuit-mna.js?v=v3-6"></script>
+  <script defer src="/js/circuit-sim.js?v=v3-6"></script>
+  <script defer src="/js/galaxy.js?v=v3-6"></script>
+  <script defer src="/js/learning-path.js?v=v3-6"></script>
+  <script defer src="/js/exam-arena.js?v=v3-6"></script>
+  <script defer src="/js/copilot.js?v=v3-6"></script>
+  <script defer src="/canvas.js?v=v3-6"></script>
+  <script defer src="/diagrams.js?v=v3-6"></script>
+  <script defer src="/js/mock-paper.js?v=v3-6"></script>
+  <script defer src="/js/import-center.js?v=v3-6"></script>
+  <script defer src="/js/auto-lab.js?v=v3-6"></script>
+  <script defer src="/js/lab-queue.js?v=v3-6"></script>
+  <script defer src="/js/focus-runner.js?v=v3-6"></script>
+  <script defer src="/app.js?v=v3-6"></script>
+  <script defer src="/workbench.js?v=v3-6"></script>
+  <script defer src="/hub.js?v=v3-6"></script>
   <script defer src="https://tpwork.site/public/nexus-noggon.js?v=20261207-dock"></script>
 </head>
 <body>
+  <div id="top-loader-bar" class="top-loader-bar is-loading" aria-hidden="true"></div>
   <header class="masthead">
     <div class="masthead-left">
       <button type="button" id="sidebar-toggle" class="icon-btn" aria-label="สลับแถบสารบัญ" aria-expanded="true"></button>
@@ -92,7 +94,12 @@
         </div>
         <button type="button" id="tax-uncategorized" class="chip-btn tax-uncat-btn" aria-pressed="false">โจทย์ยังไม่จัดบท</button>
       </div>
-      <nav id="taxonomy" aria-label="รายวิชาและบท"></nav>
+      <nav id="taxonomy" aria-label="รายวิชาและบท">
+        <div class="stem-skeleton stem-sk-sidebar" aria-hidden="true">
+          <div class="stem-sk-group"><div class="stem-sk-line is-w60"></div><div class="stem-sk-line is-w85"></div><div class="stem-sk-line is-w70"></div></div>
+          <div class="stem-sk-group"><div class="stem-sk-line is-w60"></div><div class="stem-sk-line is-w85"></div><div class="stem-sk-line is-w70"></div></div>
+        </div>
+      </nav>
     </aside>
 
     <main id="main">
@@ -115,7 +122,17 @@
       <section id="uploads" aria-label="งานสกัดตำรา" hidden></section>
       <section id="hub-dashboard" aria-label="ภาพรวมและจักรวาลความรู้" hidden></section>
       <section id="workbench-home" aria-label="มุมมองบทเรียน" hidden></section>
-      <section id="content" aria-label="เนื้อหา"></section>
+      <section id="content" aria-label="เนื้อหา">
+        <div class="stem-skeleton stem-sk-wrap" role="status" aria-live="polite">
+          <div class="stem-loader-state is-compact"><span class="stem-spinner" aria-hidden="true"></span><span class="stem-loader-label">กำลังเชื่อมต่อคลัง 3PSTEM และจัดเตรียมบทเรียน…</span></div>
+          <div class="stem-sk-hero"><div class="stem-sk-line is-w40"></div><div class="stem-sk-line is-w70"></div><div class="stem-sk-line is-w85"></div></div>
+          <div class="stem-sk-grid">
+            <div class="stem-sk-card"><div class="stem-sk-line is-w40"></div><div class="stem-sk-line is-w85"></div></div>
+            <div class="stem-sk-card"><div class="stem-sk-line is-w40"></div><div class="stem-sk-line is-w85"></div></div>
+            <div class="stem-sk-card"><div class="stem-sk-line is-w40"></div><div class="stem-sk-line is-w85"></div></div>
+          </div>
+        </div>
+      </section>
     </main>
   </div>
 

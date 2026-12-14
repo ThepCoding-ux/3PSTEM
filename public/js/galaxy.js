@@ -1204,15 +1204,27 @@
       }
     });
 
-    let rafId = 0;
+    let rafId = 0, paused = false;
     const loop = () => {
-      if (!wrap.isConnected) return;
+      if (!wrap.isConnected || paused) { rafId = 0; return; }
       renderFrame();
       rafId = requestAnimationFrame(loop);
+    };
+    const setPaused = next => {
+      paused = Boolean(next);
+      if (paused) {
+        if (rafId) { cancelAnimationFrame(rafId); rafId = 0; }
+      } else if (!rafId && wrap.isConnected) {
+        rafId = requestAnimationFrame(loop);
+      }
     };
     const ac = new AbortController();
     window.addEventListener('3pstem:theme-change', renderFrame, { signal: ac.signal });
     window.addEventListener('3pstem:data-changed', () => refreshLiveGraph(), { signal: ac.signal });
+    document.addEventListener('visibilitychange', () => setPaused(document.hidden), { signal: ac.signal });
+    const vpObs = host.StemLoader?.observeViewport
+      ? host.StemLoader.observeViewport(stage, { rootMargin: '120px 0px', once: false, onVisibilityChange: vis => setPaused(!vis || document.hidden) })
+      : null;
 
     renderInspector();
     rafId = requestAnimationFrame(loop);
@@ -1220,7 +1232,10 @@
 
     return {
       refresh: refreshLiveGraph,
+      setPaused,
       destroy() {
+        paused = true;
+        vpObs?.disconnect?.();
         cancelAnimationFrame(rafId);
         ac.abort();
       }

@@ -58,12 +58,12 @@ test('health, status, widget-sandbox.html and sandbox-libs are served with safe 
   const health = await request(baseUrl, 'GET', '/health');
   assert.equal(health.status, 200);
   assert.equal(health.body.service, '3PSTEM');
-  assert.equal(health.body.version, '3.4.0');
+  assert.equal(health.body.version, '3.5.0');
 
   const status = await request(baseUrl, 'GET', '/api/status');
   assert.equal(status.status, 200);
   assert.equal(status.body.sso, true);
-  assert.equal(status.body.version, '3.4.0');
+  assert.equal(status.body.version, '3.5.0');
   assert.equal(status.body.portal_widget_url, 'https://cdn.nexus.test/public/nexus-noggon.js');
   assert.match(status.headers['content-security-policy'], /script-src 'self' https:\/\/nexus\.test https:\/\/cdn\.nexus\.test/);
 
@@ -133,6 +133,7 @@ test('SSO fails closed, serves Phase 2 & 3 frontend modules behind SSO, and BFF 
     '/',
     '/app.css',
     '/js/icons.js',
+    '/js/loader.js',
     '/js/math-eval.js',
     '/js/starter-labs.js',
     '/js/sandbox-runner.js',
@@ -235,4 +236,58 @@ test('SSO fails closed, serves Phase 2 & 3 frontend modules behind SSO, and BFF 
     assert.equal(res.status, 403, `${method} ${path} should be 403`);
     assert.equal(res.body.error, 'BFF_ROUTE_NOT_ALLOWED');
   }
+});
+
+test('v3.5.0: SSO cache deduplicates concurrent requests, non-JSON 502 normalizes to JSON, and versioned assets cache privately', async t => {
+  let verifyHits = 0;
+  const app = createApp({
+    env: {
+      PUBLIC_BASE_URL: 'https://stem.tpwork.site',
+      CENTRAL_PORTAL_URL: 'https://nexus.test',
+      MOCK_API_INTERNAL_URL: 'http://mock.test:3090',
+      SSO_CACHE_TTL_MS: '15000'
+    },
+    katexDir: tmpdir(),
+    fetchImpl: async address => {
+      const url = new URL(address);
+      if (url.hostname === 'nexus.test') {
+        verifyHits++;
+        await new Promise(r => setTimeout(r, 20));
+        return Response.json({ authenticated: true, id: 88, username: 'speedster', role: 'admin' });
+      }
+      if (url.pathname === '/api/v1/stem/hub/prompt') {
+        return new Response('<html><body>502 Bad Gateway</body></html>', {
+          status: 502,
+          headers: { 'content-type': 'text/html' }
+        });
+      }
+      return Response.json({ ok: true });
+    }
+  });
+  const baseUrl = await startServer(t, app);
+  const authHeaders = { authorization: 'Bearer dedup-token-35' };
+
+  const batch = await Promise.all(
+    Array.from({ length: 8 }, () => request(baseUrl, 'GET', '/js/loader.js?v=v3-6', { headers: authHeaders }))
+  );
+  for (const r of batch) assert.equal(r.status, 200);
+  assert.equal(verifyHits, 1, '8 concurrent requests should only call Nexus verify once');
+
+  assert.equal(batch[0].headers['cache-control'], 'private, max-age=3600, stale-while-revalidate=86400');
+
+  const doc = await request(baseUrl, 'GET', '/', { headers: authHeaders });
+  assert.equal(doc.status, 200);
+  assert.equal(doc.headers['cache-control'], 'private, no-store');
+
+  const anonJs = await request(baseUrl, 'GET', '/js/circuit-mna.js');
+  assert.equal(anonJs.status, 302);
+
+  const badGateway = await request(baseUrl, 'POST', '/bff/hub/prompt', {
+    headers: authHeaders,
+    body: { preset: 'lesson', chapter_id: 'math.geometry' }
+  });
+  assert.equal(badGateway.status, 502);
+  assert.equal(badGateway.body.ok, false);
+  assert.equal(badGateway.body.error, 'MOCK_UNAVAILABLE');
+  assert.equal(badGateway.body.upstream_status, 502);
 });

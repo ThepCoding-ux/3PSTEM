@@ -2370,6 +2370,143 @@ body[data-focus-runner="1"] #nexus-noggon-root {
 }
 
 /* =========================================================================
+   v3.5 Loading Architecture: Top Bar, Spinners, Shimmer Skeletons & Chunking
+   ========================================================================= */
+.top-loader-bar {
+  position: fixed;
+  top: 0;
+  left: 0;
+  right: 0;
+  height: 3px;
+  z-index: 200;
+  pointer-events: none;
+  opacity: 0;
+  background: transparent;
+  overflow: hidden;
+  transition: opacity 160ms var(--ease);
+}
+
+.top-loader-bar.is-loading {
+  opacity: 1;
+}
+
+.top-loader-bar.is-loading::before {
+  content: "";
+  position: absolute;
+  top: 0;
+  left: -40%;
+  width: 45%;
+  height: 100%;
+  background: linear-gradient(90deg, transparent, var(--accent), var(--cyan), transparent);
+  animation: stem-bar-slide 1.15s infinite var(--ease);
+}
+
+.stem-loader-state {
+  display: inline-flex;
+  align-items: center;
+  gap: 10px;
+  padding: 12px 16px;
+  border-radius: var(--radius-md);
+  background: var(--surface);
+  border: 1px solid var(--border);
+  color: var(--secondary);
+  font-size: 13px;
+}
+
+.stem-loader-state.is-compact {
+  padding: 8px 12px;
+  background: transparent;
+  border: 0;
+}
+
+.stem-spinner {
+  width: 18px;
+  height: 18px;
+  border-radius: 999px;
+  border: 2.2px solid var(--border-strong);
+  border-top-color: var(--accent);
+  display: inline-block;
+  flex-shrink: 0;
+  animation: stem-spin 0.78s linear infinite;
+}
+
+.stem-skeleton {
+  display: grid;
+  gap: 12px;
+}
+
+.stem-sk-sidebar {
+  padding: 6px 2px;
+  gap: 14px;
+}
+
+.stem-sk-group {
+  display: grid;
+  gap: 8px;
+}
+
+.stem-sk-grid {
+  display: grid;
+  grid-template-columns: repeat(auto-fill, minmax(220px, 1fr));
+  gap: 14px;
+}
+
+.stem-sk-hero,
+.stem-sk-card,
+.stem-sk-lab {
+  border-radius: var(--radius-lg);
+  background: var(--surface);
+  border: 1px solid var(--border);
+  padding: 16px;
+  display: grid;
+  gap: 10px;
+}
+
+.stem-sk-lab {
+  min-height: 220px;
+  place-items: center;
+  background: var(--raised);
+}
+
+.stem-sk-line {
+  height: 12px;
+  border-radius: 6px;
+  background: linear-gradient(90deg, var(--raised) 25%, var(--border) 50%, var(--raised) 75%);
+  background-size: 200% 100%;
+  animation: stem-shimmer 1.4s infinite linear;
+}
+
+.stem-sk-line.is-w40 { width: 40%; }
+.stem-sk-line.is-w60 { width: 60%; }
+.stem-sk-line.is-w70 { width: 70%; }
+.stem-sk-line.is-w85 { width: 85%; }
+
+.stem-chunk-footer {
+  display: flex;
+  justify-content: center;
+  padding: 12px 0 4px;
+}
+
+.stem-error-card {
+  display: grid;
+  gap: 8px;
+}
+
+@keyframes stem-spin {
+  to { transform: rotate(360deg); }
+}
+
+@keyframes stem-shimmer {
+  0% { background-position: 200% 0; }
+  100% { background-position: -200% 0; }
+}
+
+@keyframes stem-bar-slide {
+  0% { left: -45%; }
+  100% { left: 105%; }
+}
+
+/* =========================================================================
    Responsive Breakpoints
    ========================================================================= */
 @media (max-width: 1024px) {
@@ -2425,13 +2562,19 @@ body[data-focus-runner="1"] #nexus-noggon-root {
     transition-duration: 0.01ms !important;
     animation-duration: 0.01ms !important;
   }
+  .top-loader-bar.is-loading::before {
+    left: 0;
+    width: 100%;
+    animation: none;
+  }
 }
 
 @media print {
   @page { size: A4; margin: 18mm; }
   body, main { background: #ffffff; color: #172224; padding: 0; max-width: none; }
   .masthead, .shelf, .chapter-head, .tools, #uploads, #status, dialog, .copilot-drawer,
-  .note-toc-sidebar, .note-floating-bar, .overview-mode-bar, .dual-tabs { display: none !important; }
+  .note-toc-sidebar, .note-floating-bar, .overview-mode-bar, .dual-tabs,
+  .top-loader-bar, .stem-loader-state, .stem-skeleton { display: none !important; }
   .workspace, .note-reader-layout { display: block; }
   .callout { break-inside: avoid-page; background: #ffffff !important; border-left: 2px solid #456767; }
 }

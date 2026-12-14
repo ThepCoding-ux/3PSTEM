@@ -426,6 +426,8 @@
     }, { passive: false });
 
     let destroyed = false;
+    let paused = false;
+    let resumeLoop = null;
     let rafId = 0;
     let renderer = null;
     let ro = null;
@@ -657,12 +659,17 @@
       const animate = () => {
         if (destroyed || !wrap.isConnected) {
           destroyed = true;
+          rafId = 0;
           ac.abort();
           ro?.disconnect();
           surfaceGeo.dispose();
           tanGeo.dispose();
           stemGeo.dispose();
           renderer.dispose();
+          return;
+        }
+        if (paused) {
+          rafId = 0;
           return;
         }
         if (state.autoOrbit && !dragging) state.theta += 0.004;
@@ -676,7 +683,12 @@
         renderer.render(scene, camera);
         rafId = requestAnimationFrame(animate);
       };
-      rafId = requestAnimationFrame(animate);
+      resumeLoop = () => {
+        if (!destroyed && !paused && !rafId && wrap.isConnected) {
+          rafId = requestAnimationFrame(animate);
+        }
+      };
+      if (!paused) rafId = requestAnimationFrame(animate);
     }).catch(() => {
       // Fallback 2D Isometric Wireframe Canvas
       hudMode.textContent = '3D Iso Fallback';
@@ -693,9 +705,21 @@
     });
 
     return {
+      setPaused(val) {
+        paused = Boolean(val);
+        if (paused) {
+          if (rafId) {
+            cancelAnimationFrame(rafId);
+            rafId = 0;
+          }
+        } else {
+          resumeLoop?.();
+        }
+      },
       destroy() {
         destroyed = true;
         cancelAnimationFrame(rafId);
+        rafId = 0;
         ac.abort();
         ro?.disconnect();
         renderer?.dispose();

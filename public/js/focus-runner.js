@@ -1290,11 +1290,24 @@
     renderActive();
   }
 
-  async function renderSetsHub(container, { target = {}, api, requestOptions, message, taxonomy, onRefresh, openPrompt, openImport }) {
+  async function renderSetsHub(container, opts) {
+    const { target = {}, api, requestOptions, message, taxonomy, onRefresh, openPrompt, openImport } = opts;
     const shell = el('div', 'sets-hub-shell');
+    const sk = host.StemLoader ? host.StemLoader.skeletonCards(4, { hero: true, label: 'กำลังจัดชุดข้อสอบแนะนำตามคลัง…' }) : el('p', 'hint', 'กำลังโหลดชุดข้อสอบ...');
+    shell.append(sk);
     container.replaceChildren(shell);
 
-    const rec = await api('/sets/recommended');
+    let rec;
+    try {
+      rec = await api('/sets/recommended');
+    } catch (err) {
+      const errText = message ? message(err) : err.message;
+      shell.replaceChildren(host.StemLoader
+        ? host.StemLoader.errorCard(errText, () => renderSetsHub(container, opts))
+        : el('p', 'hint', errText));
+      return;
+    }
+    sk.remove();
     const cfg = {
       chapter_id: target.chapter_id || '',
       subject_id: target.subject_id || '',
@@ -1508,7 +1521,7 @@
       } catch (err) {
         const is404 = err?.message === 'HTTP_404' || /404/.test(String(err?.message || ''));
         statusMsg.textContent = is404
-          ? 'Backend 3PMock ยังไม่มี endpoint /stem/archive/promote-proofs (HTTP 404) — โปรด build /opt/3pmock เป็น v3.4.0'
+          ? 'Backend 3PMock ยังไม่มี endpoint /stem/archive/promote-proofs (HTTP 404) — โปรด build /opt/3pmock เป็น v3.5.0'
           : (message ? message(err) : err.message);
         pullProofBtn.textContent = 'ดึงโจทย์พิสูจน์จากคลังกลาง (+100 ข้อ)';
         pullProofBtn.disabled = false;

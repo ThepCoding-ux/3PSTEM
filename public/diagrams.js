@@ -361,6 +361,27 @@
       return frame;
     }
 
+    const HEAVY_RENDERERS = new Set([
+      'surface_3d', 'graph_2d', 'optics_wave', 'pathway_canvas',
+      'circuit_sim', 'interactive_html', 'jsxgraph', 'function_plot', 'mermaid'
+    ]);
+    if (options.viewport !== false && host.StemLoader?.observeViewport && HEAVY_RENDERERS.has(renderer)) {
+      target.replaceChildren(host.StemLoader.skeletonLab(spec.title || RENDERER_LABELS[renderer] || renderer));
+      let inst = null;
+      const obs = host.StemLoader.observeViewport(frame, {
+        rootMargin: '240px 0px',
+        once: false,
+        onEnter: () => {
+          inst = mountRenderer(target, renderer, spec, options);
+        },
+        onVisibilityChange: visible => {
+          inst?.setPaused?.(!visible);
+        }
+      });
+      frame._stemViewportObs = obs;
+      return frame;
+    }
+
     mountRenderer(target, renderer, spec, options);
     return frame;
   }

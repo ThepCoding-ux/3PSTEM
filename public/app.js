@@ -28,7 +28,12 @@ const messages = {
   IMAGE_TOO_LARGE: 'ภาพมีขนาดเกิน 8 MB',
   NO_TEXTBOOK_CONTENT: 'ยังไม่พบเนื้อหาที่สกัดเป็นตำราได้',
   INVALID_TEXTBOOK_BLOCK_CONTENT: 'ตรวจว่าทุกกล่องมีข้อความและเลขหน้าที่ถูกต้อง',
-  STALE_TEXTBOOK_REVISION: 'มีการแก้ตำราฉบับนี้แล้ว เปิดหน้าใหม่ก่อนบันทึกอีกครั้ง'
+  STALE_TEXTBOOK_REVISION: 'มีการแก้ตำราฉบับนี้แล้ว เปิดหน้าใหม่ก่อนบันทึกอีกครั้ง',
+  MOCK_UNAVAILABLE: 'กำลังเชื่อมต่อคลังข้อสอบ 3PMock ไม่สำเร็จชั่วคราว กรุณาลองใหม่',
+  MOCK_TIMEOUT: 'คลังข้อมูลใช้เวลาตอบกลับนานเกินกำหนด กรุณาลองใหม่อีกครั้ง',
+  NETLINK_UNAVAILABLE: 'ยังไม่สามารถเชื่อมต่อคลังตำรา NET-LINK ได้ในขณะนี้ (ใช้งานคลังโจทย์และ Lab ต่อได้)',
+  HTTP_502: 'เซิร์ฟเวอร์กำลังรีสตาร์ตหรือเชื่อมต่อปลายทางไม่สำเร็จ (HTTP 502) กรุณากดลองใหม่',
+  HTTP_504: 'หมดเวลาการเชื่อมต่อเซิร์ฟเวอร์ (HTTP 504) กรุณากดลองใหม่'
 };
 
 const state = {
@@ -61,29 +66,54 @@ const render = markdown => StemMath.render(markdown, part => part
   .replace(/\n/g, '<br>'));
 
 function message(error) {
+  if (!error) return 'เกิดข้อผิดพลาด';
+  if (typeof error === 'string') return messages[error] || error;
   return messages[error.message] || 'ทำรายการไม่สำเร็จ กรุณาลองอีกครั้ง (' + error.message + ')';
 }
 
-function requestOptions(method, body) {
-  return { method, headers: { 'content-type': 'application/json' }, body: JSON.stringify(body) };
+function requestOptions(method, body, extra = {}) {
+  return { method, headers: { 'content-type': 'application/json' }, body: JSON.stringify(body), ...extra };
 }
 
 function params(extra = {}) {
   return new URLSearchParams(Object.entries({ ...state.target, ...extra }).filter(([, value]) => value)).toString();
 }
 
+const inflightGets = new Map();
+
 async function api(route, options) {
-  const res = await fetch('/bff' + route, options);
-  if (res.status === 401) {
-    location.assign('/auth/login');
-    throw new Error('LOGIN_REQUIRED');
+  const method = String(options?.method || 'GET').toUpperCase();
+  const canDedup = method === 'GET' && !options?.signal;
+  if (canDedup && inflightGets.has(route)) {
+    return inflightGets.get(route);
   }
-  if (!res.ok) {
-    const data = await res.json().catch(() => ({}));
-    throw Object.assign(new Error(data.error || 'HTTP_' + res.status), { httpStatus: res.status, ...(data.latency_ms ? { latency: data.latency_ms } : {}) });
-  }
-  const mime = res.headers.get('content-type') || '';
-  return mime.includes('application/json') ? res.json() : res.text();
+
+  const run = async () => {
+    window.StemLoader?.startTop?.();
+    try {
+      const res = await fetch('/bff' + route, options);
+      if (res.status === 401) {
+        location.assign('/auth/login');
+        throw new Error('LOGIN_REQUIRED');
+      }
+      if (!res.ok) {
+        const data = await res.json().catch(() => ({}));
+        throw Object.assign(new Error(data.error || 'HTTP_' + res.status), {
+          httpStatus: res.status,
+          ...(data.latency_ms ? { latency: data.latency_ms } : {})
+        });
+      }
+      const mime = res.headers.get('content-type') || '';
+      return mime.includes('application/json') ? res.json() : res.text();
+    } finally {
+      window.StemLoader?.stopTop?.();
+    }
+  };
+
+  if (!canDedup) return run();
+  const promise = run().finally(() => inflightGets.delete(route));
+  inflightGets.set(route, promise);
+  return promise;
 }
 
 function button(title, action, className = '') {
@@ -99,10 +129,23 @@ function button(title, action, className = '') {
 
 function addNext(parent, date, action) {
   if (!date) return;
-  parent.append(button('แสดงเพิ่ม', async element => {
+  const wrap = document.createElement('div');
+  wrap.className = 'stem-chunk-footer';
+  const btn = button('แสดงเพิ่ม', async element => {
     element.disabled = true;
-    try { await action(date); element.remove(); } finally { element.disabled = false; }
-  }));
+    const prev = element.textContent;
+    element.textContent = 'กำลังโหลดเพิ่ม…';
+    try {
+      await action(date);
+      wrap.remove();
+    } catch (error) {
+      element.textContent = prev;
+      element.disabled = false;
+      $('status').textContent = message(error);
+    }
+  });
+  wrap.append(btn);
+  parent.append(wrap);
 }
 
 function selectedPath() {
@@ -197,7 +240,7 @@ function choose(target, filters = {}, nextTab = null) {
     entry.setAttribute('aria-current', String(entry.dataset.target === activeKey));
   }
   reload().catch(error => { $('status').textContent = message(error); });
-  refreshUploads().catch(() => {});
+  if (state.tab === 'notes') refreshUploads().catch(() => {});
 }
 
 async function startQuickPractice(opts = {}) {
@@ -324,9 +367,33 @@ function openTaxonomyDialog(title, fields, onSubmit) {
   body.append(form);
 }
 
+const TAXONOMY_CACHE_KEY = '3pstem:taxonomy:v35';
+
+function saveTaxonomyCache(taxonomy) {
+  try {
+    if (!taxonomy || !window.sessionStorage) return;
+    window.sessionStorage.setItem(TAXONOMY_CACHE_KEY, JSON.stringify({ ts: Date.now(), taxonomy }));
+  } catch {}
+}
+
+function loadTaxonomyCache(maxAgeMs = 5 * 60 * 1000) {
+  try {
+    if (!window.sessionStorage) return null;
+    const raw = window.sessionStorage.getItem(TAXONOMY_CACHE_KEY);
+    if (!raw) return null;
+    const parsed = JSON.parse(raw);
+    if (!parsed?.taxonomy || !Number.isFinite(parsed.ts)) return null;
+    if (Date.now() - parsed.ts > maxAgeMs) return null;
+    return parsed.taxonomy;
+  } catch {
+    return null;
+  }
+}
+
 function applyTaxonomyUpdate(nextTaxonomy) {
   if (!nextTaxonomy) return;
   state.taxonomy = nextTaxonomy;
+  saveTaxonomyCache(nextTaxonomy);
   buildTaxonomy();
   if (typeof refreshDashboard === 'function') refreshDashboard().catch(() => {});
   if (state.tab === 'overview' && typeof paintDashboard === 'function') paintDashboard(state.dashboard);
@@ -480,8 +547,14 @@ function buildTaxonomy() {
   }
 }
 
-async function displayNotes(container, generation, before = '') {
-  const result = await api('/notes?' + params({ before }));
+async function displayNotes(container, generation, before = '', signal = undefined) {
+  let sk = null;
+  if (!before && window.StemLoader) {
+    sk = window.StemLoader.skeletonList(3, 'กำลังโหลดตำรา MathLaTeX…');
+    container.append(sk);
+  }
+  const result = await api('/notes?' + params({ before }), signal ? { signal } : undefined);
+  sk?.remove();
   if (generation !== state.generation) return;
   state.obsidian = result.obsidian_sync;
   if (!before && !result.items.length) {
@@ -514,7 +587,7 @@ async function displayNotes(container, generation, before = '') {
     list.append(row);
   }
   container.append(list);
-  addNext(container, result.next_before, next => displayNotes(container, generation, next));
+  addNext(container, result.next_before, next => displayNotes(container, generation, next, signal));
 }
 
 function textbookBlock(block) {
@@ -704,7 +777,9 @@ function displayGlobalLab(container) {
       onLaunchQuestion: q => launchSingleQuestion(q),
       onRefresh: () => refreshDashboard().catch(() => {})
     }).catch(err => {
-      queueHost.replaceChildren(node('p', message(err), 'hint'));
+      queueHost.replaceChildren(window.StemLoader
+        ? window.StemLoader.errorCard(message(err), () => displayGlobalLab(container))
+        : node('p', message(err), 'hint'));
     });
     return;
   }
@@ -748,24 +823,32 @@ function displayGlobalLab(container) {
     labs = labs.filter(l => l.renderer === state.labRendererFilter);
   }
   const labGrid = node('div', '', 'hub-lab');
-  if (!labs.length) {
-    labGrid.append(node('p', 'ไม่มี Lab ที่ตรงกับตัวกรองนี้', 'hint'));
-  }
-  for (const lab of labs) {
+  const renderLabCard = lab => {
     const card = node('article', '', 'chapter-card');
     if (lab.question_title) {
       const meta = node('div', '', 'tools');
       meta.append(node('span', lab.chapter_id, 'pill-tag is-subtle'), node('span', lab.question_title, 'hint'));
       card.append(meta);
     }
-    StemDiagrams.append(card, lab, { revealed: true, eager: true });
-    labGrid.append(card);
+    StemDiagrams.append(card, lab, { revealed: true, eager: true, viewport: true });
+    return card;
+  };
+  if (window.StemLoader?.mountChunkedList) {
+    window.StemLoader.mountChunkedList(labGrid, labs, renderLabCard, {
+      initial: 3,
+      step: 3,
+      autoLoad: true,
+      emptyText: 'ไม่มี Lab ที่ตรงกับตัวกรองนี้'
+    });
+  } else {
+    if (!labs.length) labGrid.append(node('p', 'ไม่มี Lab ที่ตรงกับตัวกรองนี้', 'hint'));
+    for (const lab of labs) labGrid.append(renderLabCard(lab));
   }
 
   container.replaceChildren(modeBar, head, switcher, filterBar, labGrid);
 }
 
-async function displayQuestions(container, generation, before = '') {
+async function displayQuestions(container, generation, before = '', signal = undefined) {
   if (state.uncategorized && !before) {
     const bar = node('div', '', 'lab-switcher-bar');
     bar.append(
@@ -785,6 +868,11 @@ async function displayQuestions(container, generation, before = '') {
     );
     container.append(bar);
   }
+  let sk = null;
+  if (!before && window.StemLoader) {
+    sk = window.StemLoader.skeletonCards(4, { label: 'กำลังดึงโจทย์จากคลัง…' });
+    container.append(sk);
+  }
   const result = await api('/questions?' + params({
     q: state.search, mode: state.mode, source_id: state.source,
     difficulty_id: state.difficulty,
@@ -793,7 +881,8 @@ async function displayQuestions(container, generation, before = '') {
     unsolved: state.unsolved ? '1' : '',
     uncategorized: state.uncategorized ? '1' : '',
     question_id: state.questionId, before
-  }));
+  }), signal ? { signal } : undefined);
+  sk?.remove();
   if (generation !== state.generation) return;
   const list = document.createElement('ol');
   list.className = 'question-list';
@@ -824,8 +913,8 @@ async function displayQuestions(container, generation, before = '') {
     rowTools.append(button('เปิด Split Studio', () => launchSingleQuestion(q)));
     rowTools.append(button('+ ส่งเข้าคิว Lab', () => {
       api('/lab-queue', requestOptions('POST', { question_id: q.id, status: 'queued' }))
-        .then(() => message('เพิ่มเข้าคิว Lab แล้ว'))
-        .catch(err => message(err));
+        .then(() => { $('status').textContent = 'เพิ่มเข้าคิว Lab แล้ว'; })
+        .catch(err => { $('status').textContent = message(err); });
     }));
     if (q.stem_chapter_id) {
       rowTools.append(button('Prompt Bridge (สร้างโมเดล)', () => openPrompt(q, 'interactive_model')));
@@ -836,15 +925,21 @@ async function displayQuestions(container, generation, before = '') {
   }
   if (!result.items.length && !before) list.textContent = 'ยังไม่พบโจทย์ในหมวดนี้';
   container.append(list);
-  addNext(container, result.next_before, next => displayQuestions(container, generation, next));
+  addNext(container, result.next_before, next => displayQuestions(container, generation, next, signal));
 }
 
-async function displayErrors(container, generation, before = '') {
+async function displayErrors(container, generation, before = '', signal = undefined) {
   if (!state.target.chapter_id) {
     container.append(node('h2', 'ศูนย์ทบทวนข้อผิดพลาด'), node('p', 'เลือกบทเรียนทางซ้ายเพื่อดูความชำนาญ บันทึกตกผลึก และข้อผิดพลาดรายหัวข้อ', 'hint'));
     return;
   }
-  const result = await api('/error-logs?' + params({ before }));
+  let sk = null;
+  if (!before && window.StemLoader) {
+    sk = window.StemLoader.skeletonList(3, 'กำลังโหลดข้อผิดพลาดของบท…');
+    container.append(sk);
+  }
+  const result = await api('/error-logs?' + params({ before }), signal ? { signal } : undefined);
+  sk?.remove();
   if (generation !== state.generation) return;
   for (const item of result.items) {
     const card = document.createElement('section');
@@ -853,15 +948,21 @@ async function displayErrors(container, generation, before = '') {
     container.append(card);
   }
   if (!result.items.length && !before) container.append(node('p', 'ยังไม่มีข้อผิดพลาดที่บันทึกในบทนี้', 'hint'));
-  addNext(container, result.next_before, next => displayErrors(container, generation, next));
+  addNext(container, result.next_before, next => displayErrors(container, generation, next, signal));
 }
+
+let activeViewAbort = null;
 
 async function reload() {
   const generation = ++state.generation;
+  activeViewAbort?.abort?.();
+  activeViewAbort = typeof AbortController === 'function' ? new AbortController() : null;
+  const signal = activeViewAbort?.signal;
+
   const content = $('content');
   const dashboard = $('hub-dashboard');
   const wbHome = $('workbench-home');
-  $('status').textContent = 'กำลังโหลด…';
+  $('status').textContent = '';
   content.replaceChildren();
   syncTabs();
 
@@ -870,187 +971,206 @@ async function reload() {
   dashboard.hidden = !isOverview || state.overviewView === 'grid';
   wbHome.hidden = !isOverview || state.overviewView !== 'grid';
 
-  if (isOverview) {
-    paintDashboard(state.dashboard);
-    if (typeof refreshDashboard === 'function') refreshDashboard().catch(() => {});
-  } else if (state.tab === 'notes') {
-    if (state.target.chapter_id && typeof loadChapterPanel === 'function') {
-      const linked = node('div', '', 'tools');
-      await Promise.all([displayNotes(content, generation), loadChapterPanel(linked, generation, 'notes').catch(() => {})]);
-      if (generation === state.generation && linked.children.length) content.append(linked);
-    } else {
-      await displayNotes(content, generation).catch(() => {
-        if (generation === state.generation) content.textContent = 'ยังโหลดตำราล่าสุดไม่ได้';
-      });
-    }
-  } else if (state.tab === 'lab') {
-    if (state.target.chapter_id && typeof loadChapterPanel === 'function') {
-      await loadChapterPanel(content, generation, 'lab');
-    } else {
-      displayGlobalLab(content);
-    }
-  } else if (state.tab === 'questions') {
-    const subBar = node('div', '', 'tools subview-switch');
-    for (const [vid, vLabel] of [
-      ['sets', 'จัดชุดฝึกทำ (Focus)'],
-      ['arena', 'สนามสอบ PDF'],
-      ['archive', 'คลังข้อสอบกลาง (800K+)'],
-      ['papers', 'ชุดข้อสอบที่บันทึกไว้'],
-      ['bank', 'สำรวจรายข้อ / จัดการคลัง']
-    ]) {
-      const btn = button(vLabel, () => {
-        state.questionSubView = vid;
-        reload().catch(error => { $('status').textContent = message(error); });
-      }, 'chip-btn');
-      btn.setAttribute('aria-pressed', String(state.questionSubView === vid));
-      subBar.append(btn);
-    }
-    content.append(subBar);
-
-    if (state.questionSubView === 'sets' && !state.questionId && !state.uncategorized && window.StemFocusRunner) {
-      const setsHost = node('div', '', '');
-      content.append(setsHost);
-      await window.StemFocusRunner.renderSetsHub(setsHost, {
-        target: { ...state.target, collection_id: state.collectionId },
-        api,
-        requestOptions,
-        message,
-        taxonomy: state.taxonomy,
-        openPrompt: typeof openPrompt === 'function' ? openPrompt : undefined,
-        openImport: typeof openImport === 'function' ? openImport : undefined,
-        onRefresh: () => refreshDashboard().catch(() => {})
-      });
-    } else if (state.questionSubView === 'papers' && window.StemMockPaper) {
-      const paperHost = node('div', '', '');
-      content.append(paperHost);
-      await window.StemMockPaper.renderList(paperHost, {
-        target: state.target,
-        api,
-        requestOptions,
-        message,
-        taxonomy: state.taxonomy,
-        onRefresh: () => refreshDashboard().catch(() => {})
-      });
-    } else if (state.questionSubView === 'arena' && window.StemExamArena) {
-      const arenaHost = node('div', '', '');
-      content.append(arenaHost);
-      await window.StemExamArena.renderArena(arenaHost, {
-        api,
-        requestOptions,
-        message,
-        taxonomy: state.taxonomy,
-        onPracticeQuestion: q => {
-          state.questionSubView = 'bank';
-          choose(q.stem_chapter_id ? { subject_id: 'math', chapter_id: q.stem_chapter_id } : {}, { question_id: String(q.id), subview: 'bank' }, 'questions');
-        },
-        onRefresh: () => refreshDashboard().catch(() => {})
-      });
-    } else if (state.questionSubView === 'archive' && window.StemExamArena) {
-      const archHost = node('div', '', '');
-      content.append(archHost);
-      await window.StemExamArena.renderArchive(archHost, {
-        api,
-        requestOptions,
-        message,
-        taxonomy: state.taxonomy,
-        onPromoted: () => refreshDashboard().catch(() => {})
-      });
-    } else {
-      const form = document.createElement('form');
-      form.className = 'filters';
-      const formatOpts = Object.entries(modeLabels).map(([id, label]) => `<option value="${esc(id)}">${esc(label)}</option>`).join('');
-      form.innerHTML = '<input type="search" name="q" placeholder="ค้นหาโจทย์ (FTS5)" aria-label="ค้นหาโจทย์">' +
-        '<select name="mode" aria-label="รูปแบบโจทย์"><option value="">ทุกรูปแบบ</option>' + formatOpts + '</select>' +
-        '<select name="source" aria-label="แหล่งที่มา"><option value="">ทุกแหล่ง</option>' +
-        state.taxonomy.sources.map(item => '<option value="' + esc(item.id) + '">' + esc(item.name) + '</option>').join('') + '</select>' +
-        '<select name="difficulty" aria-label="ระดับความยาก"><option value="">ทุกระดับ</option>' +
-        state.taxonomy.difficulties.map(item => '<option value="' + esc(item.id) + '">' + esc(item.name_th) + '</option>').join('') + '</select>' +
-        '<label class="inline-check"><input name="unsolved" type="checkbox"> ยังไม่เคยตอบถูก</label><button type="submit" class="primary">ค้นหา</button>';
-      for (const [name, value] of Object.entries({ q: state.search, mode: state.mode, source: state.source, difficulty: state.difficulty })) {
-        form.elements[name].value = value;
+  try {
+    if (isOverview) {
+      paintDashboard(state.dashboard);
+      if (typeof refreshDashboard === 'function') refreshDashboard().catch(() => {});
+    } else if (state.tab === 'notes') {
+      refreshUploads().catch(() => {});
+      if (state.target.chapter_id && typeof loadChapterPanel === 'function') {
+        const linked = node('div', '', 'tools');
+        await Promise.all([
+          displayNotes(content, generation, '', signal).catch(err => {
+            if (err?.name !== 'AbortError' && generation === state.generation) {
+              content.replaceChildren(window.StemLoader
+                ? window.StemLoader.errorCard(message(err) || 'ยังโหลดตำราล่าสุดไม่ได้', () => reload())
+                : node('p', 'ยังโหลดตำราล่าสุดไม่ได้', 'hint'));
+            }
+          }),
+          loadChapterPanel(linked, generation, 'notes').catch(() => {})
+        ]);
+        if (generation === state.generation && linked.children.length) content.append(linked);
+      } else {
+        await displayNotes(content, generation, '', signal).catch(err => {
+          if (err?.name !== 'AbortError' && generation === state.generation) {
+            content.replaceChildren(window.StemLoader
+              ? window.StemLoader.errorCard(message(err) || 'ยังโหลดตำราล่าสุดไม่ได้', () => reload())
+              : node('p', 'ยังโหลดตำราล่าสุดไม่ได้', 'hint'));
+          }
+        });
       }
-      form.elements.unsolved.checked = state.unsolved;
-      form.addEventListener('submit', event => {
-        event.preventDefault();
-        state.questionId = '';
-        state.unsolved = form.elements.unsolved.checked;
-        state.search = form.elements.q.value.trim();
-        state.mode = form.elements.mode.value;
-        state.source = form.elements.source.value;
-        state.difficulty = form.elements.difficulty.value;
-        reload().catch(error => { $('status').textContent = message(error); });
-      });
-
-      const diffTiers = [
-        ['', '', 'ทุกคะแนนความยาก'],
-        ['1.0', '3.5', '1.0–3.5 พื้นฐาน'],
-        ['3.6', '5.5', '3.6–5.5 มาตรฐาน'],
-        ['5.6', '7.5', '5.6–7.5 แข่งขัน / สมาคม'],
-        ['7.6', '9.0', '7.6–9.0 สอวน. / AIME'],
-        ['9.1', '10.0', '9.1–10.0 TMO / IMO']
-      ];
-      const tierBar = node('div', '', 'diff-tier-bar');
-      for (const [dMin, dMax, lbl] of diffTiers) {
-        const chip = button(lbl, () => {
-          state.diffMin = dMin;
-          state.diffMax = dMax;
+    } else if (state.tab === 'lab') {
+      if (state.target.chapter_id && typeof loadChapterPanel === 'function') {
+        await loadChapterPanel(content, generation, 'lab');
+      } else {
+        displayGlobalLab(content);
+      }
+    } else if (state.tab === 'questions') {
+      const subBar = node('div', '', 'tools subview-switch');
+      for (const [vid, vLabel] of [
+        ['sets', 'จัดชุดฝึกทำ (Focus)'],
+        ['arena', 'สนามสอบ PDF'],
+        ['archive', 'คลังข้อสอบกลาง (800K+)'],
+        ['papers', 'ชุดข้อสอบที่บันทึกไว้'],
+        ['bank', 'สำรวจรายข้อ / จัดการคลัง']
+      ]) {
+        const btn = button(vLabel, () => {
+          state.questionSubView = vid;
           reload().catch(error => { $('status').textContent = message(error); });
         }, 'chip-btn');
-        chip.setAttribute('aria-pressed', String(state.diffMin === dMin && state.diffMax === dMax));
-        tierBar.append(chip);
+        btn.setAttribute('aria-pressed', String(state.questionSubView === vid));
+        subBar.append(btn);
       }
+      content.append(subBar);
 
-      if (window.StemFocusRunner && !state.uncategorized && !state.questionId) {
-        const launchFilteredBtn = button('เริ่มทำทีละข้อจากผลกรองนี้ (10 ข้อ)', async self => {
-          self.disabled = true;
-          try {
-            const res = await api('/sets/generate', requestOptions('POST', {
-              ...state.target,
-              q: state.search,
-              mode: state.mode,
-              source_id: state.source,
-              difficulty_id: state.difficulty,
-              diff_min: state.diffMin || null,
-              diff_max: state.diffMax || null,
-              unsolved_only: state.unsolved,
-              count: 10,
-              runner_mode: 'practice'
-            }));
-            if (res.questions?.length) {
-              window.StemFocusRunner.launchSet({
-                set: res.set,
-                questions: res.questions,
-                api,
-                requestOptions,
-                message,
-                openPrompt: typeof openPrompt === 'function' ? openPrompt : undefined,
-                openImport: typeof openImport === 'function' ? openImport : undefined,
-                onDone: () => refreshDashboard().catch(() => {})
-              });
-            } else {
-              $('status').textContent = 'ไม่พบข้อสอบที่ตรงกับตัวกรอง';
+      if (state.questionSubView === 'sets' && !state.questionId && !state.uncategorized && window.StemFocusRunner) {
+        const setsHost = node('div', '', '');
+        content.append(setsHost);
+        await window.StemFocusRunner.renderSetsHub(setsHost, {
+          target: { ...state.target, collection_id: state.collectionId },
+          api,
+          requestOptions,
+          message,
+          taxonomy: state.taxonomy,
+          openPrompt: typeof openPrompt === 'function' ? openPrompt : undefined,
+          openImport: typeof openImport === 'function' ? openImport : undefined,
+          onRefresh: () => refreshDashboard().catch(() => {})
+        });
+      } else if (state.questionSubView === 'papers' && window.StemMockPaper) {
+        const paperHost = node('div', '', '');
+        content.append(paperHost);
+        await window.StemMockPaper.renderList(paperHost, {
+          target: state.target,
+          api,
+          requestOptions,
+          message,
+          taxonomy: state.taxonomy,
+          onRefresh: () => refreshDashboard().catch(() => {})
+        });
+      } else if (state.questionSubView === 'arena' && window.StemExamArena) {
+        const arenaHost = node('div', '', '');
+        content.append(arenaHost);
+        await window.StemExamArena.renderArena(arenaHost, {
+          api,
+          requestOptions,
+          message,
+          taxonomy: state.taxonomy,
+          onPracticeQuestion: q => {
+            state.questionSubView = 'bank';
+            choose(q.stem_chapter_id ? { subject_id: 'math', chapter_id: q.stem_chapter_id } : {}, { question_id: String(q.id), subview: 'bank' }, 'questions');
+          },
+          onRefresh: () => refreshDashboard().catch(() => {})
+        });
+      } else if (state.questionSubView === 'archive' && window.StemExamArena) {
+        const archHost = node('div', '', '');
+        content.append(archHost);
+        await window.StemExamArena.renderArchive(archHost, {
+          api,
+          requestOptions,
+          message,
+          taxonomy: state.taxonomy,
+          onPromoted: () => refreshDashboard().catch(() => {})
+        });
+      } else {
+        const form = document.createElement('form');
+        form.className = 'filters';
+        const formatOpts = Object.entries(modeLabels).map(([id, label]) => `<option value="${esc(id)}">${esc(label)}</option>`).join('');
+        form.innerHTML = '<input type="search" name="q" placeholder="ค้นหาโจทย์ (FTS5)" aria-label="ค้นหาโจทย์">' +
+          '<select name="mode" aria-label="รูปแบบโจทย์"><option value="">ทุกรูปแบบ</option>' + formatOpts + '</select>' +
+          '<select name="source" aria-label="แหล่งที่มา"><option value="">ทุกแหล่ง</option>' +
+          state.taxonomy.sources.map(item => '<option value="' + esc(item.id) + '">' + esc(item.name) + '</option>').join('') + '</select>' +
+          '<select name="difficulty" aria-label="ระดับความยาก"><option value="">ทุกระดับ</option>' +
+          state.taxonomy.difficulties.map(item => '<option value="' + esc(item.id) + '">' + esc(item.name_th) + '</option>').join('') + '</select>' +
+          '<label class="inline-check"><input name="unsolved" type="checkbox"> ยังไม่เคยตอบถูก</label><button type="submit" class="primary">ค้นหา</button>';
+        for (const [name, value] of Object.entries({ q: state.search, mode: state.mode, source: state.source, difficulty: state.difficulty })) {
+          form.elements[name].value = value;
+        }
+        form.elements.unsolved.checked = state.unsolved;
+        form.addEventListener('submit', event => {
+          event.preventDefault();
+          state.questionId = '';
+          state.unsolved = form.elements.unsolved.checked;
+          state.search = form.elements.q.value.trim();
+          state.mode = form.elements.mode.value;
+          state.source = form.elements.source.value;
+          state.difficulty = form.elements.difficulty.value;
+          reload().catch(error => { $('status').textContent = message(error); });
+        });
+
+        const diffTiers = [
+          ['', '', 'ทุกคะแนนความยาก'],
+          ['1.0', '3.5', '1.0–3.5 พื้นฐาน'],
+          ['3.6', '5.5', '3.6–5.5 มาตรฐาน'],
+          ['5.6', '7.5', '5.6–7.5 แข่งขัน / สมาคม'],
+          ['7.6', '9.0', '7.6–9.0 สอวน. / AIME'],
+          ['9.1', '10.0', '9.1–10.0 TMO / IMO']
+        ];
+        const tierBar = node('div', '', 'diff-tier-bar');
+        for (const [dMin, dMax, lbl] of diffTiers) {
+          const chip = button(lbl, () => {
+            state.diffMin = dMin;
+            state.diffMax = dMax;
+            reload().catch(error => { $('status').textContent = message(error); });
+          }, 'chip-btn');
+          chip.setAttribute('aria-pressed', String(state.diffMin === dMin && state.diffMax === dMax));
+          tierBar.append(chip);
+        }
+
+        if (window.StemFocusRunner && !state.uncategorized && !state.questionId) {
+          const launchFilteredBtn = button('เริ่มทำทีละข้อจากผลกรองนี้ (10 ข้อ)', async self => {
+            self.disabled = true;
+            try {
+              const res = await api('/sets/generate', requestOptions('POST', {
+                ...state.target,
+                q: state.search,
+                mode: state.mode,
+                source_id: state.source,
+                difficulty_id: state.difficulty,
+                diff_min: state.diffMin || null,
+                diff_max: state.diffMax || null,
+                unsolved_only: state.unsolved,
+                count: 10,
+                runner_mode: 'practice'
+              }));
+              if (res.questions?.length) {
+                window.StemFocusRunner.launchSet({
+                  set: res.set,
+                  questions: res.questions,
+                  api,
+                  requestOptions,
+                  message,
+                  openPrompt: typeof openPrompt === 'function' ? openPrompt : undefined,
+                  openImport: typeof openImport === 'function' ? openImport : undefined,
+                  onDone: () => refreshDashboard().catch(() => {})
+                });
+              } else {
+                $('status').textContent = 'ไม่พบข้อสอบที่ตรงกับตัวกรอง';
+              }
+            } finally {
+              self.disabled = false;
             }
-          } finally {
-            self.disabled = false;
-          }
-        }, 'primary');
-        tierBar.append(launchFilteredBtn);
+          }, 'primary');
+          tierBar.append(launchFilteredBtn);
+        }
+
+        content.append(form, tierBar);
+        if (state.target.chapter_id && typeof openCandidates === 'function') content.append(button('นำโจทย์ที่ยังไม่เข้าบทมาจัดหมวด', () => openCandidates()));
+        if (state.questionId) content.append(button('กลับไปดูโจทย์ทั้งหมด', () => { state.questionId = ''; return reload(); }));
+        await displayQuestions(content, generation, '', signal);
       }
-
-      content.append(form, tierBar);
-      if (state.target.chapter_id && typeof openCandidates === 'function') content.append(button('นำโจทย์ที่ยังไม่เข้าบทมาจัดหมวด', () => openCandidates()));
-      if (state.questionId) content.append(button('กลับไปดูโจทย์ทั้งหมด', () => { state.questionId = ''; return reload(); }));
-      await displayQuestions(content, generation);
+    } else if (state.tab === 'errors') {
+      if (state.target.chapter_id && typeof loadChapterPanel === 'function') {
+        await loadChapterPanel(content, generation, 'errors');
+      } else {
+        await displayErrors(content, generation, '', signal);
+      }
     }
-  } else if (state.tab === 'errors') {
-    if (state.target.chapter_id && typeof loadChapterPanel === 'function') {
-      await loadChapterPanel(content, generation, 'errors');
-    } else {
-      await displayErrors(content, generation);
-    }
+    if (generation === state.generation) $('status').textContent = '';
+  } catch (err) {
+    if (err?.name === 'AbortError' || generation !== state.generation) return;
+    $('status').textContent = message(err);
+    content.replaceChildren(window.StemLoader ? window.StemLoader.errorCard(message(err), () => reload()) : node('p', message(err), 'hint'));
   }
-
-  if (generation === state.generation) $('status').textContent = '';
 }
 
 let uploadTimer;
@@ -1189,8 +1309,43 @@ window.__stemCopilot = window.StemCopilot?.create({
 });
 $('copilot-toggle')?.addEventListener('click', () => window.__stemCopilot?.toggle());
 
-api('/taxonomy').then(taxonomy => {
-  state.taxonomy = taxonomy;
-  buildTaxonomy();
-  choose({}, {}, 'overview');
-}).catch(error => { $('status').textContent = message(error); });
+async function bootTaxonomy() {
+  const cached = loadTaxonomyCache();
+  if (cached && !state.taxonomy) {
+    state.taxonomy = cached;
+    buildTaxonomy();
+    choose({}, {}, 'overview');
+    window.StemLoader?.setTopLoading?.(false);
+    api('/taxonomy').then(fresh => {
+      if (!fresh) return;
+      state.taxonomy = fresh;
+      saveTaxonomyCache(fresh);
+      buildTaxonomy();
+      if (typeof paintDashboard === 'function' && state.tab === 'overview' && !state.target.chapter_id) {
+        paintDashboard(state.dashboard);
+      }
+    }).catch(() => {});
+    return;
+  }
+
+  if (window.StemLoader) {
+    $('taxonomy').replaceChildren(window.StemLoader.skeletonSidebar(3));
+    $('content').replaceChildren(window.StemLoader.skeletonCards(3, { hero: true, label: 'กำลังเชื่อมต่อคลัง 3PSTEM และจัดเตรียมบทเรียน…' }));
+  }
+  try {
+    const taxonomy = await api('/taxonomy');
+    state.taxonomy = taxonomy;
+    saveTaxonomyCache(taxonomy);
+    buildTaxonomy();
+    choose({}, {}, 'overview');
+  } catch (error) {
+    $('taxonomy').replaceChildren(node('p', 'โหลดสารบัญไม่สำเร็จ', 'hint'));
+    $('status').textContent = message(error);
+    $('content').replaceChildren(window.StemLoader
+      ? window.StemLoader.errorCard(message(error), () => bootTaxonomy(), 'เชื่อมต่อใหม่')
+      : node('p', message(error), 'hint'));
+    window.StemLoader?.setTopLoading?.(false);
+  }
+}
+
+bootTaxonomy();

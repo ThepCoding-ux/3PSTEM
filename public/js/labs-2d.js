@@ -772,9 +772,9 @@
       }
     }
 
-    let rafId = 0, lastTs = 0;
+    let rafId = 0, lastTs = 0, paused = false;
     const step = ts => {
-      if (!wrap.isConnected) return;
+      if (!wrap.isConnected || paused) { rafId = 0; return; }
       if (lastTs && state.playing) {
         state.t += Math.min(0.05, (ts - lastTs) / 1000);
         renderFrame();
@@ -790,9 +790,19 @@
     rafId = requestAnimationFrame(step);
 
     return {
+      setPaused(val) {
+        paused = Boolean(val);
+        if (paused) {
+          if (rafId) { cancelAnimationFrame(rafId); rafId = 0; }
+        } else if (!rafId && wrap.isConnected) {
+          lastTs = 0;
+          rafId = requestAnimationFrame(step);
+        }
+      },
       destroy() {
         state.playing = false;
         cancelAnimationFrame(rafId);
+        rafId = 0;
         ac.abort();
         ro?.disconnect();
       }

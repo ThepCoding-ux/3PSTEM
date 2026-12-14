@@ -176,9 +176,9 @@
 
       hero.append(heroCopy, heroActions);
 
-      // 3. Vertical Quest Nodes Track
+      // 3. Vertical Quest Nodes Track (Progressive Chunk Rendering)
       const track = el('div', 'lp-track');
-      allChapters.forEach((ch, idx) => {
+      const renderChapterNode = (ch, idx) => {
         const isCurrent = idx === activeIdx && activeTarget.chapter_id === ch.id;
         const row = el('article', `lp-node${isCurrent ? ' is-current' : ''}${ch.questions > 0 || ch.notes > 0 ? ' is-populated' : ''}`);
         const rail = el('div', 'lp-rail');
@@ -249,8 +249,19 @@
         card.append(actions);
 
         row.append(rail, card);
-        track.append(row);
-      });
+        return row;
+      };
+
+      if (host.StemLoader?.mountChunkedList) {
+        host.StemLoader.mountChunkedList(track, allChapters, renderChapterNode, {
+          initial: 12,
+          step: 12,
+          autoLoad: true,
+          emptyText: 'ไม่พบบทเรียนที่แสดงในกลุ่มนี้ ลองกดปุ่ม "บทว่าง" ด้านบน'
+        });
+      } else {
+        allChapters.forEach((ch, idx) => track.append(renderChapterNode(ch, idx)));
+      }
 
       shell.append(subjBar, hero, track);
     }

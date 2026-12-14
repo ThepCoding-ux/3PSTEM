@@ -173,7 +173,16 @@
 
     async function loadList() {
       if (pollTimer) { clearTimeout(pollTimer); pollTimer = null; }
-      const data = await api('/booklets');
+      shell.replaceChildren(host.StemLoader ? host.StemLoader.skeletonCards(3, { hero: false, label: 'กำลังโหลดสนามสอบ PDF…' }) : el('p', 'hint', 'กำลังโหลด...'));
+      let data;
+      try {
+        data = await api('/booklets');
+      } catch (err) {
+        const errText = message ? message(err) : err.message;
+        shell.replaceChildren(host.StemLoader ? host.StemLoader.errorCard(errText, () => loadList()) : el('p', 'hint', errText));
+        return;
+      }
+      shell.replaceChildren();
       const contests = data.contests || [];
       const booklets = data.booklets || [];
 
@@ -533,15 +542,17 @@
     }
 
     async function loadStatsAndControls() {
+      statsBox.replaceChildren(host.StemLoader ? host.StemLoader.skeletonCards(3, { hero: false, label: 'กำลังโหลดสถิติคลังข้อสอบกลาง…' }) : el('p', 'hint', 'กำลังโหลดสถิติ…'));
       let stats;
       try {
         stats = await api('/archive/stats');
       } catch (err) {
-        statsBox.replaceChildren(el('section', 'callout is-warning',
-          /404/.test(String(err?.message || ''))
-            ? 'Backend 3PMock ยังไม่มี route คลังกลาง (HTTP 404) — โปรด build /opt/3pmock เป็น v3.4.0'
-            : (message ? message(err) : err.message)
-        ));
+        const errText = /404/.test(String(err?.message || ''))
+          ? 'Backend 3PMock ยังไม่มี route คลังกลาง (HTTP 404) — โปรด build /opt/3pmock เป็น v3.5.0'
+          : (message ? message(err) : err.message);
+        statsBox.replaceChildren(host.StemLoader
+          ? host.StemLoader.errorCard(errText, () => loadStatsAndControls())
+          : el('section', 'callout is-warning', errText));
         return;
       }
       statsBox.replaceChildren();
@@ -737,7 +748,7 @@
       sp.set('offset', String(filter.offset));
 
       if (!append) {
-        listBox.replaceChildren(el('p', 'hint', 'กำลังค้นหาจากคลังข้อสอบกลาง…'));
+        listBox.replaceChildren(host.StemLoader ? host.StemLoader.skeletonList(4, 'กำลังค้นหาจากคลังข้อสอบกลาง…') : el('p', 'hint', 'กำลังค้นหาจากคลังข้อสอบกลาง…'));
       }
 
       let data;
@@ -745,7 +756,8 @@
         data = await api('/archive/search?' + sp.toString(), { signal: searchCtrl.signal });
       } catch (err) {
         if (err?.name === 'AbortError') return;
-        listBox.replaceChildren(el('p', 'hint', message ? message(err) : err.message));
+        const errText = message ? message(err) : err.message;
+        listBox.replaceChildren(host.StemLoader ? host.StemLoader.errorCard(errText, () => runSearch(append)) : el('p', 'hint', errText));
         return;
       }
 

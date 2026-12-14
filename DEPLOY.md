@@ -359,3 +359,68 @@ curl -s http://127.0.0.1:3096/health && echo
 curl -s https://stem.tpwork.site/health && echo
 ```
 
+---
+
+## 8. v3.5.0 — Performance Architecture, Chunk/Distance-View Loading, Spinners/Skeletons & HTTP 502 Fix
+
+### สิ่งที่แก้ไขใน `v3.5.0`
+
+1. **แก้ `HTTP_502` ถาวร (`docker-hub-3pmock` + `3PSTEM`)**:
+   - แก้ SQL Self-Join $O(N^2)$ ใน `GET /api/v1/stem/hub/graph` ที่เคยค้าง event loop ของ `3pmock-backoffice` เมื่อมีโจทย์ >33,000 ข้อ ด้วย CTE Pre-aggregation เหลือ < 10 ms
+   - เพิ่ม **NET-LINK 30s Circuit Breaker** ใน `stemRoutes.js` พร้อม Multi-URL Fallback และลด Timeout ฝั่งอ่านเหลือ 2.5–4.5s เพื่อไม่ให้ค้างนาน 20s เวลาระบบตำราไม่ตอบกลับ
+   - ลด BFF Timeout ใน `3PSTEM/server.js` เหลือ 25s (และ 90s สำหรับงานหนัก) ให้อยู่ต่ำกว่า 100s Origin Timeout ของ Cloudflare Tunnel พร้อมแปลง Upstream Error ที่ไม่ใช่ JSON เป็น `{ ok: false, error: 'MOCK_UNAVAILABLE' }`
+   - แก้ **Prompt Bridge (`hub.js`)**: ใช้ `AbortController` ยกเลิกคำขอเก่า, เลือกบทอัตโนมัติเมื่อเปิดจากหน้า Overview, แสดง Spin-Wheel ระหว่างสร้าง, ไม่บล็อกหาก NET-LINK ล่ม และมีปุ่ม **ลองสร้างใหม่**
+2. **เร่งความเร็ว Backend + SSO Verification**:
+   - เพิ่ม **Per-Instance SSO Verified-Token Cache (15s TTL) + In-Flight Deduplication** ทั้งใน `3PSTEM/sso.js` และ `docker-hub-3pmock/sso.js` ลดการยิง Nexus Portal จาก ~45 ครั้ง/โหลดหน้า เหลือ **1 ครั้ง**
+   - เพิ่ม Composite Indexes 5 ตัวบน `questions` / `error_logs`, `PRAGMA data_version` + `total_changes()` cache ใน `getTaxonomy`, และปรับ `stemSets.js` + `stemLabQueue.js` เป็น Single-Pass CTE (ไม่มี correlated `EXISTS` ซ้ำซ้อน 10 รอบ)
+   - ตั้ง `Cache-Control: private, max-age=3600` ให้ Asset แบบมีเวอร์ชัน (`?v=v3-6` และ `/assets/*`)
+3. **Chunk Load, Skeletons, Spinners & Distance-View (`public/js/loader.js`)**:
+   - เพิ่ม **Top Progress Bar**, **CSS Spin Wheel**, **Shimmer Skeletons** บน `#taxonomy` และ `#content` ทันทีที่เปิดเว็บ
+   - เพิ่ม **SWR `sessionStorage` Cache** ให้ `/taxonomy` แสดงสารบัญและหน้าแรกทันทีหลัง Refresh
+   - ใช้ **`IntersectionObserver` Distance-View (`240px`)** หน่วงการ mount 3D Surface / Physics / Circuit Labs จนกว่าจะเลื่อนถึง และ **หยุด loop animation (`setPaused`)** อัตโนมัติเมื่อเลื่อนพ้นหน้าจอ
+   - ใช้ **Progressive Chunk List** (`StemLoader.mountChunkedList`) ใน Learning Path, Global Lab และ Chapter Lab
+
+### คำสั่ง Deploy `v3.5.0` บน Proxmox
+
+หมายเหตุ: `v3.5.0` แก้ไขเฉพาะ `docker-hub-3pmock` และ `3PSTEM` (ไม่ต้อง build `3papply`, `nexus-portal`, หรือ `edge-obsidian-hub` ใหม่)
+
+```bash
+# 1) หยุด 3pmock ชั่วคราวแล้วสำรอง SQLite + WAL files
+cd /opt/3pmock
+docker compose stop 3pmock
+
+BACKUP_DIR="/root/backups/stem-v3.5.0-$(date +%Y%m%d-%H%M%S)"
+mkdir -p "$BACKUP_DIR"
+for f in /opt/3pmock/data/3pmock_v5.db* /opt/3pmock/data/numina_archive.db*; do
+  [ -e "$f" ] && cp -a "$f" "$BACKUP_DIR/"
+done
+
+# 2) อัปเดตโค้ดเป็น v3.5.0 โดยรักษาข้อมูล DB จริง
+git checkout -- data/
+git fetch origin --tags
+git checkout main
+git pull --ff-only origin main || git reset --hard origin/main
+
+# 3) คืนฐานข้อมูลจริงจาก Backup และกัน Git track ทับ
+cp -a "$BACKUP_DIR/3pmock_v5.db" /opt/3pmock/data/3pmock_v5.db
+rm -f /opt/3pmock/data/3pmock_v5.db-wal /opt/3pmock/data/3pmock_v5.db-shm
+git update-index --skip-worktree data/3pmock_v5.db 2>/dev/null || true
+
+# 4) Build & start 3pmock v3.5.0 (สร้าง Composite Indexes ใหม่ให้อัตโนมัติตอนบูต)
+docker compose config --quiet
+docker compose up -d --build 3pmock
+
+# 5) อัปเดต Standalone 3PSTEM เป็น v3.5.0
+cd /opt/3pstem
+git fetch origin --tags
+git checkout main
+git pull --ff-only origin main
+docker compose config --quiet
+docker compose up -d --build 3pstem
+
+# 6) ตรวจสอบ Health และ Version v3.5.0
+curl -s http://127.0.0.1:3096/health && echo
+curl -s https://stem.tpwork.site/health && echo
+```
+
+

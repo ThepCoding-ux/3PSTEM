@@ -132,7 +132,7 @@ async function engineBadge() {
 async function openEngine() {
   $('engine').showModal();
   const body = $('engine-content'), status = $('engine-status');
-  body.replaceChildren(node('p', 'กำลังอ่านการตั้งค่า…'));
+  body.replaceChildren(window.StemLoader ? window.StemLoader.spinner('กำลังอ่านการตั้งค่า AI Engine…', { compact: true }) : node('p', 'กำลังอ่านการตั้งค่า…'));
   status.textContent = '';
   const data = await engineBadge();
   const { used, monthly_cap, reserved } = data.budget;
@@ -240,7 +240,7 @@ async function openEngine() {
 
 $('ai-settings').addEventListener('click', () => openEngine().catch(error => { $('engine-status').textContent = message(error); }));
 $('engine-close').addEventListener('click', () => $('engine').close());
-engineBadge().catch(() => {});
+setTimeout(() => engineBadge().catch(() => {}), 350);
 
 // =========================================================================
 // Upload Dialog Helpers
@@ -293,7 +293,7 @@ $('upload-form').addEventListener('input', event => {
 // =========================================================================
 async function loadOverview(generation) {
   const panel = $('workbench-home');
-  if (!panel) return;
+  if (!panel || !state.taxonomy) return;
 
   const filters = node('div', '', 'tools');
   const source = document.createElement('select');

@@ -1,3 +1,4 @@
+const { createHash } = require('node:crypto');
 const cookieParser = require('cookie-parser');
 
 function installSSO(app, {
@@ -61,6 +62,82 @@ function installSSO(app, {
     '/favicon.ico'
   ]);
 
+  const cacheTtlMs = Math.max(0, Number(env.SSO_CACHE_TTL_MS ?? 15000) || 0);
+  const verifyCache = new Map();
+  const inflightVerify = new Map();
+  const tokenKey = token => createHash('sha256').update(String(token)).digest('hex');
+
+  function rememberVerifiedUser(key, user) {
+    if (cacheTtlMs <= 0) return;
+    if (verifyCache.size >= 256) {
+      const oldestKey = verifyCache.keys().next().value;
+      if (oldestKey !== undefined) verifyCache.delete(oldestKey);
+    }
+    verifyCache.set(key, {
+      user: {
+        id: user.id,
+        username: user.username,
+        role: user.role || 'user',
+        name: user.name || user.display_name || '',
+        display_name: user.display_name || ''
+      },
+      expiresAt: Date.now() + cacheTtlMs
+    });
+  }
+
+  async function verifyPortalToken(token) {
+    const key = tokenKey(token);
+    if (cacheTtlMs > 0) {
+      const cached = verifyCache.get(key);
+      if (cached && cached.expiresAt > Date.now()) {
+        return { ok: true, user: { ...cached.user }, cached: true };
+      }
+      if (cached) verifyCache.delete(key);
+    }
+    const existing = inflightVerify.get(key);
+    if (existing) {
+      const res = await existing;
+      return res.ok ? { ok: true, user: { ...res.user } } : res;
+    }
+
+    const promise = (async () => {
+      try {
+        const result = await fetchImpl(new URL('/api/sso/verify', verifyBase), {
+          headers: { authorization: `Bearer ${token}` },
+          signal: AbortSignal.timeout(8000),
+          redirect: 'error'
+        });
+        if (result.status === 401 || result.status === 403) {
+          return { ok: false, status: 401, error: 'SESSION_EXPIRED' };
+        }
+        if (!result.ok) {
+          return { ok: false, status: 503, error: 'PORTAL_UNAVAILABLE' };
+        }
+        const user = await result.json();
+        if (user.authenticated !== true || user.id == null || !user.username) {
+          return { ok: false, status: 401, error: 'INVALID_SESSION' };
+        }
+        const cleanUser = {
+          id: user.id,
+          username: user.username,
+          role: user.role || 'user',
+          name: user.name || user.display_name || '',
+          display_name: user.display_name || ''
+        };
+        rememberVerifiedUser(key, cleanUser);
+        return { ok: true, user: cleanUser };
+      } catch {
+        return { ok: false, status: 503, error: 'PORTAL_UNAVAILABLE' };
+      } finally {
+        inflightVerify.delete(key);
+      }
+    })();
+
+    inflightVerify.set(key, promise);
+    const out = await promise;
+    return out.ok ? { ok: true, user: { ...out.user } } : out;
+  }
+
   app.use(async (req, res, next) => {
     if ((req.method === 'GET' || req.method === 'HEAD') && PUBLIC_ICON_PATHS.has(req.path)) {
       return next();
@@ -90,33 +167,16 @@ function installSSO(app, {
     const token = req.cookies?.sso_token || bearerToken;
     if (!token || typeof token !== 'string') return reject(401, 'LOGIN_REQUIRED');
 
-    try {
-      const result = await fetchImpl(new URL('/api/sso/verify', verifyBase), {
-        headers: { authorization: `Bearer ${token}` },
-        signal: AbortSignal.timeout(4000),
-        redirect: 'error'
-      });
-      if (result.status === 401 || result.status === 403) return reject(401, 'SESSION_EXPIRED');
-      if (!result.ok) return reject(503, 'PORTAL_UNAVAILABLE');
-      const user = await result.json();
-      if (user.authenticated !== true || user.id == null || !user.username) return reject(401, 'INVALID_SESSION');
+    const verified = await verifyPortalToken(token);
+    if (!verified.ok) return reject(verified.status, verified.error);
 
-      req.user = {
-        id: user.id,
-        username: user.username,
-        role: user.role || 'user',
-        name: user.name || user.display_name || '',
-        display_name: user.display_name || ''
-      };
-      req.ssoToken = token;
+    req.user = verified.user;
+    req.ssoToken = token;
 
-      if (!['GET', 'HEAD', 'OPTIONS'].includes(req.method) && origin && !allowedOrigins.has(origin)) {
-        return res.status(403).json({ error: 'INVALID_ORIGIN' });
-      }
-      next();
-    } catch {
-      return reject(503, 'PORTAL_UNAVAILABLE');
+    if (!['GET', 'HEAD', 'OPTIONS'].includes(req.method) && origin && !allowedOrigins.has(origin)) {
+      return res.status(403).json({ error: 'INVALID_ORIGIN' });
     }
+    next();
   });
 
   return { configured, portalUrl: portal || null, loginUrl, allowedOrigins };

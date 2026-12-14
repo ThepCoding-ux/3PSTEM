@@ -144,6 +144,9 @@
     async function loadList(resetOffset = false) {
       if (resetOffset) state.offset = 0;
       statusLine.textContent = 'กำลังโหลดรายการคัดกรอง...';
+      if (window.StemLoader) {
+        listWrap.replaceChildren(window.StemLoader.skeletonList(4, 'กำลังจัดอันดับและดึงโจทย์ที่เหมาะทำ Lab…'));
+      }
       const qs = new URLSearchParams(Object.entries({
         tab: state.tab,
         subject_id: (state.chapterId || state.collectionId) ? '' : state.subjectId,
@@ -158,12 +161,13 @@
         data = await api('/lab-queue?' + qs.toString());
       } catch (err) {
         const is404 = err?.message === 'HTTP_404' || /404/.test(String(err?.message || ''));
-        statusLine.textContent = is404
-          ? 'Backend 3PMock ยังไม่มี endpoint /stem/lab-queue (HTTP 404) — โปรด build 3PMock เวอร์ชัน v3.4.0 ตามคู่มือ DEPLOY.md'
+        const errText = is404
+          ? 'Backend 3PMock ยังไม่มี endpoint /stem/lab-queue (HTTP 404) — ต้องอัปเดต container 3pmock-backoffice บน Proxmox ให้ตรงกับ 3PSTEM v3.5.0 ก่อนจึงจะโหลดคิวคัดกรองได้'
           : (message ? message(err) : err.message);
-        listWrap.replaceChildren(el('section', 'callout is-warning', is404
-          ? 'ต้องอัปเดต container 3pmock-backoffice บน Proxmox ให้ตรงกับ 3PSTEM v3.4.0 ก่อนจึงจะโหลดคิวคัดกรองได้'
-          : (message ? message(err) : err.message)));
+        statusLine.textContent = errText;
+        listWrap.replaceChildren(window.StemLoader
+          ? window.StemLoader.errorCard(errText, () => loadList(resetOffset))
+          : el('section', 'callout is-warning', errText));
         pagerWrap.replaceChildren();
         return;
       }

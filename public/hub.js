@@ -112,9 +112,19 @@ function metricBadge(row) {
   return node('span', empty(row.notes) + ' / ' + empty(row.questions) + ' / ' + empty(row.errors), 'hub-count');
 }
 
+let dashboardAbort = null;
+
 async function refreshDashboard() {
   const sequence = ++dashboardRequest;
-  const data = await api('/hub/dashboard');
+  dashboardAbort?.abort?.();
+  dashboardAbort = typeof AbortController === 'function' ? new AbortController() : null;
+  let data;
+  try {
+    data = await api('/hub/dashboard', dashboardAbort ? { signal: dashboardAbort.signal } : undefined);
+  } catch (err) {
+    if (err?.name === 'AbortError') return;
+    throw err;
+  }
   if (sequence !== dashboardRequest) return;
   state.dashboard = data;
   const nav = $('taxonomy');
@@ -220,6 +230,8 @@ function paintDashboard(data) {
     if (!safeData.jobs?.length && !safeData.reviews?.length) activity.append(node('p', 'ไม่มีงานค้างในระบบ', 'hint'));
 
     children.push(cards, activity);
+  } else if (window.StemLoader) {
+    children.push(window.StemLoader.skeletonCards(4, { label: 'กำลังอัปเดตตัวเลข KPI ล่าสุด…' }));
   }
 
   host.replaceChildren(...children);
@@ -273,8 +285,23 @@ function hubRoute(suffix, target = state.target, extra = {}) {
 
 async function loadChapterPanel(container, generation, tab) {
   const target = { ...state.target };
-  const data = await api(hubRoute('hub', target));
+  const loaderHost = window.StemLoader ? window.StemLoader.skeletonCards(3, { label: 'กำลังโหลดข้อมูลบทเรียน…' }) : node('p', 'กำลังโหลด…', 'hint');
+  if (tab !== 'notes') container.replaceChildren(loaderHost);
+  let data;
+  try {
+    data = await api(hubRoute('hub', target));
+  } catch (err) {
+    if (generation !== state.generation) return null;
+    if (tab !== 'notes') {
+      const errNode = window.StemLoader
+        ? window.StemLoader.errorCard(message(err), () => loadChapterPanel(container, generation, tab))
+        : node('p', message(err), 'hint');
+      container.replaceChildren(errNode);
+    }
+    return null;
+  }
   if (generation !== state.generation) return data;
+  if (tab !== 'notes') container.replaceChildren();
 
   if (tab === 'notes') {
     if (data.diagrams.length) container.append(button('เปิดแผนภาพและ Lab ของบท (' + data.diagrams.length + ')', () => switchHubTab('lab')));
@@ -309,7 +336,9 @@ async function loadChapterPanel(container, generation, tab) {
         openPrompt: typeof openPrompt === 'function' ? openPrompt : undefined,
         onLaunchQuestion: q => typeof launchSingleQuestion === 'function' && launchSingleQuestion(q),
         onRefresh: () => refreshDashboard().catch(() => {})
-      }).catch(err => qHost.replaceChildren(node('p', message(err), 'hint')));
+      }).catch(err => qHost.replaceChildren(
+        window.StemLoader ? window.StemLoader.errorCard(message(err), () => loadChapterPanel(container, generation, 'lab')) : node('p', message(err), 'hint')
+      ));
       return;
     }
 
@@ -325,11 +354,12 @@ async function loadChapterPanel(container, generation, tab) {
     if (!combined.length) container.append(node('p', 'บทนี้ยังไม่มีแผนภาพ', 'hint'));
 
     const labList = node('div', '', 'hub-lab');
-    for (const diagram of combined) {
+    const renderDiagramTile = diagram => {
       const tile = node('article', '', 'chapter-card');
       if (diagram.question_title) tile.append(node('p', diagram.question_title, 'hint'));
       StemDiagrams.append(tile, diagram, {
         canManage: !diagram.starter && Boolean(engineInfo?.is_admin),
+        viewport: true,
         onVisibilityChange: async (diag, vis) => {
           await api('/diagrams/' + diag.id, requestOptions('PATCH', { visibility: vis }));
         },
@@ -343,7 +373,12 @@ async function loadChapterPanel(container, generation, tab) {
         href.textContent = 'เปิดต้นฉบับภายนอก';
         tile.append(href);
       }
-      labList.append(tile);
+      return tile;
+    };
+    if (window.StemLoader?.mountChunkedList) {
+      window.StemLoader.mountChunkedList(labList, combined, renderDiagramTile, { initial: 4, step: 4, autoLoad: true });
+    } else {
+      for (const d of combined) labList.append(renderDiagramTile(d));
     }
     container.append(labList);
   }
@@ -432,7 +467,7 @@ function openCandidates(subjectId = state.target.subject_id) {
     const target = picker.read();
     const seq = ++turn;
     if (!target.chapter_id) { items.textContent = 'เลือกบทปลายทางเพื่อดูโจทย์'; return; }
-    if (!before) items.textContent = 'กำลังโหลด…';
+    if (!before) items.replaceChildren(window.StemLoader ? window.StemLoader.spinner('กำลังโหลดรายการโจทย์…', { compact: true }) : node('p', 'กำลังโหลด…', 'hint'));
     const data = await api(hubRoute('uncategorized', target, { before }));
     if (seq !== turn) return;
     if (!before) items.replaceChildren();
@@ -460,10 +495,29 @@ function openCandidates(subjectId = state.target.subject_id) {
   return list().catch(error => items.textContent = message(error));
 }
 
+let netlinkNotesDownUntil = 0;
+
+function pickDefaultPromptTarget(question) {
+  const subjects = state.taxonomy?.subjects || [];
+  if (question) {
+    const subj = subjects.find(s => (s.chapters || []).some(ch => ch.id === question.stem_chapter_id));
+    if (subj && question.stem_chapter_id) return { subject_id: subj.id, chapter_id: question.stem_chapter_id };
+  }
+  if (state.target?.chapter_id) return state.target;
+  for (const s of subjects) {
+    if (state.target?.subject_id && s.id !== state.target.subject_id) continue;
+    const pop = (s.chapters || []).find(ch => (ch.question_count || 0) > 0 || ch.has_content) || (s.chapters || [])[0];
+    if (pop) return { subject_id: s.id, chapter_id: pop.id };
+  }
+  const firstSub = subjects[0];
+  const firstChap = firstSub?.chapters?.[0];
+  return firstSub && firstChap ? { subject_id: firstSub.id, chapter_id: firstChap.id } : {};
+}
+
 function openPrompt(question, defaultPreset = '') {
-  const { body } = drawer('Prompt Bridge · สร้างเนื้อหา & โมเดลด้วย AI ภายนอก');
-  const subject = question && state.taxonomy.subjects.find(s => s.chapters.some(chapter => chapter.id === question.stem_chapter_id));
-  const target = targetPicker(body, subject ? { subject_id: subject.id, chapter_id: question.stem_chapter_id } : state.target);
+  const { body, dialog } = drawer('Prompt Bridge · สร้างเนื้อหา & โมเดลด้วย AI ภายนอก');
+  const initTarget = pickDefaultPromptTarget(question);
+  const target = targetPicker(body, initTarget);
   const controls = node('div', '', 'upload-controls');
   const preset = field(controls, 'รูปแบบ', dropdown(Object.entries(hubPresets), defaultPreset || (question ? 'interactive_model' : 'lesson')));
   const count = field(controls, 'จำนวนโจทย์', input('number', '5')); count.min = '1'; count.max = '20';
@@ -476,66 +530,120 @@ function openPrompt(question, defaultPreset = '') {
   const blocks = node('fieldset', '', 'hub-selection');
   blocks.hidden = true;
   body.append(blocks);
+  const previewLoad = node('div', '', '');
   const prompt = document.createElement('textarea'); prompt.readOnly = true; prompt.rows = 14; prompt.className = 'mono-input';
   field(body, 'Live Prompt Preview (ตรวจความเรียบร้อยก่อนคัดลอกไปวางใน Claude / Gemini / ChatGPT)', prompt);
-  const status = node('p', 'เลือกบทเรียนเพื่อเริ่ม', 'hint tabular-num'); status.setAttribute('role', 'status');
+  const status = node('p', 'กำลังเตรียม Prompt Preview…', 'hint tabular-num'); status.setAttribute('role', 'status');
   const copy = button('คัดลอก Prompt', async () => {
     await navigator.clipboard.writeText(prompt.value);
     status.textContent = 'คัดลอกแล้ว · เมื่อได้ผลลัพธ์ JSON หรือ HTML กด "นำเข้าโมเดล / AI" เพื่อพรีวิวได้เลย';
   }, 'primary');
   copy.disabled = true;
-  body.append(status, copy);
+  const retryBtn = button('ลองสร้างใหม่', () => rebuildNow());
+  retryBtn.hidden = true;
+  const actionRow = node('div', '', 'tools');
+  actionRow.append(copy, retryBtn);
+  body.append(previewLoad, status, actionRow);
+
   let delay, revision = 0, noteSequence = 0;
+  let promptAbort = null;
+  let notesAbort = null;
+
+  dialog.addEventListener('close', () => {
+    clearTimeout(delay);
+    promptAbort?.abort?.();
+    notesAbort?.abort?.();
+  }, { once: true });
+
+  const setLoading = (active, label = 'กำลังสร้าง Live Prompt…') => {
+    if (!active) { previewLoad.replaceChildren(); return; }
+    previewLoad.replaceChildren(window.StemLoader ? window.StemLoader.spinner(label, { compact: true }) : node('span', label, 'hint'));
+  };
+
+  const runBuild = async () => {
+    const previous = ++revision;
+    promptAbort?.abort?.();
+    promptAbort = typeof AbortController === 'function' ? new AbortController() : null;
+    copy.disabled = true;
+    retryBtn.hidden = true;
+    const scope = target.read();
+    if (!scope.chapter_id) {
+      setLoading(false);
+      prompt.value = '';
+      status.textContent = 'เลือกวิชาและบทเรียนด้านบนเพื่อสร้าง Prompt';
+      return;
+    }
+    setLoading(true);
+    status.textContent = 'กำลังสร้าง Live Prompt…';
+    try {
+      const checked = [...blocks.querySelectorAll('input:checked')].map(input => Number(input.value));
+      const result = await api('/hub/prompt', requestOptions('POST', {
+        ...scope, preset: preset.value, count: Number(count.value) || 5,
+        question_id: question?.id, include_tricks: tricks.checked, include_errors: errors.checked,
+        note_id: textbook.value || undefined, blocks: checked
+      }, promptAbort ? { signal: promptAbort.signal } : {}));
+      if (previous !== revision) return;
+      setLoading(false);
+      prompt.value = result.prompt;
+      copy.disabled = false;
+      retryBtn.hidden = true;
+      status.textContent = result.characters.toLocaleString('th-TH') + ' อักขระ · ประมาณ ' + result.estimated_tokens.toLocaleString('th-TH') + ' tokens';
+    } catch (error) {
+      if (error?.name === 'AbortError' || previous !== revision) return;
+      setLoading(false);
+      prompt.value = '';
+      retryBtn.hidden = false;
+      status.textContent = message(error);
+    }
+  };
+
   const rebuild = () => {
     clearTimeout(delay);
-    const previous = ++revision;
-    copy.disabled = true;
-    delay = setTimeout(async () => {
-      const scope = target.read();
-      if (!scope.chapter_id) { prompt.value = ''; status.textContent = 'เลือกบทเรียนเพื่อเริ่ม'; return; }
-      try {
-        const checked = [...blocks.querySelectorAll('input:checked')].map(input => Number(input.value));
-        const result = await api('/hub/prompt', requestOptions('POST', {
-          ...scope, preset: preset.value, count: Number(count.value),
-          question_id: question?.id, include_tricks: tricks.checked, include_errors: errors.checked,
-          note_id: textbook.value, blocks: checked
-        }));
-        if (previous !== revision) return;
-        prompt.value = result.prompt;
-        copy.disabled = false;
-        status.textContent = result.characters.toLocaleString('th-TH') + ' อักขระ · ประมาณ ' + result.estimated_tokens.toLocaleString('th-TH') + ' tokens';
-      } catch (error) { if (previous === revision) { prompt.value = ''; status.textContent = message(error); } }
-    }, 180);
+    delay = setTimeout(runBuild, 150);
   };
+  const rebuildNow = () => {
+    clearTimeout(delay);
+    runBuild();
+  };
+
   async function listNotes() {
     const index = ++noteSequence;
+    notesAbort?.abort?.();
     textbook.replaceChildren(new Option('ไม่ส่งตำรา', ''));
     blocks.replaceChildren(); blocks.hidden = true;
     const scope = target.read();
-    if (scope.chapter_id) {
-      const data = await api('/notes?chapter_id=' + encodeURIComponent(scope.chapter_id));
-      if (index === noteSequence) textbook.append(...data.items.map(note => new Option(note.title, note.id)));
+    if (!scope.chapter_id || Date.now() < netlinkNotesDownUntil) return;
+    notesAbort = typeof AbortController === 'function' ? new AbortController() : null;
+    try {
+      const data = await api('/notes?chapter_id=' + encodeURIComponent(scope.chapter_id), notesAbort ? { signal: notesAbort.signal } : undefined);
+      if (index === noteSequence && Array.isArray(data?.items)) {
+        textbook.append(...data.items.map(note => new Option(note.title, note.id)));
+      }
+    } catch (err) {
+      if (err?.name !== 'AbortError' && (err?.httpStatus === 502 || err?.httpStatus === 503 || err?.message === 'NETLINK_UNAVAILABLE')) {
+        netlinkNotesDownUntil = Date.now() + 30000;
+      }
     }
   }
   textbook.addEventListener('change', async () => {
     const index = ++noteSequence;
     blocks.replaceChildren(); blocks.hidden = !textbook.value;
-    rebuild();
+    rebuildNow();
     if (!textbook.value) return;
     try {
       const { note } = await api('/notes/' + textbook.value);
       if (index !== noteSequence) return;
       blocks.append(node('legend', 'เลือกบล็อกตำรา'));
       note.blocks.slice(0, 20).forEach((block, i) => field(blocks, block.title || block.kind, input('checkbox', String(i))));
-      rebuild();
-    } catch (error) { status.textContent = message(error); }
+      rebuildNow();
+    } catch {}
   });
   target.subject.addEventListener('change', () => listNotes().catch(() => {}));
   target.chapter.addEventListener('change', () => listNotes().catch(() => {}));
   body.addEventListener('input', rebuild);
   body.addEventListener('change', rebuild);
   listNotes().catch(() => {});
-  rebuild();
+  rebuildNow();
 }
 
 // =========================================================================
