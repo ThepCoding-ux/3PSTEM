@@ -42,7 +42,10 @@
     return renderMath(text);
   }
 
-  function launchSet({ set = {}, questions = [], api, requestOptions, message, onDone, onNextSet }) {
+  function launchSet({
+    set = {}, questions = [], api, requestOptions, message,
+    onDone, onNextSet, forceSplit = false, openPrompt, openImport
+  }) {
     if (!Array.isArray(questions) || !questions.length) {
       return;
     }
@@ -56,7 +59,7 @@
     let idx = 0;
     let totalSec = runnerMode === 'exam' ? Math.max(60, (Number(set.duration_min) || 30) * 60) : 0;
     let paused = false;
-    let scratchOpen = false;
+    let splitOpen = false;
     let paletteOpen = false;
     let finished = false;
     let timerId = null;
@@ -67,6 +70,14 @@
     const flagged = new Set();
     const widgets = new Map();
     const scratches = new Map();
+    const leftModes = new Map(); // q.id -> 'custom' | 'auto' | 'canvas'
+    const rightTabs = new Map(); // q.id -> 'solve' | 'notes' | 'lab'
+    const langModes = new Map(); // q.id -> 'th' | 'en'
+    const solLangModes = new Map(); // q.id -> 'th' | 'en'
+    const freehandOverride = new Set();
+    const chapterHubCache = new Map();
+    const uploadedProofs = new Map(); // q.id -> { file, dataUrl }
+    let activeLeftInstance = null;
 
     // HUD Bar
     const hud = el('header', 'fr-hud');
@@ -80,6 +91,9 @@
     const timerPill = el('span', 'pill-tag is-subtle tabular-num fr-timer', fmtSec(totalSec));
     const pauseBtn = el('button', 'btn-quiet', 'พักเวลา');
     pauseBtn.type = 'button';
+    const labSplitBtn = el('button', 'chip-btn', 'Lab & ทด (L)');
+    labSplitBtn.type = 'button';
+    labSplitBtn.setAttribute('aria-pressed', 'false');
     const scratchBtn = el('button', 'chip-btn', 'กระดาษทด (S)');
     scratchBtn.type = 'button';
     scratchBtn.setAttribute('aria-pressed', 'false');
@@ -88,27 +102,29 @@
     navToggleBtn.setAttribute('aria-pressed', 'false');
     const exitBtn = el('button', 'btn-quiet', 'ออก');
     exitBtn.type = 'button';
-    hudRight.append(counterPill, timerPill, pauseBtn, scratchBtn, navToggleBtn, exitBtn);
+    hudRight.append(counterPill, timerPill, pauseBtn, labSplitBtn, scratchBtn, navToggleBtn, exitBtn);
     hud.append(hudLeft, hudRight);
 
-    // Question Navigator Palette
     const paletteDrawer = el('div', 'fr-palette');
     paletteDrawer.hidden = true;
 
-    // Main Stage + Side-by-Side Scratchpad
+    // Adaptive Split Body: Centered Single Card OR Left Visual Stage (58%) + Right 3-Tab Panel (42%)
     const bodyWrap = el('div', 'fr-body');
+
+    const visualStage = el('aside', 'fr-visual-stage');
+    visualStage.hidden = true;
+    const vsHead = el('div', 'fr-vs-head');
+    const vsModes = el('div', 'tools fr-vs-modes');
+    const vsActions = el('div', 'tools fr-vs-actions');
+    vsHead.append(vsModes, vsActions);
+    const vsMount = el('div', 'fr-vs-mount');
+    visualStage.append(vsHead, vsMount);
+
     const stageScroll = el('div', 'fr-stage');
     const cardHost = el('div', 'fr-card-host');
     stageScroll.append(cardHost);
 
-    const scratchPane = el('aside', 'fr-scratchpad');
-    scratchPane.hidden = true;
-    const scratchHead = el('div', 'fr-scratchpad-head');
-    scratchHead.append(el('strong', '', 'กระดาษทด (แยกตามข้อ)'));
-    const scratchStage = el('div', 'fr-scratchpad-stage');
-    scratchPane.append(scratchHead, scratchStage);
-
-    bodyWrap.append(stageScroll, scratchPane);
+    bodyWrap.append(visualStage, stageScroll);
 
     // Sticky Bottom Bar (3PApply Style)
     const foot = el('footer', 'fr-foot');
@@ -127,11 +143,20 @@
     const cleanup = () => {
       if (timerId) clearInterval(timerId);
       timerId = null;
+      activeLeftInstance?.destroy?.();
+      activeLeftInstance = null;
       delete document.body.dataset.focusRunner;
       window.removeEventListener('keydown', onKeyDown);
       dialog.remove();
     };
     dialog.addEventListener('close', cleanup, { once: true });
+
+    const isBaseDrawn = q => {
+      const fmt = q.stem_format || q.response_mode || (q.question_type === 'mcq' ? 'mcq' : (q.question_type === 'subjective' ? 'freehand' : 'short'));
+      return q.response_mode === 'freehand' || DRAWN_FORMATS.has(fmt);
+    };
+    const isEffectivelyDrawn = q => isBaseDrawn(q) || freehandOverride.has(q.id);
+    const hasCustomAlwaysLab = q => Array.isArray(q.diagrams) && q.diagrams.some(d => (d.visibility || 'always') !== 'solution_only');
 
     function ensureScratch(q) {
       if (scratches.has(q.id)) return scratches.get(q.id);
@@ -140,12 +165,18 @@
       const board = document.createElement('canvas');
       board.setAttribute('aria-label', `กระดาษทดข้อ ${q.id}`);
       const ctrl = host.StemCanvas
-        ? host.StemCanvas.create(board, '', () => {})
+        ? host.StemCanvas.create(board, q.has_figure ? `/bff/questions/${q.id}/figure` : '', () => {
+          if (ctrl?.hasInk() && isEffectivelyDrawn(q)) {
+            answers.set(q.id, '__canvas__');
+            syncBottomActions();
+            renderPalette();
+          }
+        })
         : null;
       if (ctrl) {
-        ctrl.settings.paper = q.canvas_preset || 'dot';
+        ctrl.settings.paper = q.canvas_preset || (isBaseDrawn(q) ? 'lined' : 'dot');
         ctrl.refresh();
-        for (const [tId, tLbl] of [['pen', 'ปากกา'], ['highlighter', 'ไฮไลท์'], ['line', 'เส้น'], ['eraser', 'ยางลบ']]) {
+        for (const [tId, tLbl] of [['pen', 'ปากกา'], ['highlighter', 'ไฮไลท์'], ['line', 'เส้น'], ['arrow', 'ลูกศร'], ['eraser', 'ยางลบ']]) {
           const tb = el('button', 'btn-quiet', tLbl);
           tb.type = 'button';
           tb.dataset.tool = tId;
@@ -158,7 +189,7 @@
         }
         const presetSel = document.createElement('select');
         presetSel.className = 'compact-select';
-        for (const pid of (host.StemCanvas.CANVAS_PRESETS || ['dot', 'lined', 'grid', 'blank', 'coordinate_plane'])) {
+        for (const pid of (host.StemCanvas.CANVAS_PRESETS || ['dot', 'lined', 'grid', 'blank', 'coordinate_plane', 'geometry_board'])) {
           presetSel.append(new Option(pid, pid));
         }
         presetSel.value = ctrl.settings.paper;
@@ -167,11 +198,9 @@
           ctrl.refresh();
         });
         const undoB = el('button', 'btn-quiet', 'ย้อน');
-        undoB.type = 'button';
-        undoB.addEventListener('click', () => ctrl.undo());
+        undoB.type = 'button'; undoB.addEventListener('click', () => ctrl.undo());
         const clearB = el('button', 'btn-quiet', 'ล้าง');
-        clearB.type = 'button';
-        clearB.addEventListener('click', () => ctrl.clear());
+        clearB.type = 'button'; clearB.addEventListener('click', () => ctrl.clear());
         tools.append(presetSel, undoB, clearB);
       }
       wrap.append(tools, board);
@@ -180,11 +209,130 @@
       return item;
     }
 
+    function setSplitState(open, preferredMode = '') {
+      splitOpen = Boolean(open);
+      bodyWrap.classList.toggle('is-split', splitOpen);
+      visualStage.hidden = !splitOpen;
+      const curQ = questions[idx];
+      if (curQ && preferredMode) leftModes.set(curQ.id, preferredMode);
+      const curMode = curQ ? (leftModes.get(curQ.id) || 'auto') : 'auto';
+      labSplitBtn.setAttribute('aria-pressed', String(splitOpen && curMode !== 'canvas'));
+      scratchBtn.setAttribute('aria-pressed', String(splitOpen && curMode === 'canvas'));
+      if (splitOpen && curQ && !finished) renderVisualStage(curQ);
+    }
+
+    function renderVisualStage(q, overrideAutoSpec = null) {
+      activeLeftInstance?.destroy?.();
+      activeLeftInstance = null;
+
+      const unlocked = results.has(q.id);
+      const resDiagrams = unlocked ? (results.get(q.id)?.solution_diagrams || []) : [];
+      const qDiagrams = [...(q.diagrams || []), ...resDiagrams];
+      const fmt = q.stem_format || q.response_mode || '';
+
+      let mode = leftModes.get(q.id);
+      if (!mode) {
+        if (qDiagrams.length) mode = 'custom';
+        else if (isEffectivelyDrawn(q)) mode = 'canvas';
+        else mode = 'auto';
+        leftModes.set(q.id, mode);
+      }
+
+      vsModes.replaceChildren();
+      const modeChoices = [];
+      if (qDiagrams.length) modeChoices.push(['custom', `Lab ประจำข้อ (${qDiagrams.length})`]);
+      modeChoices.push(['auto', 'เครื่องมือช่วยคิด (Auto)']);
+      modeChoices.push(['canvas', isEffectivelyDrawn(q) ? 'กระดาษแสดงวิธีทำ' : 'กระดาษทด (Canvas)']);
+
+      for (const [mId, mLbl] of modeChoices) {
+        const b = el('button', 'chip-btn', mLbl);
+        b.type = 'button';
+        b.setAttribute('aria-pressed', String(mode === mId));
+        b.addEventListener('click', () => {
+          leftModes.set(q.id, mId);
+          labSplitBtn.setAttribute('aria-pressed', String(splitOpen && mId !== 'canvas'));
+          scratchBtn.setAttribute('aria-pressed', String(splitOpen && mId === 'canvas'));
+          renderVisualStage(q);
+        });
+        vsModes.append(b);
+      }
+
+      vsActions.replaceChildren();
+      if (!qDiagrams.length) {
+        const queueBtn = el('button', 'btn-quiet', q._queuedLab ? 'อยู่ในคิว Lab แล้ว' : '+ ใส่คิวทำ Lab');
+        queueBtn.type = 'button';
+        queueBtn.disabled = Boolean(q._queuedLab);
+        queueBtn.addEventListener('click', async () => {
+          queueBtn.disabled = true;
+          try {
+            await api('/lab-queue', requestOptions('POST', { question_id: q.id, status: 'queued' }));
+            q._queuedLab = true;
+            queueBtn.textContent = 'อยู่ในคิว Lab แล้ว';
+          } catch {
+            queueBtn.disabled = false;
+          }
+        });
+        vsActions.append(queueBtn);
+      }
+      const hideBtn = el('button', 'btn-quiet', 'ซ่อน Lab');
+      hideBtn.type = 'button';
+      hideBtn.addEventListener('click', () => setSplitState(false));
+      vsActions.append(hideBtn);
+
+      vsMount.replaceChildren();
+      if (mode === 'custom' && qDiagrams.length && host.StemDiagrams) {
+        const wrap = el('div', 'diagram-list fr-vs-diagrams');
+        for (const d of qDiagrams) {
+          host.StemDiagrams.append(wrap, d, { revealed: true, eager: true });
+        }
+        vsMount.append(wrap);
+      } else if (mode === 'canvas') {
+        if (fmt === 'circuit_sim' && host.StemCircuitSim && !freehandOverride.has(q.id)) {
+          const initSpec = (q.canvas_config && typeof q.canvas_config === 'object')
+            ? q.canvas_config
+            : { grid: { cols: 14, rows: 9 }, components: [], wires: [] };
+          const simMount = el('div', 'paper-circuit-mount');
+          vsMount.append(simMount);
+          const simCtrl = host.StemCircuitSim.mount(simMount, initSpec, {
+            blank: !initSpec.components?.length,
+            autoRun: false,
+            onChange: () => {
+              if (simCtrl.hasWork()) answers.set(q.id, '__circuit__');
+              syncBottomActions();
+              renderPalette();
+            }
+          });
+          scratches.set(q.id, { simCtrl });
+        } else {
+          const sc = ensureScratch(q);
+          vsMount.append(sc.wrap);
+          setTimeout(() => sc.ctrl?.refresh(), 10);
+        }
+      } else {
+        // Auto-Hydrated Tool Lab (Graph 2D / Surface 3D / Geometry / Physics / Pathway)
+        const specItem = overrideAutoSpec || (host.StemAutoLab
+          ? host.StemAutoLab.inferForQuestion(q)
+          : { renderer: 'graph_2d', label: '2D Function Grapher', spec: { title: q.title || 'Graph', functions: [{ expr: 'x^2', label: 'f(x)' }], xDomain: [-6, 6], yDomain: [-4, 8] } });
+        const toolBadge = el('div', 'fr-vs-banner');
+        toolBadge.append(
+          el('span', 'pill-tag is-subtle', specItem.label || 'Auto-Hydrated Tool'),
+          el('span', 'hint', 'เครื่องมือประจำบท (ฟรี Token) · สลับเป็นกระดาษทดได้ทุกเมื่อ')
+        );
+        const stageHost = el('div', 'fr-vs-interactive-box');
+        vsMount.append(toolBadge, stageHost);
+        if (host.StemDiagrams?.mountRenderer) {
+          activeLeftInstance = host.StemDiagrams.mountRenderer(stageHost, specItem.renderer, specItem.spec, { eager: true, inline: true });
+        }
+      }
+
+      labSplitBtn.setAttribute('aria-pressed', String(splitOpen && mode !== 'canvas'));
+      scratchBtn.setAttribute('aria-pressed', String(splitOpen && mode === 'canvas'));
+    }
+
     function buildQuestionCard(q, qIdx) {
       if (widgets.has(q.id)) return widgets.get(q.id);
       const card = el('article', 'fr-card');
       const fmt = q.stem_format || q.response_mode || (q.question_type === 'mcq' ? 'mcq' : (q.question_type === 'subjective' ? 'freehand' : 'short'));
-      const isDrawn = q.response_mode === 'freehand' || DRAWN_FORMATS.has(fmt);
 
       const meta = el('div', 'fr-card-meta');
       const mLeft = el('div', 'question-meta');
@@ -209,213 +357,527 @@
       mRight.append(qTimerEl, flagBtn);
       meta.append(mLeft, mRight);
 
-      const stem = el('div', 'fr-stem');
-      stem.innerHTML = (q.title ? `<h3>${renderMath(q.title)}</h3>` : '') +
-        (q.group_context ? `<p class="callout">${renderMath(q.group_context)}</p>` : '') +
-        `<div class="fr-stem-text">${renderRichBody(q.content, q.table_markdown)}</div>` +
-        (q.has_figure ? `<figure><img src="/bff/questions/${Number(q.id)}/figure" alt="รูปประกอบโจทย์" loading="lazy"></figure>` : '');
+      // Right Panel 3-Tab Header (Solve | Notes & Solution | Lab & Controls)
+      const tabBar = el('div', 'fr-right-tabs');
+      if (!rightTabs.has(q.id)) rightTabs.set(q.id, 'solve');
+      const tabButtons = {};
+      const paneSolve = el('div', 'fr-tab-pane');
+      const paneNotes = el('div', 'fr-tab-pane');
+      const paneLab = el('div', 'fr-tab-pane');
 
-      card.append(meta, stem);
+      const switchRightTab = tKey => {
+        rightTabs.set(q.id, tKey);
+        for (const [k, btn] of Object.entries(tabButtons)) {
+          btn.setAttribute('aria-pressed', String(k === tKey));
+        }
+        paneSolve.hidden = tKey !== 'solve';
+        paneNotes.hidden = tKey !== 'notes';
+        paneLab.hidden = tKey !== 'lab';
+        if (tKey === 'notes') refreshNotesAndSolutionPane();
+        if (tKey === 'lab') refreshLabControlsPane();
+      };
 
-      if (Array.isArray(q.diagrams) && q.diagrams.length && host.StemDiagrams) {
-        const dWrap = el('div', 'diagram-list');
-        q.diagrams.forEach(d => host.StemDiagrams.append(dWrap, d));
-        card.append(dWrap);
+      for (const [tKey, tLbl] of [['solve', '1. โจทย์ & ตอบ'], ['notes', '2. เนื้อหา & เฉลย'], ['lab', '3. Lab & เครื่องมือ']]) {
+        const tb = el('button', 'chip-btn', tLbl);
+        tb.type = 'button';
+        tb.addEventListener('click', () => switchRightTab(tKey));
+        tabButtons[tKey] = tb;
+        tabBar.append(tb);
       }
 
+      // ---- TAB 1: SOLVE (Contextual Stage-1 Translation + Freehand Toggle + Answer Input + Feedback) ----
+      const hasQuestionTh = Boolean(q.translation?.content_th);
+      if (!langModes.has(q.id)) langModes.set(q.id, hasQuestionTh ? 'th' : 'en');
+
+      const solveTopBar = el('div', 'fr-translate-bar');
+      const trQuestionBtn = el('button', 'chip-btn', hasQuestionTh
+        ? (langModes.get(q.id) === 'th' ? 'แสดงต้นฉบับ (EN)' : 'ดูฉบับแปล (ไทย)')
+        : 'แปลไทย (ข้อนี้)');
+      trQuestionBtn.type = 'button';
+
+      const freehandBtn = el('button', 'chip-btn', freehandOverride.has(q.id) ? 'โหมดวิธีทำ (เปิดอยู่)' : 'ทำแบบแสดงวิธีทำ (Canvas)');
+      freehandBtn.type = 'button';
+      freehandBtn.setAttribute('aria-pressed', String(isEffectivelyDrawn(q)));
+      if (isBaseDrawn(q)) freehandBtn.hidden = true;
+
+      const trStatus = el('span', 'hint', '');
+      solveTopBar.append(trQuestionBtn, freehandBtn, trStatus);
+
+      const stemDiv = el('div', 'fr-stem');
       const answerBox = el('div', 'fr-answer-box');
       const feedbackBox = el('div', 'fr-feedback');
       feedbackBox.hidden = true;
+
+      const renderStemText = () => {
+        const useTh = langModes.get(q.id) === 'th' && q.translation?.content_th;
+        const bodyTxt = useTh ? q.translation.content_th : q.content;
+        stemDiv.innerHTML = (q.title ? `<h3>${renderMath(q.title)}</h3>` : '') +
+          (q.group_context ? `<p class="callout">${renderMath(q.group_context)}</p>` : '') +
+          `<div class="fr-stem-text">${renderRichBody(bodyTxt, q.table_markdown)}</div>` +
+          (q.has_figure ? `<figure><img src="/bff/questions/${Number(q.id)}/figure" alt="รูปประกอบโจทย์" loading="lazy"></figure>` : '');
+      };
 
       let readValue = async () => answers.get(q.id) ?? null;
       let selectMcqByIndex = null;
       const lockedInputs = [];
 
-      if (fmt === 'circuit_sim' && host.StemCircuitSim) {
-        const simMount = el('div', 'paper-circuit-mount');
-        answerBox.append(simMount);
-        const initSpec = (q.canvas_config && typeof q.canvas_config === 'object')
-          ? q.canvas_config
-          : { grid: { cols: 14, rows: 9 }, components: [], wires: [] };
-        const simCtrl = host.StemCircuitSim.mount(simMount, initSpec, {
-          blank: !initSpec.components?.length,
-          autoRun: false,
-          onChange: () => {
-            if (simCtrl.hasWork()) answers.set(q.id, '__circuit__');
+      const renderAnswerWidget = () => {
+        answerBox.replaceChildren();
+        lockedInputs.length = 0;
+        selectMcqByIndex = null;
+
+        if (isEffectivelyDrawn(q)) {
+          const uploadWrap = el('div', 'fr-freehand-box');
+          uploadWrap.append(el('p', 'hint', 'เขียนแสดงวิธีทำบนกระดานฝั่งซ้าย หรือแนบภาพ/PDF ลายมือของข้อนี้:'));
+
+          const openPadBtn = el('button', 'chip-btn', 'เปิดกระดานเขียนวิธีทำฝั่งซ้าย');
+          openPadBtn.type = 'button';
+          openPadBtn.addEventListener('click', () => setSplitState(true, 'canvas'));
+
+          const fileInput = document.createElement('input');
+          fileInput.type = 'file';
+          fileInput.accept = 'image/png,image/jpeg,image/webp,application/pdf';
+          fileInput.setAttribute('aria-label', 'อัปโหลดรูปลายมือหรือ PDF');
+          const fileStatus = el('span', 'hint', '');
+          fileInput.addEventListener('change', () => {
+            const f = fileInput.files?.[0];
+            if (!f) return;
+            uploadedProofs.set(q.id, f);
+            answers.set(q.id, '__file__');
+            fileStatus.textContent = `แนบไฟล์แล้ว: ${f.name}`;
             syncBottomActions();
             renderPalette();
-          }
-        });
-        readValue = async () => (simCtrl.hasWork() ? { input_source: 'canvas_draw', request_id: `fr-${Date.now()}-${q.id}`, ...simCtrl.exportSubmission() } : null);
-      } else if (isDrawn) {
-        const cTools = el('div', 'canvas-tools');
-        const cBoard = document.createElement('canvas');
-        cBoard.setAttribute('aria-label', `กระดานวิธีทำข้อ ${qIdx + 1}`);
-        const cCtrl = host.StemCanvas
-          ? host.StemCanvas.create(cBoard, q.has_figure ? `/bff/questions/${q.id}/figure` : '', () => {
-            if (cCtrl.hasInk()) answers.set(q.id, '__canvas__');
-            syncBottomActions();
-            renderPalette();
-          })
-          : null;
-        if (cCtrl) {
-          cCtrl.settings.paper = q.canvas_preset || 'lined';
-          cCtrl.refresh();
-          for (const [tId, tLbl] of [['pen', 'ปากกา'], ['highlighter', 'ไฮไลท์'], ['line', 'เส้น'], ['arrow', 'ลูกศร'], ['circle', 'วงกลม'], ['text', 'ข้อความ'], ['eraser', 'ยางลบ']]) {
-            const tb = el('button', 'btn-quiet', tLbl);
-            tb.type = 'button';
-            tb.dataset.tool = tId;
-            tb.setAttribute('aria-pressed', String(tId === 'pen'));
-            tb.addEventListener('click', () => {
-              cCtrl.settings.tool = tId;
-              cTools.querySelectorAll('[data-tool]').forEach(b => b.setAttribute('aria-pressed', String(b === tb)));
-            });
-            cTools.append(tb);
-          }
-          const undoB = el('button', 'btn-quiet', 'ย้อน');
-          undoB.type = 'button';
-          undoB.addEventListener('click', () => cCtrl.undo());
-          const clearB = el('button', 'btn-quiet', 'ล้าง');
-          clearB.type = 'button';
-          clearB.addEventListener('click', () => cCtrl.clear());
-          cTools.append(undoB, clearB);
-        }
-        answerBox.append(cTools, cBoard);
+          });
+          uploadWrap.append(openPadBtn, fileInput, fileStatus);
 
-        if (runnerMode === 'practice' && !q.has_rubric) {
-          const sgRow = el('div', 'tools fr-selfgrade-row');
-          sgRow.append(el('span', 'hint', 'ประเมินวิธีทำหลังตรวจเฉลย:'));
-          for (const [vId, vLbl, cls] of [
-            ['correct', 'ทำได้ถูกต้อง', 'primary'],
-            ['partial', 'ถูกบางส่วน', ''],
-            ['wrong', 'ยังไม่ถูก (เก็บ Error Log)', 'btn-quiet']
-          ]) {
-            const b = el('button', cls, vLbl);
-            b.type = 'button';
-            b.addEventListener('click', () => submitSelfGrade(q, vId));
-            sgRow.append(b);
+          if (runnerMode === 'practice' && !q.has_rubric) {
+            const sgRow = el('div', 'tools fr-selfgrade-row');
+            sgRow.append(el('span', 'hint', 'ประเมินวิธีทำหลังตรวจเฉลย:'));
+            for (const [vId, vLbl, cls] of [
+              ['correct', 'ทำได้ถูกต้อง', 'primary'],
+              ['partial', 'ถูกบางส่วน', ''],
+              ['wrong', 'ยังไม่ถูก (เก็บ Error Log)', 'btn-quiet']
+            ]) {
+              const b = el('button', cls, vLbl);
+              b.type = 'button';
+              b.addEventListener('click', () => submitSelfGrade(q, vId));
+              sgRow.append(b);
+            }
+            uploadWrap.append(sgRow);
           }
-          answerBox.append(sgRow);
-        }
+          answerBox.append(uploadWrap);
 
-        readValue = async () => {
-          if (!cCtrl || !cCtrl.hasInk()) return null;
-          return {
-            input_source: 'canvas_draw',
-            request_id: `fr-${Date.now()}-${q.id}`,
-            png_data_url: await cCtrl.toDataURL(),
-            structured_json: cCtrl.exportTelemetry()
+          readValue = async () => {
+            if (uploadedProofs.has(q.id)) return { file: uploadedProofs.get(q.id), input_source: 'file_upload' };
+            const sc = scratches.get(q.id);
+            if (sc?.simCtrl?.hasWork()) {
+              return { input_source: 'canvas_draw', request_id: `fr-${Date.now()}-${q.id}`, ...sc.simCtrl.exportSubmission() };
+            }
+            if (sc?.ctrl?.hasInk()) {
+              return {
+                input_source: 'canvas_draw',
+                request_id: `fr-${Date.now()}-${q.id}`,
+                png_data_url: await sc.ctrl.toDataURL(),
+                structured_json: sc.ctrl.exportTelemetry()
+              };
+            }
+            return null;
           };
-        };
-      } else if (fmt === 'matching' && q.answer_spec?.left_items?.length) {
-        const mGrid = el('div', 'matching-grid');
-        const picks = [];
-        for (const leftItem of q.answer_spec.left_items) {
-          const row = el('div', 'matching-row');
-          const lbl = el('span');
-          lbl.innerHTML = renderMath(leftItem.text);
-          const sel = document.createElement('select');
-          sel.append(new Option('เลือกคู่...', ''));
-          for (const opt of (q.answer_spec.right_items || [])) sel.append(new Option(opt, opt));
-          sel.addEventListener('change', () => {
-            answers.set(q.id, Object.fromEntries(picks.filter(([, s]) => s.value !== '').map(([k, s]) => [k, s.value])));
-            syncBottomActions();
-            renderPalette();
-          });
-          lockedInputs.push(sel);
-          row.append(lbl, sel);
-          mGrid.append(row);
-          picks.push([leftItem.text, sel]);
+          return;
         }
-        answerBox.append(mGrid);
-        readValue = async () => Object.fromEntries(picks.filter(([, s]) => s.value !== '').map(([k, s]) => [k, s.value]));
-      } else if (fmt === 'true_false') {
-        const tfList = el('div', 'fr-choice-list');
-        for (const [val, lbl] of [['true', 'ถูก (True)'], ['false', 'ผิด (False)']]) {
-          const btn = el('button', 'fr-choice');
-          btn.type = 'button';
-          btn.innerHTML = `<span class="fr-choice-key">${val === 'true' ? 'T' : 'F'}</span><span class="fr-choice-label">${esc(lbl)}</span>`;
-          btn.addEventListener('click', () => {
-            if (results.has(q.id) && runnerMode === 'practice') return;
-            answers.set(q.id, val);
-            tfList.querySelectorAll('.fr-choice').forEach(b => b.classList.toggle('is-selected', b === btn));
-            syncBottomActions();
-            renderPalette();
-          });
-          lockedInputs.push(btn);
-          tfList.append(btn);
-        }
-        answerBox.append(tfList);
-      } else if (fmt === 'mcq' || (Array.isArray(q.choices) && q.choices.length >= 2)) {
-        const cList = el('div', 'fr-choice-list');
-        const choiceButtons = [];
-        (q.choices || []).forEach((choiceText, cIdx) => {
-          const letter = LETTERS[cIdx] || String(cIdx + 1);
-          const cleanBody = String(choiceText || '').replace(/^(?:[กขคงจ]|[A-Ea-e]|[1-5])[.)\]:]\s*/, '').trim();
-          const btn = el('button', 'fr-choice');
-          btn.type = 'button';
-          btn.innerHTML = `<span class="fr-choice-key">${esc(letter)}</span><span class="fr-choice-label">${renderMath(cleanBody || choiceText)}</span>`;
-          btn.addEventListener('click', () => {
-            if (results.has(q.id) && runnerMode === 'practice') return;
-            answers.set(q.id, letter);
-            choiceButtons.forEach(b => b.classList.toggle('is-selected', b === btn));
-            syncBottomActions();
-            renderPalette();
-          });
-          lockedInputs.push(btn);
-          choiceButtons.push(btn);
-          cList.append(btn);
-        });
-        selectMcqByIndex = cIdx => {
-          if (choiceButtons[cIdx]) choiceButtons[cIdx].click();
-        };
-        answerBox.append(cList);
-      } else {
-        const shortWrap = el('div', 'fr-short-wrap');
-        const inp = document.createElement('input');
-        inp.type = 'text';
-        inp.className = 'fr-short-input';
-        inp.placeholder = q.answer_spec?.unit ? `พิมพ์คำตอบ (${q.answer_spec.unit}) เช่น 3/4 หรือ 0.75` : 'พิมพ์คำตอบ เช่น 3/4, \\frac{3}{4}, 42...';
-        const preview = el('div', 'fr-math-preview hint', '');
-        const mathBar = el('div', 'chip-row');
-        for (const [snippet, lbl] of [['\\frac{}{}', 'เศษส่วน a/b'], ['\\sqrt{}', 'ราก sqrt'], ['\\pi', 'pi'], ['^{}', 'ยกกำลัง ^']]) {
-          const mb = el('button', 'chip-btn', lbl);
-          mb.type = 'button';
-          mb.addEventListener('click', () => {
-            const start = inp.selectionStart ?? inp.value.length;
-            const end = inp.selectionEnd ?? inp.value.length;
-            inp.value = inp.value.slice(0, start) + snippet + inp.value.slice(end);
-            inp.focus();
-            inp.dispatchEvent(new Event('input'));
-          });
-          mathBar.append(mb);
-        }
-        inp.addEventListener('input', () => {
-          const v = inp.value.trim();
-          if (v) {
-            answers.set(q.id, v);
-            preview.innerHTML = `ตัวอย่างสมการ: ${renderMath(/[$\\]/.test(v) ? v : `$${v}$`)}`;
-          } else {
-            answers.delete(q.id);
-            preview.textContent = '';
+
+        if (fmt === 'matching' && q.answer_spec?.left_items?.length) {
+          const mGrid = el('div', 'matching-grid');
+          const picks = [];
+          for (const leftItem of q.answer_spec.left_items) {
+            const row = el('div', 'matching-row');
+            const lbl = el('span'); lbl.innerHTML = renderMath(leftItem.text);
+            const sel = document.createElement('select');
+            sel.append(new Option('เลือกคู่...', ''));
+            for (const opt of (q.answer_spec.right_items || [])) sel.append(new Option(opt, opt));
+            sel.addEventListener('change', () => {
+              answers.set(q.id, Object.fromEntries(picks.filter(([, s]) => s.value !== '').map(([k, s]) => [k, s.value])));
+              syncBottomActions(); renderPalette();
+            });
+            lockedInputs.push(sel);
+            row.append(lbl, sel);
+            mGrid.append(row);
+            picks.push([leftItem.text, sel]);
           }
-          syncBottomActions();
-          renderPalette();
-        });
-        inp.addEventListener('keydown', e => {
-          if (e.key === 'Enter' && runnerMode === 'practice' && !results.has(q.id)) {
-            e.preventDefault();
-            handleCenterAction();
+          answerBox.append(mGrid);
+          readValue = async () => Object.fromEntries(picks.filter(([, s]) => s.value !== '').map(([k, s]) => [k, s.value]));
+        } else if (fmt === 'true_false') {
+          const tfList = el('div', 'fr-choice-list');
+          for (const [val, lbl] of [['true', 'ถูก (True)'], ['false', 'ผิด (False)']]) {
+            const btn = el('button', 'fr-choice');
+            btn.type = 'button';
+            btn.innerHTML = `<span class="fr-choice-key">${val === 'true' ? 'T' : 'F'}</span><span class="fr-choice-label">${esc(lbl)}</span>`;
+            btn.addEventListener('click', () => {
+              if (results.has(q.id) && runnerMode === 'practice') return;
+              answers.set(q.id, val);
+              tfList.querySelectorAll('.fr-choice').forEach(b => b.classList.toggle('is-selected', b === btn));
+              syncBottomActions(); renderPalette();
+            });
+            lockedInputs.push(btn);
+            tfList.append(btn);
           }
-        });
-        lockedInputs.push(inp);
-        shortWrap.append(inp, mathBar, preview);
-        answerBox.append(shortWrap);
-        readValue = async () => inp.value.trim();
+          answerBox.append(tfList);
+          readValue = async () => answers.get(q.id) ?? null;
+        } else if (fmt === 'mcq' || (Array.isArray(q.choices) && q.choices.length >= 2)) {
+          const cList = el('div', 'fr-choice-list');
+          const choiceButtons = [];
+          const useTh = langModes.get(q.id) === 'th' && Array.isArray(q.translation?.choices_th) && q.translation.choices_th.length;
+          const activeChoices = useTh ? q.translation.choices_th : (q.choices || []);
+          const currentPick = answers.get(q.id);
+          activeChoices.forEach((choiceText, cIdx) => {
+            const letter = LETTERS[cIdx] || String(cIdx + 1);
+            const cleanBody = String(choiceText || '').replace(/^(?:[กขคงจ]|[A-Ea-e]|[1-5])[.)\]:]\s*/, '').trim();
+            const btn = el('button', 'fr-choice' + (currentPick === letter ? ' is-selected' : ''));
+            btn.type = 'button';
+            btn.innerHTML = `<span class="fr-choice-key">${esc(letter)}</span><span class="fr-choice-label">${renderMath(cleanBody || choiceText)}</span>`;
+            btn.addEventListener('click', () => {
+              if (results.has(q.id) && runnerMode === 'practice') return;
+              answers.set(q.id, letter);
+              choiceButtons.forEach(b => b.classList.toggle('is-selected', b === btn));
+              syncBottomActions(); renderPalette();
+            });
+            lockedInputs.push(btn);
+            choiceButtons.push(btn);
+            cList.append(btn);
+          });
+          selectMcqByIndex = cIdx => { if (choiceButtons[cIdx]) choiceButtons[cIdx].click(); };
+          answerBox.append(cList);
+          readValue = async () => answers.get(q.id) ?? null;
+        } else {
+          const shortWrap = el('div', 'fr-short-wrap');
+          const inp = document.createElement('input');
+          inp.type = 'text';
+          inp.className = 'fr-short-input';
+          inp.value = typeof answers.get(q.id) === 'string' && !String(answers.get(q.id)).startsWith('__') ? answers.get(q.id) : '';
+          inp.placeholder = q.answer_spec?.unit ? `พิมพ์คำตอบ (${q.answer_spec.unit}) เช่น 3/4 หรือ 0.75` : 'พิมพ์คำตอบ เช่น 3/4, \\frac{3}{4}, 42...';
+          const preview = el('div', 'fr-math-preview hint', '');
+          if (inp.value) preview.innerHTML = `ตัวอย่างสมการ: ${renderMath(/[$\\]/.test(inp.value) ? inp.value : `$${inp.value}$`)}`;
+          const mathBar = el('div', 'chip-row');
+          for (const [snippet, lbl] of [['\\frac{}{}', 'เศษส่วน a/b'], ['\\sqrt{}', 'ราก sqrt'], ['\\pi', 'pi'], ['^{}', 'ยกกำลัง ^']]) {
+            const mb = el('button', 'chip-btn', lbl);
+            mb.type = 'button';
+            mb.addEventListener('click', () => {
+              const start = inp.selectionStart ?? inp.value.length;
+              const end = inp.selectionEnd ?? inp.value.length;
+              inp.value = inp.value.slice(0, start) + snippet + inp.value.slice(end);
+              inp.focus();
+              inp.dispatchEvent(new Event('input'));
+            });
+            mathBar.append(mb);
+          }
+          inp.addEventListener('input', () => {
+            const v = inp.value.trim();
+            if (v) {
+              answers.set(q.id, v);
+              preview.innerHTML = `ตัวอย่างสมการ: ${renderMath(/[$\\]/.test(v) ? v : `$${v}$`)}`;
+            } else {
+              answers.delete(q.id);
+              preview.textContent = '';
+            }
+            syncBottomActions(); renderPalette();
+          });
+          inp.addEventListener('keydown', e => {
+            if (e.key === 'Enter' && runnerMode === 'practice' && !results.has(q.id)) {
+              e.preventDefault();
+              handleCenterAction();
+            }
+          });
+          lockedInputs.push(inp);
+          shortWrap.append(inp, mathBar, preview);
+          answerBox.append(shortWrap);
+          readValue = async () => inp.value.trim();
+        }
+      };
+
+      trQuestionBtn.addEventListener('click', async () => {
+        if (q.translation?.content_th) {
+          const nextLang = langModes.get(q.id) === 'th' ? 'en' : 'th';
+          langModes.set(q.id, nextLang);
+          trQuestionBtn.textContent = nextLang === 'th' ? 'แสดงต้นฉบับ (EN)' : 'ดูฉบับแปล (ไทย)';
+          renderStemText();
+          renderAnswerWidget();
+          return;
+        }
+        trQuestionBtn.disabled = true;
+        trQuestionBtn.textContent = 'กำลังแปลไทย...';
+        trStatus.textContent = '';
+        try {
+          const trRes = await api(`/questions/${q.id}/translate`, requestOptions('POST', { scope: 'question' }));
+          q.translation = trRes.translation;
+          langModes.set(q.id, 'th');
+          trQuestionBtn.textContent = 'แสดงต้นฉบับ (EN)';
+          trStatus.textContent = trRes.cached ? 'โหลดคำแปลจาก Cache' : `แปลด้วย ${trRes.model || 'AI'}`;
+          renderStemText();
+          renderAnswerWidget();
+        } catch (err) {
+          trQuestionBtn.textContent = 'แปลไทย (ข้อนี้)';
+          trStatus.textContent = message ? message(err) : err.message;
+        } finally {
+          trQuestionBtn.disabled = false;
+        }
+      });
+
+      freehandBtn.addEventListener('click', () => {
+        if (freehandOverride.has(q.id)) {
+          freehandOverride.delete(q.id);
+          freehandBtn.textContent = 'ทำแบบแสดงวิธีทำ (Canvas)';
+          freehandBtn.setAttribute('aria-pressed', 'false');
+        } else {
+          freehandOverride.add(q.id);
+          freehandBtn.textContent = 'โหมดวิธีทำ (เปิดอยู่)';
+          freehandBtn.setAttribute('aria-pressed', 'true');
+          setSplitState(true, 'canvas');
+        }
+        renderAnswerWidget();
+        syncBottomActions();
+      });
+
+      renderStemText();
+      renderAnswerWidget();
+      paneSolve.append(solveTopBar, stemDiv, answerBox, feedbackBox);
+
+      // ---- TAB 2: NOTES & SOLUTION (Lazy Chapter Hub + Stage-2 Solution Translation) ----
+      async function refreshNotesAndSolutionPane() {
+        paneNotes.replaceChildren();
+        const r = results.get(q.id);
+
+        if (runnerMode === 'exam' && !finished) {
+          paneNotes.append(el('div', 'callout', 'โหมดสอบจับเวลาจริง — เฉลยและเนื้อหาประกอบจะปลดล็อกหลังส่งกระดาษคำตอบ'));
+          return;
+        }
+
+        const solBox = el('section', 'callout fr-sol-panel');
+        if (!r) {
+          solBox.append(el('h3', '', 'เฉลยละเอียดประจำข้อ'));
+          solBox.append(el('p', 'hint', 'กดปุ่ม "ตรวจคำตอบ" ด้านล่าง หรือกดปลดล็อกเฉลยเพื่อดูวิธีทำโดยยังไม่บันทึกคะแนน'));
+          const revBtn = el('button', '', 'เปิดดูเฉลยละเอียดเลย (ไม่บันทึกคะแนน)');
+          revBtn.type = 'button';
+          revBtn.addEventListener('click', async () => {
+            revBtn.disabled = true;
+            try {
+              const res = await api(`/questions/${q.id}/self-grade`, requestOptions('POST', { verdict: 'reveal_only', time_spent_sec: timings.get(q.id) || 0 }));
+              results.set(q.id, { status: 'reveal_only', correct_answer: res.correct_answer, explanation: res.explanation, explanation_th: res.explanation_th, solution_diagrams: res.solution_diagrams });
+              paintQuestionFeedback(q, results.get(q.id));
+              refreshNotesAndSolutionPane();
+            } finally { revBtn.disabled = false; }
+          });
+          solBox.append(revBtn);
+        } else {
+          solBox.append(el('h3', '', 'เฉลยละเอียดและวิธีทำ'));
+          if (r.correct_answer) {
+            const ansP = el('p', '');
+            ansP.innerHTML = `คำตอบ: <strong>${renderMath(r.correct_answer)}</strong>`;
+            solBox.append(ansP);
+          }
+
+          const hasSolTh = Boolean(r.explanation_th);
+          if (!solLangModes.has(q.id)) solLangModes.set(q.id, hasSolTh ? 'th' : 'en');
+          const solTools = el('div', 'tools');
+          const trSolBtn = el('button', 'chip-btn', hasSolTh
+            ? (solLangModes.get(q.id) === 'th' ? 'ดูเฉลย EN' : 'ดูเฉลย ไทย')
+            : 'แปลเฉลยเป็นไทย');
+          trSolBtn.type = 'button';
+          if (!r.explanation) trSolBtn.hidden = true;
+          const solStatus = el('span', 'hint', '');
+          solTools.append(trSolBtn, solStatus);
+
+          const solBody = el('div', 'fr-explanation');
+          const paintSolBody = () => {
+            const useTh = solLangModes.get(q.id) === 'th' && r.explanation_th;
+            const txt = useTh ? r.explanation_th : r.explanation;
+            solBody.innerHTML = txt ? renderRichBody(txt) : '<p class="hint">ยังไม่มีคำอธิบายเฉลยในคลัง</p>';
+          };
+          paintSolBody();
+
+          trSolBtn.addEventListener('click', async () => {
+            if (r.explanation_th) {
+              const nextS = solLangModes.get(q.id) === 'th' ? 'en' : 'th';
+              solLangModes.set(q.id, nextS);
+              trSolBtn.textContent = nextS === 'th' ? 'ดูเฉลย EN' : 'ดูเฉลย ไทย';
+              paintSolBody();
+              return;
+            }
+            trSolBtn.disabled = true;
+            trSolBtn.textContent = 'กำลังแปลเฉลย...';
+            try {
+              const trRes = await api(`/questions/${q.id}/translate`, requestOptions('POST', { scope: 'solution' }));
+              r.explanation_th = trRes.translation?.explanation_th || '';
+              if (r.explanation_th) {
+                solLangModes.set(q.id, 'th');
+                trSolBtn.textContent = 'ดูเฉลย EN';
+                solStatus.textContent = trRes.cached ? 'จาก Cache' : `แปลด้วย ${trRes.model || 'AI'}`;
+              }
+              paintSolBody();
+            } catch (err) {
+              trSolBtn.textContent = 'แปลเฉลยเป็นไทย';
+              solStatus.textContent = message ? message(err) : err.message;
+            } finally {
+              trSolBtn.disabled = false;
+            }
+          });
+          solBox.append(solTools, solBody);
+
+          if (Array.isArray(r.solution_diagrams) && r.solution_diagrams.length) {
+            const openSolLab = el('button', 'primary', `เปิด Lab เฉลยฝั่งซ้าย (${r.solution_diagrams.length})`);
+            openSolLab.type = 'button';
+            openSolLab.addEventListener('click', () => setSplitState(true, 'custom'));
+            solBox.append(openSolLab);
+          }
+        }
+        paneNotes.append(solBox);
+
+        // Chapter Heuristics / Textbook Summary (lazy fetched)
+        if (q.stem_chapter_id) {
+          const chBox = el('section', 'callout');
+          chBox.append(el('h3', '', `เทคนิคและสรุปบท (${q.stem_chapter_id})`));
+          const chContent = el('div', '', '');
+          chBox.append(chContent);
+          paneNotes.append(chBox);
+
+          let hubData = chapterHubCache.get(q.stem_chapter_id);
+          if (!hubData) {
+            chContent.textContent = 'กำลังโหลดเทคนิคประจำบท...';
+            try {
+              hubData = await api(`/chapters/${encodeURIComponent(q.stem_chapter_id)}/hub`);
+              chapterHubCache.set(q.stem_chapter_id, hubData);
+            } catch {
+              chContent.textContent = 'ยังโหลดเทคนิคประจำบทไม่ได้';
+              return;
+            }
+          }
+          const items = [];
+          for (const h of (hubData.tutors?.heuristics?.items || []).slice(0, 3)) {
+            items.push(`<div class="fr-mini-note"><strong>${renderMath(h.title)}</strong><div>${renderMath(h.shortcut_rule || '')}</div></div>`);
+          }
+          for (const cr of (hubData.tutors?.crystallization?.items || []).slice(0, 2)) {
+            items.push(`<div class="fr-mini-note"><strong>บันทึกตกผลึก</strong><div>${renderMath(cr.own_mental_model || '')}</div></div>`);
+          }
+          chContent.innerHTML = items.length ? items.join('') : '<p class="hint">ยังไม่มีเทคนิคติวเตอร์ที่เชื่อมกับบทนี้</p>';
+        }
       }
 
-      card.append(answerBox, feedbackBox);
-      const entry = { q, card, fmt, isDrawn, qTimerEl, feedbackBox, readValue, selectMcqByIndex, lockedInputs };
+      // ---- TAB 3: LAB & CONTROLS ----
+      function refreshLabControlsPane() {
+        paneLab.replaceChildren();
+        const intro = el('section', 'callout');
+        intro.innerHTML = '<h3>ควบคุม Lab & พิมพ์สมการทดลอง</h3><p class="hint">เปิดเครื่องมือกราฟ 3 มิติ เรขาคณิต วงจรไฟฟ้า หรือส่งข้อนี้เข้าคิวสร้าง Lab เฉพาะข้อ</p>';
+
+        const quickBtns = el('div', 'tools');
+        for (const [rId, rLbl, targetMode] of [
+          ['custom', 'Lab ประจำข้อ', 'custom'],
+          ['auto', 'Auto-Lab ประจำโจทย์', 'auto'],
+          ['canvas', 'กระดาษทด / วิธีทำ', 'canvas']
+        ]) {
+          if (rId === 'custom' && !(q.diagrams?.length || results.get(q.id)?.solution_diagrams?.length)) continue;
+          const b = el('button', '', rLbl);
+          b.type = 'button';
+          b.addEventListener('click', () => setSplitState(true, targetMode));
+          quickBtns.append(b);
+        }
+        intro.append(quickBtns);
+
+        // Live Custom Function Plotter right into Left Visual Stage
+        const eqForm = el('form', 'filters fr-eq-form');
+        const eqIn = document.createElement('input');
+        eqIn.type = 'text';
+        eqIn.placeholder = 'ลองพล็อตกราฟ เช่น x^2 + a*x + 1 หรือ sin(x)';
+        eqIn.setAttribute('aria-label', 'สมการสำหรับพล็อตบน Lab ฝั่งซ้าย');
+        const eqGo = el('button', 'primary', 'พล็อตบน Stage');
+        eqGo.type = 'submit';
+        eqForm.append(eqIn, eqGo);
+        eqForm.addEventListener('submit', e => {
+          e.preventDefault();
+          const spec = host.StemAutoLab?.buildCustomSpec(eqIn.value, `Plot: ${eqIn.value}`);
+          if (!spec) {
+            eqIn.setCustomValidity('สมการไม่รองรับ (ใช้ x, a, b, c, sin, cos, exp, sqrt)');
+            eqIn.reportValidity();
+            return;
+          }
+          eqIn.setCustomValidity('');
+          splitOpen = true;
+          bodyWrap.classList.add('is-split');
+          visualStage.hidden = false;
+          leftModes.set(q.id, 'auto');
+          renderVisualStage(q, { renderer: 'graph_2d', label: 'Custom Equation Plotter', spec });
+        });
+        intro.append(eqForm);
+
+        const queueActions = el('div', 'tools fr-lab-cta');
+        const genAiBtn = el('button', 'primary', 'สร้าง Lab เข้าข้อนี้ทันที (4-Key AI)');
+        genAiBtn.type = 'button';
+        const qMsg = el('span', 'hint', '');
+        genAiBtn.addEventListener('click', async () => {
+          genAiBtn.disabled = true;
+          genAiBtn.textContent = 'กำลังสร้าง Lab...';
+          qMsg.textContent = '';
+          try {
+            const res = await api(`/lab-queue/${q.id}/generate`, requestOptions('POST', { visibility: 'always' }));
+            if (res.diagram) {
+              q.diagrams = [res.diagram, ...(q.diagrams || [])];
+              q._queuedLab = true;
+              setSplitState(true, 'custom');
+              refreshLabControlsPane();
+              qMsg.textContent = `สร้าง Lab ด้วย ${res.model || 'AI'} เรียบร้อย`;
+            }
+          } catch (err) {
+            genAiBtn.textContent = 'สร้าง Lab เข้าข้อนี้ทันที (4-Key AI)';
+            genAiBtn.disabled = false;
+            qMsg.textContent = message ? message(err) : err.message;
+          }
+        });
+
+        const addQueueBtn = el('button', '', q._queuedLab ? 'อยู่ในคิว Lab แล้ว' : '+ ส่งเข้าคิวทำ Lab');
+        addQueueBtn.type = 'button';
+        addQueueBtn.disabled = Boolean(q._queuedLab);
+        addQueueBtn.addEventListener('click', async () => {
+          await api('/lab-queue', requestOptions('POST', { question_id: q.id, status: 'queued' }));
+          q._queuedLab = true;
+          addQueueBtn.textContent = 'อยู่ในคิว Lab แล้ว';
+          addQueueBtn.disabled = true;
+        });
+
+        queueActions.append(genAiBtn, addQueueBtn);
+        if (openPrompt) {
+          const pbBtn = el('button', '', 'Prompt Bridge (AI ใหญ่)');
+          pbBtn.type = 'button';
+          pbBtn.addEventListener('click', () => openPrompt(q, 'interactive_model'));
+          queueActions.append(pbBtn);
+        }
+        if (openImport) {
+          const impBtn = el('button', '', 'วาง JSON/HTML Lab');
+          impBtn.type = 'button';
+          impBtn.addEventListener('click', () => openImport({ kind: 'diagram', question_id: q.id }));
+          queueActions.append(impBtn);
+        }
+        if (host.__stemCopilot) {
+          const copBtn = el('button', '', 'ถาม STEM Copilot');
+          copBtn.type = 'button';
+          copBtn.addEventListener('click', () => {
+            dialog.close();
+            host.__stemCopilot.setContext(q.stem_chapter_id ? { chapter_id: q.stem_chapter_id } : {}, q.title || 'โจทย์ STEM');
+            host.__stemCopilot.open();
+          });
+          queueActions.append(copBtn);
+        }
+        intro.append(queueActions, qMsg);
+        paneLab.append(intro);
+      }
+
+      switchRightTab(rightTabs.get(q.id));
+      card.append(meta, tabBar, paneSolve, paneNotes, paneLab);
+
+      const entry = {
+        q, card, fmt, qTimerEl, feedbackBox,
+        get readValue() { return readValue; },
+        get selectMcqByIndex() { return selectMcqByIndex; },
+        lockedInputs, renderAnswerWidget, switchRightTab,
+        get isDrawn() { return isEffectivelyDrawn(q); }
+      };
       widgets.set(q.id, entry);
       return entry;
     }
@@ -437,7 +899,7 @@
         statusLabel = 'ส่งเข้าคิวให้ AI Key 3 ตรวจวิธีทำแล้ว';
         toneClass = 'is-partial';
       } else if (res.status === 'reveal_only') {
-        statusLabel = 'เฉลยละเอียด';
+        statusLabel = 'ปลดล็อกเฉลยละเอียดแล้ว (ดูเพิ่มได้ที่แท็บ 2)';
       } else {
         statusLabel = 'ยังไม่ถูก · บันทึกลง Error Log แล้ว';
         toneClass = 'is-wrong';
@@ -453,36 +915,52 @@
       }
       panel.append(head);
 
-      if (res.explanation) {
+      const expText = res.explanation_th || res.explanation;
+      if (expText) {
         const expEl = el('div', 'fr-explanation');
-        expEl.innerHTML = renderRichBody(res.explanation);
+        expEl.innerHTML = renderRichBody(expText);
         panel.append(expEl);
       } else if (!res.correct_answer && res.status !== 'pending') {
         panel.append(el('p', 'hint', 'ข้อนี้ยังไม่มีคำอธิบายเฉลยละเอียดในคลัง'));
       }
 
-      if (Array.isArray(res.solution_diagrams) && res.solution_diagrams.length && host.StemDiagrams) {
-        const dWrap = el('div', 'diagram-list');
-        res.solution_diagrams.forEach(d => host.StemDiagrams.append(dWrap, d, { highlightSolution: true, revealed: true }));
-        panel.append(dWrap);
+      const btnRow = el('div', 'tools');
+      if (res.explanation && !res.explanation_th) {
+        const trBtn = el('button', 'chip-btn', 'แปลเฉลยเป็นไทย');
+        trBtn.type = 'button';
+        trBtn.addEventListener('click', async () => {
+          trBtn.disabled = true;
+          trBtn.textContent = 'กำลังแปลเฉลย...';
+          try {
+            const trRes = await api(`/questions/${q.id}/translate`, requestOptions('POST', { scope: 'solution' }));
+            res.explanation_th = trRes.translation?.explanation_th || '';
+            paintQuestionFeedback(q, res);
+          } catch {
+            trBtn.textContent = 'แปลเฉลยไม่สำเร็จ';
+            trBtn.disabled = false;
+          }
+        });
+        btnRow.append(trBtn);
       }
-
+      if (Array.isArray(res.solution_diagrams) && res.solution_diagrams.length) {
+        const solLabBtn = el('button', 'chip-btn', `เปิด Lab เฉลยฝั่งซ้าย (${res.solution_diagrams.length})`);
+        solLabBtn.type = 'button';
+        solLabBtn.addEventListener('click', () => setSplitState(true, 'custom'));
+        btnRow.append(solLabBtn);
+      }
       if (host.__stemCopilot) {
-        const askBtn = el('button', 'chip-btn', 'ถาม STEM Copilot อธิบายข้อนี้');
+        const askBtn = el('button', 'chip-btn', 'ถาม STEM Copilot');
         askBtn.type = 'button';
         askBtn.addEventListener('click', () => {
           dialog.close();
-          host.__stemCopilot.setContext(
-            q.stem_chapter_id ? { chapter_id: q.stem_chapter_id } : {},
-            q.title || 'โจทย์คณิตศาสตร์'
-          );
+          host.__stemCopilot.setContext(q.stem_chapter_id ? { chapter_id: q.stem_chapter_id } : {}, q.title || 'โจทย์คณิตศาสตร์');
           host.__stemCopilot.open();
           const cinp = document.getElementById('copilot-input');
           if (cinp) cinp.value = `ช่วยอธิบายแนวคิดและจุดสำคัญของโจทย์ข้อนี้ทีละขั้น:\n${(q.content || '').slice(0, 600)}`;
         });
-        panel.append(askBtn);
+        btnRow.append(askBtn);
       }
-
+      if (btnRow.children.length) panel.append(btnRow);
       w.feedbackBox.replaceChildren(panel);
     }
 
@@ -494,13 +972,22 @@
         const val = await w.readValue();
         const tSec = timings.get(q.id) || 0;
         if (w.isDrawn) {
-          if (q.has_rubric && val && typeof val === 'object') {
+          if (q.has_rubric && val && val.file instanceof File) {
+            const nonce = `fr-${Date.now()}-${q.id}`;
+            const subRes = await api(`/questions/${q.id}/freehand?input_source=file_upload`, {
+              method: 'POST',
+              headers: { 'content-type': 'application/octet-stream', 'x-stem-request-id': nonce },
+              body: val.file
+            });
+            results.set(q.id, { status: subRes.submission?.status || 'pending', submission_id: subRes.submission?.id });
+            paintQuestionFeedback(q, results.get(q.id));
+          } else if (q.has_rubric && val && typeof val === 'object' && val.png_data_url) {
             const subRes = await api(`/questions/${q.id}/interactive-submit`, requestOptions('POST', val));
             results.set(q.id, { status: subRes.submission?.status || 'pending', submission_id: subRes.submission?.id });
             paintQuestionFeedback(q, results.get(q.id));
           } else {
             const res = await api(`/questions/${q.id}/self-grade`, requestOptions('POST', { verdict: 'reveal_only', time_spent_sec: tSec }));
-            results.set(q.id, { status: 'reveal_only', correct_answer: res.correct_answer, explanation: res.explanation, solution_diagrams: res.solution_diagrams });
+            results.set(q.id, { status: 'reveal_only', correct_answer: res.correct_answer, explanation: res.explanation, explanation_th: res.explanation_th, solution_diagrams: res.solution_diagrams });
             paintQuestionFeedback(q, results.get(q.id));
           }
         } else {
@@ -515,6 +1002,7 @@
             is_correct: res.is_correct,
             correct_answer: res.correct_answer,
             explanation: res.explanation,
+            explanation_th: res.explanation_th,
             solution_diagrams: res.solution_diagrams
           });
           paintQuestionFeedback(q, results.get(q.id));
@@ -538,6 +1026,7 @@
         is_correct: verdict === 'correct',
         correct_answer: res.correct_answer,
         explanation: res.explanation,
+        explanation_th: res.explanation_th,
         solution_diagrams: res.solution_diagrams
       });
       paintQuestionFeedback(q, results.get(q.id));
@@ -563,14 +1052,15 @@
               is_correct: res.is_correct,
               correct_answer: res.correct_answer,
               explanation: res.explanation,
+              explanation_th: res.explanation_th,
               solution_diagrams: res.solution_diagrams
             });
-          } else if (w.isDrawn && q.has_rubric && val && typeof val === 'object') {
+          } else if (w.isDrawn && q.has_rubric && val && val.png_data_url) {
             const subRes = await api(`/questions/${q.id}/interactive-submit`, requestOptions('POST', val));
             results.set(q.id, { status: subRes.submission?.status || 'pending', submission_id: subRes.submission?.id });
           } else {
             const res = await api(`/questions/${q.id}/self-grade`, requestOptions('POST', { verdict: 'reveal_only', time_spent_sec: tSec }));
-            results.set(q.id, { status: 'unanswered', correct_answer: res.correct_answer, explanation: res.explanation, solution_diagrams: res.solution_diagrams });
+            results.set(q.id, { status: 'unanswered', correct_answer: res.correct_answer, explanation: res.explanation, explanation_th: res.explanation_th, solution_diagrams: res.solution_diagrams });
           }
         }
         finished = true;
@@ -589,7 +1079,7 @@
     }
 
     function renderSummary() {
-      scratchPane.hidden = true;
+      setSplitState(false);
       paletteDrawer.hidden = true;
       foot.hidden = true;
 
@@ -608,7 +1098,6 @@
 
       const pct = questions.length ? Math.round(((correctCount + partialCount * 0.5) / questions.length) * 100) : 0;
       const summary = el('section', 'fr-summary');
-
       const hero = el('div', 'callout');
       hero.innerHTML = `
         <span class="pill-tag">สรุปผลชุดข้อสอบ</span>
@@ -628,8 +1117,7 @@
           dialog.close();
           launchSet({
             set: { ...set, title: `ซ่อมจุดพลาด · ${set.title || ''}`, runner_mode: 'practice' },
-            questions: wrongQs,
-            api, requestOptions, message, onDone, onNextSet
+            questions: wrongQs, api, requestOptions, message, onDone, onNextSet, openPrompt, openImport
           });
         });
         ctaRow.append(retryWrong);
@@ -637,10 +1125,7 @@
       if (onNextSet) {
         const nextSetBtn = el('button', '', `ทำชุดถัดไป (${questions.length} ข้อใหม่)`);
         nextSetBtn.type = 'button';
-        nextSetBtn.addEventListener('click', () => {
-          dialog.close();
-          onNextSet(questions.map(q => q.id));
-        });
+        nextSetBtn.addEventListener('click', () => { dialog.close(); onNextSet(questions.map(q => q.id)); });
         ctaRow.append(nextSetBtn);
       }
       const closeBtn = el('button', 'btn-quiet', 'กลับหน้าคลังข้อสอบ');
@@ -662,11 +1147,12 @@
           meta.append(ansPill);
         }
         const bDiv = el('div');
-        bDiv.innerHTML = `<div>${renderRichBody(q.content, q.table_markdown)}</div>`;
+        bDiv.innerHTML = `<div>${renderRichBody(q.translation?.content_th || q.content, q.table_markdown)}</div>`;
         li.append(meta, bDiv);
-        if (r.explanation) {
+        const solText = r.explanation_th || r.explanation;
+        if (solText) {
           const det = document.createElement('details');
-          det.innerHTML = `<summary>ดูวิธีทำและเฉลย</summary><div class="callout">${renderRichBody(r.explanation)}</div>`;
+          det.innerHTML = `<summary>ดูวิธีทำและเฉลย</summary><div class="callout">${renderRichBody(solText)}</div>`;
           li.append(det);
         }
         list.append(li);
@@ -686,10 +1172,7 @@
         else if (r?.status === 'wrong') btn.classList.add('is-pal-wrong');
         else if (answers.has(q.id)) btn.classList.add('is-pal-answered');
         if (flagged.has(q.id)) btn.classList.add('is-pal-flagged');
-        btn.addEventListener('click', () => {
-          idx = qIdx;
-          renderActive();
-        });
+        btn.addEventListener('click', () => { idx = qIdx; renderActive(); });
         return btn;
       }));
     }
@@ -712,19 +1195,11 @@
     }
 
     async function handleCenterAction() {
-      if (runnerMode === 'exam') {
-        await submitFullExam();
-        return;
-      }
+      if (runnerMode === 'exam') { await submitFullExam(); return; }
       const cur = questions[idx];
-      if (!results.has(cur.id)) {
-        await checkCurrentPractice();
-      } else if (idx < questions.length - 1) {
-        idx += 1;
-        renderActive();
-      } else {
-        renderSummary();
-      }
+      if (!results.has(cur.id)) await checkCurrentPractice();
+      else if (idx < questions.length - 1) { idx += 1; renderActive(); }
+      else renderSummary();
     }
 
     function renderActive() {
@@ -734,11 +1209,11 @@
       const w = buildQuestionCard(q, idx);
       cardHost.replaceChildren(w.card);
       if (results.has(q.id)) paintQuestionFeedback(q, results.get(q.id));
-      if (scratchOpen) {
-        const s = ensureScratch(q);
-        scratchStage.replaceChildren(s.wrap);
-        s.ctrl?.refresh();
-      }
+
+      // Adaptive split-screen: auto-expand ONLY when question has custom always Lab, drawn format, or forceSplit
+      const wantSplit = Boolean(forceSplit || hasCustomAlwaysLab(q) || isEffectivelyDrawn(q));
+      setSplitState(wantSplit, isEffectivelyDrawn(q) && !hasCustomAlwaysLab(q) ? 'canvas' : (hasCustomAlwaysLab(q) ? 'custom' : 'auto'));
+
       renderPalette();
       syncBottomActions();
       stageScroll.scrollTop = 0;
@@ -749,16 +1224,18 @@
       pauseBtn.textContent = paused ? 'เดินเวลาต่อ' : 'พักเวลา';
     });
 
+    labSplitBtn.addEventListener('click', () => {
+      const curQ = questions[idx];
+      const curMode = leftModes.get(curQ?.id) || 'auto';
+      if (splitOpen && curMode !== 'canvas') setSplitState(false);
+      else setSplitState(true, hasCustomAlwaysLab(curQ) ? 'custom' : 'auto');
+    });
+
     scratchBtn.addEventListener('click', () => {
-      scratchOpen = !scratchOpen;
-      scratchBtn.setAttribute('aria-pressed', String(scratchOpen));
-      scratchPane.hidden = !scratchOpen;
-      bodyWrap.classList.toggle('has-scratch', scratchOpen);
-      if (scratchOpen && !finished) {
-        const s = ensureScratch(questions[idx]);
-        scratchStage.replaceChildren(s.wrap);
-        s.ctrl?.refresh();
-      }
+      const curQ = questions[idx];
+      const curMode = leftModes.get(curQ?.id) || 'auto';
+      if (splitOpen && curMode === 'canvas') setSplitState(false);
+      else setSplitState(true, 'canvas');
     });
 
     navToggleBtn.addEventListener('click', () => {
@@ -774,37 +1251,19 @@
       dialog.close();
     });
 
-    prevBtn.addEventListener('click', () => {
-      if (idx > 0) { idx -= 1; renderActive(); }
-    });
-    nextBtn.addEventListener('click', () => {
-      if (idx < questions.length - 1) { idx += 1; renderActive(); }
-    });
-    centerBtn.addEventListener('click', () => {
-      handleCenterAction().catch(() => {});
-    });
+    prevBtn.addEventListener('click', () => { if (idx > 0) { idx -= 1; renderActive(); } });
+    nextBtn.addEventListener('click', () => { if (idx < questions.length - 1) { idx += 1; renderActive(); } });
+    centerBtn.addEventListener('click', () => { handleCenterAction().catch(() => {}); });
 
     function onKeyDown(e) {
       const tag = (e.target?.tagName || '').toLowerCase();
       if (['input', 'textarea', 'select'].includes(tag)) return;
-      if (e.key === 'ArrowLeft' && idx > 0) {
-        e.preventDefault();
-        idx -= 1;
-        renderActive();
-      } else if (e.key === 'ArrowRight' && idx < questions.length - 1) {
-        e.preventDefault();
-        idx += 1;
-        renderActive();
-      } else if (['1', '2', '3', '4', '5'].includes(e.key)) {
-        const w = widgets.get(questions[idx]?.id);
-        w?.selectMcqByIndex?.(Number(e.key) - 1);
-      } else if (e.key.toLowerCase() === 's') {
-        e.preventDefault();
-        scratchBtn.click();
-      } else if (e.key.toLowerCase() === 'n') {
-        e.preventDefault();
-        navToggleBtn.click();
-      }
+      if (e.key === 'ArrowLeft' && idx > 0) { e.preventDefault(); idx -= 1; renderActive(); }
+      else if (e.key === 'ArrowRight' && idx < questions.length - 1) { e.preventDefault(); idx += 1; renderActive(); }
+      else if (['1', '2', '3', '4', '5'].includes(e.key)) widgets.get(questions[idx]?.id)?.selectMcqByIndex?.(Number(e.key) - 1);
+      else if (e.key.toLowerCase() === 's') { e.preventDefault(); scratchBtn.click(); }
+      else if (e.key.toLowerCase() === 'l') { e.preventDefault(); labSplitBtn.click(); }
+      else if (e.key.toLowerCase() === 'n') { e.preventDefault(); navToggleBtn.click(); }
     }
     window.addEventListener('keydown', onKeyDown);
 
@@ -831,7 +1290,7 @@
     renderActive();
   }
 
-  async function renderSetsHub(container, { target = {}, api, requestOptions, message, taxonomy, onRefresh }) {
+  async function renderSetsHub(container, { target = {}, api, requestOptions, message, taxonomy, onRefresh, openPrompt, openImport }) {
     const shell = el('div', 'sets-hub-shell');
     container.replaceChildren(shell);
 
@@ -854,9 +1313,10 @@
       <div class="lp-node-meta">
         <span class="pill-tag">1-Click Smart Set</span>
         <span class="pill-tag is-subtle tabular-num">คลังพร้อมทำ ${Number(rec.total_active || 0).toLocaleString('th-TH')} ข้อ</span>
+        <span class="pill-tag is-subtle tabular-num">แสดงวิธีทำ/พิสูจน์ ${Number(rec.freehand_count || 0).toLocaleString('th-TH')} ข้อ</span>
       </div>
       <h2>จัดชุดฝึกทำทีละข้อแบบ 3PApply</h2>
-      <p class="hint">เลือกบท สนามสอบ หรือระดับความยาก 1.0–10.0 แล้วเริ่มทำทีละข้อพร้อมกระดาษทด เฉลย LaTeX และบันทึกสถิติ Error Log อัตโนมัติ</p>
+      <p class="hint">เลือกบท สนามสอบ หรือระดับความยาก 1.0–10.0 แล้วเริ่มทำทีละข้อพร้อม Split Lab, แปลไทยเฉพาะข้อ, กระดาษทด และบันทึกสถิติ Error Log อัตโนมัติ</p>
     `;
 
     const allChapters = [];
@@ -882,38 +1342,27 @@
       new Option('ทุกรูปแบบโจทย์', ''),
       new Option('ปรนัย (MCQ)', 'mcq'),
       new Option('ตอบสั้น (Short / LaTeX)', 'short'),
-      new Option('พิสูจน์ / กระดานวาด (Freehand)', 'freehand')
+      new Option('แสดงวิธีทำ / พิสูจน์ (Freehand)', 'freehand')
     );
 
-    const wrapField = (lbl, ctrl) => {
-      const f = el('label', '', lbl);
-      f.append(ctrl);
-      return f;
-    };
+    const wrapField = (lbl, ctrl) => { const f = el('label', '', lbl); f.append(ctrl); return f; };
     row1.append(wrapField('บทเรียน', chSel), wrapField('สนามสอบ', contestSel), wrapField('รูปแบบ', modeSel));
 
-    // Difficulty tier pills
     const diffRow = el('div', 'diff-tier-bar');
     for (const [dMin, dMax, lbl] of [
-      ['', '', 'ทุกระดับความยาก'],
-      ['1.0', '3.5', '1.0–3.5 พื้นฐาน'],
-      ['3.6', '5.5', '3.6–5.5 มาตรฐาน'],
-      ['5.6', '7.5', '5.6–7.5 แข่งขัน'],
-      ['7.6', '9.0', '7.6–9.0 สอวน. / AIME'],
-      ['9.1', '10.0', '9.1–10.0 TMO / IMO']
+      ['', '', 'ทุกระดับความยาก'], ['1.0', '3.5', '1.0–3.5 พื้นฐาน'], ['3.6', '5.5', '3.6–5.5 มาตรฐาน'],
+      ['5.6', '7.5', '5.6–7.5 แข่งขัน'], ['7.6', '9.0', '7.6–9.0 สอวน. / AIME'], ['9.1', '10.0', '9.1–10.0 TMO / IMO']
     ]) {
       const b = el('button', 'chip-btn', lbl);
       b.type = 'button';
       b.setAttribute('aria-pressed', String(cfg.diff_min === dMin && cfg.diff_max === dMax));
       b.addEventListener('click', () => {
-        cfg.diff_min = dMin;
-        cfg.diff_max = dMax;
+        cfg.diff_min = dMin; cfg.diff_max = dMax;
         diffRow.querySelectorAll('button').forEach(btn => btn.setAttribute('aria-pressed', String(btn === b)));
       });
       diffRow.append(b);
     }
 
-    // Count + Runner mode + Start CTA
     const optRow = el('div', 'tools');
     const countRow = el('div', 'chip-row');
     for (const cNum of [5, 10, 15, 20]) {
@@ -929,15 +1378,11 @@
     }
 
     const rModeSel = document.createElement('select');
-    rModeSel.append(
-      new Option('โหมดฝึกทีละข้อ + เฉลยทันที', 'practice'),
-      new Option('โหมดสอบจับเวลาจริง', 'exam')
-    );
+    rModeSel.append(new Option('โหมดฝึกทีละข้อ + เฉลยทันที', 'practice'), new Option('โหมดสอบจับเวลาจริง', 'exam'));
     rModeSel.addEventListener('change', () => { cfg.runner_mode = rModeSel.value; });
 
     const unsolCheck = document.createElement('input');
-    unsolCheck.type = 'checkbox';
-    unsolCheck.checked = cfg.unsolved_only;
+    unsolCheck.type = 'checkbox'; unsolCheck.checked = cfg.unsolved_only;
     unsolCheck.addEventListener('change', () => { cfg.unsolved_only = unsolCheck.checked; });
     const unsolLabel = el('label', 'inline-check');
     unsolLabel.append(unsolCheck, document.createTextNode('เฉพาะข้อที่ยังไม่เคยตอบถูก'));
@@ -958,13 +1403,9 @@
         }
         statusMsg.textContent = '';
         launchSet({
-          set: res.set,
-          questions: res.questions,
-          api,
-          requestOptions,
-          message,
-          onDone: onRefresh,
-          onNextSet: prevIds => launchFromPayload({ ...payload, exclude_ids: prevIds })
+          set: res.set, questions: res.questions, api, requestOptions, message,
+          onDone: onRefresh, onNextSet: prevIds => launchFromPayload({ ...payload, exclude_ids: prevIds }),
+          openPrompt, openImport
         });
       } catch (err) {
         statusMsg.textContent = message ? message(err) : err.message;
@@ -991,7 +1432,44 @@
     launcher.append(row1, diffRow, optRow, statusMsg);
     shell.append(launcher);
 
-    // Recommended Error Drill Pack
+    // Proof & Freehand Pack Banner (with 1-click Archive Proof Promoter)
+    const freeBanner = el('section', 'callout');
+    freeBanner.append(
+      el('strong', '', `ฝึกแสดงวิธีทำ / โจทย์พิสูจน์ (Freehand · ${Number(rec.freehand_count || 0).toLocaleString('th-TH')} ข้อ)`),
+      el('p', 'hint', 'เปิดกระดานวาดแสดงวิธีทำหรือแนบรูปลายมือเพื่อฝึกเขียนพิสูจน์ สอวน. / TMO / Olympiad')
+    );
+    const fTools = el('div', 'tools');
+    if (rec.freehand_count > 0) {
+      const goFree = el('button', 'primary', 'ฝึกเขียนวิธีทำ 5 ข้อ');
+      goFree.type = 'button';
+      goFree.addEventListener('click', () => launchFromPayload({
+        title: 'ชุดฝึกเขียนวิธีทำและพิสูจน์',
+        mode: 'freehand',
+        count: 5,
+        runner_mode: 'practice'
+      }));
+      fTools.append(goFree);
+    }
+    const pullProofBtn = el('button', '', 'ดึงโจทย์พิสูจน์จากคลัง 860K (+100 ข้อ)');
+    pullProofBtn.type = 'button';
+    pullProofBtn.addEventListener('click', async () => {
+      pullProofBtn.disabled = true;
+      pullProofBtn.textContent = 'กำลังดึงโจทย์พิสูจน์...';
+      try {
+        const res = await api('/archive/promote-proofs', requestOptions('POST', { limit: 100, chapter_id: chSel.value || '' }));
+        statusMsg.textContent = `เพิ่มโจทย์พิสูจน์เข้าคลังแล้ว ${res.promoted_count} ข้อ`;
+        onRefresh?.();
+        await renderSetsHub(container, { target, api, requestOptions, message, taxonomy, onRefresh, openPrompt, openImport });
+      } catch (err) {
+        statusMsg.textContent = message ? message(err) : err.message;
+        pullProofBtn.textContent = 'ดึงโจทย์พิสูจน์จากคลัง 860K (+100 ข้อ)';
+        pullProofBtn.disabled = false;
+      }
+    });
+    fTools.append(pullProofBtn);
+    freeBanner.append(fTools);
+    shell.append(freeBanner);
+
     if (rec.error_drill_count > 0) {
       const errBanner = el('section', 'callout is-warning');
       errBanner.append(
@@ -1001,16 +1479,12 @@
       const goErr = el('button', 'primary', `เริ่มทบทวนข้อผิด (${Math.min(10, rec.error_drill_count)} ข้อ)`);
       goErr.type = 'button';
       goErr.addEventListener('click', () => launchFromPayload({
-        title: 'ชุดซ่อมข้อผิดพลาด (Error Drill)',
-        error_drill: true,
-        count: Math.min(15, rec.error_drill_count),
-        runner_mode: 'practice'
+        title: 'ชุดซ่อมข้อผิดพลาด (Error Drill)', error_drill: true, count: Math.min(15, rec.error_drill_count), runner_mode: 'practice'
       }));
       errBanner.append(goErr);
       shell.append(errBanner);
     }
 
-    // Contest Packs
     if (rec.contest_packs?.length) {
       const cSection = el('section', '');
       cSection.append(el('h3', '', 'ชุดข้อสอบแนะนำตามสนามแข่งขันและแหล่งข้อสอบ'));
@@ -1042,7 +1516,6 @@
       shell.append(cSection);
     }
 
-    // Chapter Packs
     if (rec.chapter_packs?.length) {
       const chSection = el('section', '');
       chSection.append(el('h3', '', 'ชุดข้อสอบแนะนำตามบทเรียน'));

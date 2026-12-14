@@ -341,5 +341,5 @@
     return frame;
   }
 
-  host.StemDiagrams = { append, verifiedEmbed, RENDERER_LABELS };
+  host.StemDiagrams = { append, mountRenderer, verifiedEmbed, RENDERER_LABELS };
 })(window);

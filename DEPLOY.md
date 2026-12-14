@@ -246,3 +246,60 @@ cd /opt/3pmock
   --promote-core \
   --core-limit 40000
 ```
+
+
+---
+
+## 6. v3.3.0 — Auto-Render LaTeX, Adaptive Split Studio, Lab Potential Queue, 2-Stage Translation & Dynamic Graph
+
+**v3.3.0** upgrades `/opt/3pmock`, `/opt/3pstem`, and `/opt/3papply` (no changes required on `nexus-portal` or `edge-obsidian-hub`):
+
+- **3PMock (`v3.3.0`)**: Repairs raw `\$...\$`, AoPS `\textbf{(A)}` / `cn_k12` MCQ options & real Proof (`freehand`) promotion (`scripts/repair-stem-bank.py` & `POST /api/v1/stem/archive/promote-proofs`), adds cached 2-stage Thai translation (`stem_question_translations`), adds **Lab Potential Queue** (`/lab-queue` + per-question `question_id` diagram attachment), and dynamic graph endpoints (`/hub/graph`, `/hub/graph/links`).
+- **3PSTEM (`v3.3.0`)**: Adaptive Focus Runner (clean centered card expanding into 58% Left Visual Stage + 42% Right 3-Tab Panel), display-time `StemMath` fraction/delimiters normalization, global Auto-Lab + Lab Potential Queue UI (`lab-queue.js` / `auto-lab.js`), and upgraded `Planetary / Neural Net / Obsidian Mesh` overview graph.
+- **3PApply (`v3.3.0` tag / UI separation)**: Fixes broken `<script>` delimiter in `index.html`, upgrades `stem-math.js`, and separates massive bulk imported collections (`NuminaMath` / `>=1000` rows) cleanly from curated sets while linking to `https://stem.tpwork.site`.
+
+### Rebuild on Proxmox (`v3.3.0`)
+
+```bash
+BACKUP_DIR="/root/backups/stem-v3.3.0-$(date +%Y%m%d-%H%M%S)"
+mkdir -p "$BACKUP_DIR"
+[ -f /opt/3pmock/data/3pmock_v5.db ] && cp -a /opt/3pmock/data/3pmock_v5.db "$BACKUP_DIR/3pmock_v5.db"
+[ -f /opt/3pmock/data/numina_archive.db ] && cp -a /opt/3pmock/data/numina_archive.db "$BACKUP_DIR/numina_archive.db"
+
+# 1) 3PMock Back-Office (/opt/3pmock)
+cd /opt/3pmock
+git fetch origin --tags
+git checkout main
+git pull origin main
+docker compose config --quiet
+docker compose up -d --build 3pmock
+
+# 2) Repair already-imported math delimiter / MCQ formatting & promote 1,000 real Proof problems
+docker exec 3pmock-backoffice python3 /app/scripts/repair-stem-bank.py \
+  --active-db /app/data/3pmock_v5.db \
+  --archive-db /app/data/numina_archive.db \
+  --promote-proofs 1000
+
+# 3) Standalone 3PSTEM (/opt/3pstem)
+cd /opt/3pstem
+git fetch origin --tags
+git checkout main
+git pull origin main
+docker compose config --quiet
+docker compose up -d --build 3pstem
+
+# 4) 3PApply (/opt/3papply)
+cd /opt/3papply
+git fetch origin --tags
+git checkout main
+git pull origin main
+docker compose config --quiet
+docker compose up -d --build 3papply
+```
+
+### Verify Health
+
+```bash
+curl -s https://stem.tpwork.site/health && echo
+curl -s http://127.0.0.1:3096/health && echo
+```

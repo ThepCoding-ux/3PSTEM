@@ -58,12 +58,12 @@ test('health, status, widget-sandbox.html and sandbox-libs are served with safe 
   const health = await request(baseUrl, 'GET', '/health');
   assert.equal(health.status, 200);
   assert.equal(health.body.service, '3PSTEM');
-  assert.equal(health.body.version, '3.2.0');
+  assert.equal(health.body.version, '3.3.0');
 
   const status = await request(baseUrl, 'GET', '/api/status');
   assert.equal(status.status, 200);
   assert.equal(status.body.sso, true);
-  assert.equal(status.body.version, '3.2.0');
+  assert.equal(status.body.version, '3.3.0');
   assert.equal(status.body.portal_widget_url, 'https://cdn.nexus.test/public/nexus-noggon.js');
   assert.match(status.headers['content-security-policy'], /script-src 'self' https:\/\/nexus\.test https:\/\/cdn\.nexus\.test/);
 
@@ -145,6 +145,8 @@ test('SSO fails closed, serves Phase 2 & 3 frontend modules behind SSO, and BFF 
     '/js/learning-path.js',
     '/js/exam-arena.js',
     '/js/focus-runner.js',
+    '/js/auto-lab.js',
+    '/js/lab-queue.js',
     '/js/copilot.js',
     '/canvas.js',
     '/diagrams.js',
@@ -168,9 +170,19 @@ test('SSO fails closed, serves Phase 2 & 3 frontend modules behind SSO, and BFF 
     ['POST', '/bff/chat/message', { message: 'hello' }],
     ['POST', '/bff/questions/12/interactive-submit', { png_data_url: 'data:image/png;base64,AA==' }],
     ['POST', '/bff/questions/12/self-grade', { verdict: 'correct' }],
+    ['GET', '/bff/questions/12/translation', undefined],
+    ['POST', '/bff/questions/12/translate', { scope: 'question' }],
     ['PATCH', '/bff/diagrams/9', { visibility: 'solution_only' }],
     ['DELETE', '/bff/diagrams/9', undefined],
     ['GET', '/bff/collections', undefined],
+    ['GET', '/bff/hub/graph', undefined],
+    ['POST', '/bff/hub/graph/links', { source_node: 'math', target_node: 'calculus' }],
+    ['DELETE', '/bff/hub/graph/links/4', undefined],
+    ['GET', '/bff/lab-queue', undefined],
+    ['POST', '/bff/lab-queue', { question_id: 12, status: 'queued' }],
+    ['DELETE', '/bff/lab-queue/12', undefined],
+    ['POST', '/bff/lab-queue/batch-prompt', { question_ids: [12] }],
+    ['POST', '/bff/lab-queue/12/generate', { renderer: 'graph_2d' }],
     ['POST', '/bff/taxonomy/subjects', { name_th: 'ดาราศาสตร์' }],
     ['PATCH', '/bff/taxonomy/subjects/astronomy', { name_th: 'ดาราศาสตร์ขั้นสูง' }],
     ['DELETE', '/bff/taxonomy/subjects/astronomy', undefined],
@@ -181,6 +193,7 @@ test('SSO fails closed, serves Phase 2 & 3 frontend modules behind SSO, and BFF 
     ['GET', '/bff/archive/search?q=modulo', undefined],
     ['GET', '/bff/archive/pull-status', undefined],
     ['POST', '/bff/archive/promote', { ids: [1] }],
+    ['POST', '/bff/archive/promote-proofs', { count: 100 }],
     ['POST', '/bff/archive/pull-hf', { dataset: 'project-numina/NuminaMath-CoT' }],
     ['GET', '/bff/booklets', undefined],
     ['POST', '/bff/booklets', { title: 'POSN 2566' }],

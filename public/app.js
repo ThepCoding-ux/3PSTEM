@@ -38,6 +38,7 @@ const state = {
   tab: 'overview',
   overviewView: 'path',
   labSubjectFilter: '',
+  labSubView: 'queue',
   questionSubView: 'sets',
   generation: 0,
   search: '',
@@ -530,7 +531,58 @@ function editNote(note) {
 // =========================================================================
 // Global Playground (`03 Lab` without a specific chapter selected)
 // =========================================================================
+function launchSingleQuestion(q, extra = {}) {
+  if (!window.StemFocusRunner || !q) return;
+  window.StemFocusRunner.launchSet({
+    set: {
+      title: extra.title || q.stem_chapter_name || q.title || `ข้อ #${q.id}`,
+      runner_mode: 'practice'
+    },
+    questions: [q],
+    api,
+    requestOptions,
+    message,
+    forceSplit: true,
+    openPrompt: typeof openPrompt === 'function' ? openPrompt : undefined,
+    openImport: typeof openImport === 'function' ? openImport : undefined,
+    onDone: () => refreshDashboard().catch(() => {})
+  });
+}
+
 function displayGlobalLab(container) {
+  const modeBar = node('div', '', 'lab-switcher-bar');
+  const mkSubBtn = (key, lbl) => {
+    const b = button(lbl, () => {
+      state.labSubView = key;
+      displayGlobalLab(container);
+    }, 'chip-btn');
+    b.setAttribute('aria-pressed', String((state.labSubView || 'queue') === key));
+    return b;
+  };
+  modeBar.append(
+    mkSubBtn('queue', 'คิวคัดโจทย์ทำ Lab'),
+    mkSubBtn('tools', 'เครื่องมือ Lab กลาง')
+  );
+
+  if ((state.labSubView || 'queue') === 'queue' && window.StemLabQueue) {
+    const queueHost = node('div', '', '');
+    container.replaceChildren(modeBar, queueHost);
+    window.StemLabQueue.render(queueHost, {
+      target: state.target,
+      api,
+      requestOptions,
+      message,
+      taxonomy: state.taxonomy,
+      openImport: typeof openImport === 'function' ? openImport : undefined,
+      openPrompt: typeof openPrompt === 'function' ? openPrompt : undefined,
+      onLaunchQuestion: q => launchSingleQuestion(q),
+      onRefresh: () => refreshDashboard().catch(() => {})
+    }).catch(err => {
+      queueHost.replaceChildren(node('p', message(err), 'hint'));
+    });
+    return;
+  }
+
   const head = node('div', '', 'tools');
   head.append(node('h2', 'STEM Playground · 3D Surface, Physics Sim & Biological Pathways'));
   if (typeof openImport === 'function') {
@@ -584,7 +636,7 @@ function displayGlobalLab(container) {
     labGrid.append(card);
   }
 
-  container.replaceChildren(head, switcher, filterBar, labGrid);
+  container.replaceChildren(modeBar, head, switcher, filterBar, labGrid);
 }
 
 async function displayQuestions(container, generation, before = '') {
@@ -632,6 +684,12 @@ async function displayQuestions(container, generation, before = '') {
     addPractice(q, row);
 
     const rowTools = node('div', '', 'tools');
+    rowTools.append(button('เปิด Split Studio', () => launchSingleQuestion(q)));
+    rowTools.append(button('+ ส่งเข้าคิว Lab', () => {
+      api('/lab-queue', requestOptions('POST', { question_id: q.id, status: 'queued' }))
+        .then(() => message('เพิ่มเข้าคิว Lab แล้ว'))
+        .catch(err => message(err));
+    }));
     if (q.stem_chapter_id) {
       rowTools.append(button('Prompt Bridge (สร้างโมเดล)', () => openPrompt(q, 'interactive_model')));
       rowTools.append(button('นำเข้า HTML Widget', () => openImport({ kind: 'diagram', question_id: q.id })));
@@ -721,6 +779,8 @@ async function reload() {
         requestOptions,
         message,
         taxonomy: state.taxonomy,
+        openPrompt: typeof openPrompt === 'function' ? openPrompt : undefined,
+        openImport: typeof openImport === 'function' ? openImport : undefined,
         onRefresh: () => refreshDashboard().catch(() => {})
       });
     } else if (state.questionSubView === 'papers' && window.StemMockPaper) {
@@ -826,6 +886,8 @@ async function reload() {
                 api,
                 requestOptions,
                 message,
+                openPrompt: typeof openPrompt === 'function' ? openPrompt : undefined,
+                openImport: typeof openImport === 'function' ? openImport : undefined,
                 onDone: () => refreshDashboard().catch(() => {})
               });
             } else {

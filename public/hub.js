@@ -240,6 +240,9 @@ function paintDashboard(data) {
     });
   } else if (window.StemGalaxy && state.taxonomy) {
     window.StemGalaxy.mount(stageMount, {
+      api,
+      requestOptions,
+      message,
       taxonomy: state.taxonomy,
       dashboard: safeData,
       activeTarget: state.target,
@@ -250,6 +253,34 @@ function paintDashboard(data) {
         window.__stemCopilot?.open();
       },
       onOpenCandidates: subjectId => openCandidates(subjectId),
+      onTaxonomyUpdate: nextTaxonomy => applyTaxonomyUpdate(nextTaxonomy),
+      onStartPractice: async opts => {
+        if (!window.StemFocusRunner) return;
+        try {
+          const res = await api('/sets/generate', requestOptions('POST', {
+            count: 10,
+            runner_mode: 'practice',
+            unsolved_only: true,
+            ...opts
+          }));
+          if (!res.questions?.length) {
+            message('ยังไม่มีโจทย์ในหมวดนี้');
+            return;
+          }
+          window.StemFocusRunner.launchSet({
+            set: res.set,
+            questions: res.questions,
+            api,
+            requestOptions,
+            message,
+            openPrompt: typeof openPrompt === 'function' ? openPrompt : undefined,
+            openImport: typeof openImport === 'function' ? openImport : undefined,
+            onDone: () => refreshDashboard().catch(() => {})
+          });
+        } catch (err) {
+          message(err);
+        }
+      },
       onSwitchView: nextView => {
         state.overviewView = nextView;
         paintDashboard(state.dashboard);
@@ -273,6 +304,38 @@ async function loadChapterPanel(container, generation, tab) {
   }
 
   if (tab === 'lab') {
+    const labSwitch = node('div', '', 'lab-switcher-bar');
+    const mkSubBtn = (key, lbl) => {
+      const b = button(lbl, () => {
+        state.labSubView = key;
+        loadChapterPanel(container, generation, 'lab');
+      }, 'chip-btn');
+      b.setAttribute('aria-pressed', String((state.labSubView || 'queue') === key));
+      return b;
+    };
+    labSwitch.append(
+      mkSubBtn('queue', 'คิวคัดโจทย์ทำ Lab (บทนี้)'),
+      mkSubBtn('tools', 'Lab ประจำบท')
+    );
+    container.append(labSwitch);
+
+    if ((state.labSubView || 'queue') === 'queue' && window.StemLabQueue) {
+      const qHost = node('div', '', '');
+      container.append(qHost);
+      window.StemLabQueue.render(qHost, {
+        target,
+        api,
+        requestOptions,
+        message,
+        taxonomy: state.taxonomy,
+        openImport: typeof openImport === 'function' ? openImport : undefined,
+        openPrompt: typeof openPrompt === 'function' ? openPrompt : undefined,
+        onLaunchQuestion: q => typeof launchSingleQuestion === 'function' && launchSingleQuestion(q),
+        onRefresh: () => refreshDashboard().catch(() => {})
+      }).catch(err => qHost.replaceChildren(node('p', message(err), 'hint')));
+      return;
+    }
+
     const head = node('div', '', 'tools');
     head.append(node('h2', 'Lab และโมเดลประจำบท'));
     if (typeof openImport === 'function') {
