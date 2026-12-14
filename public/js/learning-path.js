@@ -145,7 +145,7 @@
       if (nextChapter && onStartPractice && nextChapter.questions > 0) {
         const goBtn = el('button', 'primary');
         goBtn.type = 'button';
-        goBtn.innerHTML = `${icon('play', 15)}<span>เริ่มฝึกทำทันที: ${host.StemMath ? host.StemMath.escape(nextChapter.name_th) : nextChapter.name_th}</span>`;
+        goBtn.innerHTML = `${icon('play', 15)}<span>เลือกชุดฝึกทำ: ${host.StemMath ? host.StemMath.escape(nextChapter.name_th) : nextChapter.name_th}</span>`;
         goBtn.addEventListener('click', () => {
           onStartPractice({ subject_id: nextChapter.subject_id, chapter_id: nextChapter.id, title: `ฝึกทำ · ${nextChapter.name_th}` });
         });
@@ -225,7 +225,7 @@
 
         const actions = el('div', 'lp-actions');
         if (onStartPractice && ch.questions > 0) {
-          const fastBtn = el('button', 'primary', `เริ่มฝึกทำ 10 ข้อ`);
+          const fastBtn = el('button', 'primary', 'เลือกชุดฝึกทำ');
           fastBtn.type = 'button';
           fastBtn.addEventListener('click', () => onStartPractice({ subject_id: ch.subject_id, chapter_id: ch.id, title: `ฝึกทำ · ${ch.name_th}` }));
           actions.append(fastBtn);

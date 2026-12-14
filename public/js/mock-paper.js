@@ -298,8 +298,8 @@
 
       questions.forEach((q, idx) => {
         const card = mk('article', '', 'paper-question-card');
-        const fmt = q.stem_format || q.response_mode || 'mcq';
-        const isDrawn = q.response_mode === 'freehand' || DRAWN_FORMATS.has(fmt);
+        const fmt = window.StemFocusRunner?.questionFormat?.(q) || q.stem_format || q.response_mode || 'mcq';
+        const isDrawn = DRAWN_FORMATS.has(fmt);
 
         const qHead = mk('div', '', 'question-meta');
         qHead.append(
@@ -436,7 +436,7 @@
           answerWrap.append(tfRow);
           hasValue = () => chosen !== '';
           readAnswer = async () => chosen;
-        } else if (q.response_mode === 'mcq') {
+        } else if (fmt === 'mcq') {
           let chosen = '';
           const choiceRow = mk('div', '', 'chip-row');
           (q.choices || []).forEach((_, cIdx) => {
@@ -455,6 +455,7 @@
           readAnswer = async () => chosen;
         } else {
           const inp = document.createElement('input');
+          inp.setAttribute('aria-label', 'คำตอบสั้น ข้อ ' + (idx + 1));
           inp.placeholder = q.answer_spec?.unit ? `พิมพ์คำตอบ (${q.answer_spec.unit})` : 'พิมพ์คำตอบของคุณ';
           inp.addEventListener('input', syncAnswered);
           answerWrap.append(inp);

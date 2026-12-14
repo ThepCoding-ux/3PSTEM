@@ -20,6 +20,15 @@
 
   const LETTERS = ['ก', 'ข', 'ค', 'ง', 'จ'];
 
+  function questionFormat(question) {
+    for (const value of [question.stem_format, question.response_mode, question.question_type]) {
+      if (value === 'short_answer') return 'short';
+      if (value === 'subjective') return 'freehand';
+      if (Object.hasOwn(FORMAT_LABELS, value)) return value;
+    }
+    return question.choices?.length >= 2 ? 'mcq' : 'short';
+  }
+
   function el(tag, cls = '', text = '') {
     const node = document.createElement(tag);
     if (cls) node.className = cls;
@@ -74,7 +83,6 @@
     const rightTabs = new Map(); // q.id -> 'solve' | 'notes' | 'lab'
     const langModes = new Map(); // q.id -> 'th' | 'en'
     const solLangModes = new Map(); // q.id -> 'th' | 'en'
-    const freehandOverride = new Set();
     const chapterHubCache = new Map();
     const uploadedProofs = new Map(); // q.id -> { file, dataUrl }
     let activeLeftInstance = null;
@@ -97,9 +105,8 @@
     const scratchBtn = el('button', 'chip-btn', 'กระดาษทด (S)');
     scratchBtn.type = 'button';
     scratchBtn.setAttribute('aria-pressed', 'false');
-    const navToggleBtn = el('button', 'chip-btn', 'สารบัญข้อ (N)');
+    const navToggleBtn = el('button', 'chip-btn', 'กระดาษคำตอบ');
     navToggleBtn.type = 'button';
-    navToggleBtn.setAttribute('aria-pressed', 'false');
     const exitBtn = el('button', 'btn-quiet', 'ออก');
     exitBtn.type = 'button';
     hudRight.append(counterPill, timerPill, pauseBtn, labSplitBtn, scratchBtn, navToggleBtn, exitBtn);
@@ -107,6 +114,11 @@
 
     const paletteDrawer = el('div', 'fr-palette');
     paletteDrawer.hidden = true;
+    paletteDrawer.id = 'fr-answer-sheet';
+    paletteDrawer.setAttribute('role', 'region');
+    paletteDrawer.setAttribute('aria-label', 'กระดาษคำตอบ');
+    navToggleBtn.setAttribute('aria-expanded', 'false');
+    navToggleBtn.setAttribute('aria-controls', paletteDrawer.id);
 
     // Adaptive Split Body: Centered Single Card OR Left Visual Stage (58%) + Right 3-Tab Panel (42%)
     const bodyWrap = el('div', 'fr-body');
@@ -151,11 +163,7 @@
     };
     dialog.addEventListener('close', cleanup, { once: true });
 
-    const isBaseDrawn = q => {
-      const fmt = q.stem_format || q.response_mode || (q.question_type === 'mcq' ? 'mcq' : (q.question_type === 'subjective' ? 'freehand' : 'short'));
-      return q.response_mode === 'freehand' || DRAWN_FORMATS.has(fmt);
-    };
-    const isEffectivelyDrawn = q => isBaseDrawn(q) || freehandOverride.has(q.id);
+    const isDrawn = q => DRAWN_FORMATS.has(questionFormat(q));
     const hasCustomAlwaysLab = q => Array.isArray(q.diagrams) && q.diagrams.some(d => (d.visibility || 'always') !== 'solution_only');
 
     function ensureScratch(q) {
@@ -166,15 +174,15 @@
       board.setAttribute('aria-label', `กระดาษทดข้อ ${q.id}`);
       const ctrl = host.StemCanvas
         ? host.StemCanvas.create(board, q.has_figure ? `/bff/questions/${q.id}/figure` : '', () => {
-          if (ctrl?.hasInk() && isEffectivelyDrawn(q)) {
-            answers.set(q.id, '__canvas__');
-            syncBottomActions();
-            renderPalette();
-          }
+          if (!ctrl || !isDrawn(q)) return;
+          if (ctrl.hasInk()) answers.set(q.id, '__canvas__');
+          else if (answers.get(q.id) === '__canvas__') answers.delete(q.id);
+          syncBottomActions();
+          renderPalette();
         })
         : null;
       if (ctrl) {
-        ctrl.settings.paper = q.canvas_preset || (isBaseDrawn(q) ? 'lined' : 'dot');
+        ctrl.settings.paper = q.canvas_preset || (isDrawn(q) ? 'lined' : 'dot');
         ctrl.refresh();
         for (const [tId, tLbl] of [['pen', 'ปากกา'], ['highlighter', 'ไฮไลท์'], ['line', 'เส้น'], ['arrow', 'ลูกศร'], ['eraser', 'ยางลบ']]) {
           const tb = el('button', 'btn-quiet', tLbl);
@@ -228,12 +236,12 @@
       const unlocked = results.has(q.id);
       const resDiagrams = unlocked ? (results.get(q.id)?.solution_diagrams || []) : [];
       const qDiagrams = [...(q.diagrams || []), ...resDiagrams];
-      const fmt = q.stem_format || q.response_mode || '';
+      const fmt = questionFormat(q);
 
       let mode = leftModes.get(q.id);
       if (!mode) {
         if (qDiagrams.length) mode = 'custom';
-        else if (isEffectivelyDrawn(q)) mode = 'canvas';
+        else if (isDrawn(q)) mode = 'canvas';
         else mode = 'auto';
         leftModes.set(q.id, mode);
       }
@@ -242,7 +250,7 @@
       const modeChoices = [];
       if (qDiagrams.length) modeChoices.push(['custom', `Lab ประจำข้อ (${qDiagrams.length})`]);
       modeChoices.push(['auto', 'เครื่องมือช่วยคิด (Auto)']);
-      modeChoices.push(['canvas', isEffectivelyDrawn(q) ? 'กระดาษแสดงวิธีทำ' : 'กระดาษทด (Canvas)']);
+      modeChoices.push(['canvas', isDrawn(q) ? 'กระดาษแสดงวิธีทำ' : 'กระดาษทด (Canvas)']);
 
       for (const [mId, mLbl] of modeChoices) {
         const b = el('button', 'chip-btn', mLbl);
@@ -287,7 +295,7 @@
         }
         vsMount.append(wrap);
       } else if (mode === 'canvas') {
-        if (fmt === 'circuit_sim' && host.StemCircuitSim && !freehandOverride.has(q.id)) {
+        if (fmt === 'circuit_sim' && host.StemCircuitSim) {
           const initSpec = (q.canvas_config && typeof q.canvas_config === 'object')
             ? q.canvas_config
             : { grid: { cols: 14, rows: 9 }, components: [], wires: [] };
@@ -332,7 +340,7 @@
     function buildQuestionCard(q, qIdx) {
       if (widgets.has(q.id)) return widgets.get(q.id);
       const card = el('article', 'fr-card');
-      const fmt = q.stem_format || q.response_mode || (q.question_type === 'mcq' ? 'mcq' : (q.question_type === 'subjective' ? 'freehand' : 'short'));
+      const fmt = questionFormat(q);
 
       const meta = el('div', 'fr-card-meta');
       const mLeft = el('div', 'question-meta');
@@ -395,16 +403,15 @@
         : 'แปลไทย (ข้อนี้)');
       trQuestionBtn.type = 'button';
 
-      const freehandBtn = el('button', 'chip-btn', freehandOverride.has(q.id) ? 'โหมดวิธีทำ (เปิดอยู่)' : 'ทำแบบแสดงวิธีทำ (Canvas)');
-      freehandBtn.type = 'button';
-      freehandBtn.setAttribute('aria-pressed', String(isEffectivelyDrawn(q)));
-      if (isBaseDrawn(q)) freehandBtn.hidden = true;
-
-      const trStatus = el('span', 'hint', '');
-      solveTopBar.append(trQuestionBtn, freehandBtn, trStatus);
+      const trStatus = el('span', 'hint');
+      solveTopBar.append(trQuestionBtn, trStatus);
 
       const stemDiv = el('div', 'fr-stem');
       const answerBox = el('div', 'fr-answer-box');
+      const answerTitle = el('h4', 'fr-answer-title', 'คำตอบ · ' + FORMAT_LABELS[fmt]);
+      answerTitle.id = 'fr-answer-' + q.id;
+      answerBox.setAttribute('role', 'group');
+      answerBox.setAttribute('aria-labelledby', answerTitle.id);
       const feedbackBox = el('div', 'fr-feedback');
       feedbackBox.hidden = true;
 
@@ -422,11 +429,11 @@
       const lockedInputs = [];
 
       const renderAnswerWidget = () => {
-        answerBox.replaceChildren();
+        answerBox.replaceChildren(answerTitle);
         lockedInputs.length = 0;
         selectMcqByIndex = null;
 
-        if (isEffectivelyDrawn(q)) {
+        if (isDrawn(q)) {
           const uploadWrap = el('div', 'fr-freehand-box');
           uploadWrap.append(el('p', 'hint', 'เขียนแสดงวิธีทำบนกระดานฝั่งซ้าย หรือแนบภาพ/PDF ลายมือของข้อนี้:'));
 
@@ -523,22 +530,27 @@
           }
           answerBox.append(tfList);
           readValue = async () => answers.get(q.id) ?? null;
-        } else if (fmt === 'mcq' || (Array.isArray(q.choices) && q.choices.length >= 2)) {
+        } else if (fmt === 'mcq') {
           const cList = el('div', 'fr-choice-list');
           const choiceButtons = [];
           const useTh = langModes.get(q.id) === 'th' && Array.isArray(q.translation?.choices_th) && q.translation.choices_th.length;
           const activeChoices = useTh ? q.translation.choices_th : (q.choices || []);
           const currentPick = answers.get(q.id);
+          if (!activeChoices.length) cList.append(el('p', 'hint', 'ข้อนี้ยังไม่มีตัวเลือกในคลัง'));
           activeChoices.forEach((choiceText, cIdx) => {
             const letter = LETTERS[cIdx] || String(cIdx + 1);
             const cleanBody = String(choiceText || '').replace(/^(?:[กขคงจ]|[A-Ea-e]|[1-5])[.)\]:]\s*/, '').trim();
             const btn = el('button', 'fr-choice' + (currentPick === letter ? ' is-selected' : ''));
             btn.type = 'button';
+            btn.setAttribute('aria-pressed', String(currentPick === letter));
             btn.innerHTML = `<span class="fr-choice-key">${esc(letter)}</span><span class="fr-choice-label">${renderMath(cleanBody || choiceText)}</span>`;
             btn.addEventListener('click', () => {
               if (results.has(q.id) && runnerMode === 'practice') return;
               answers.set(q.id, letter);
-              choiceButtons.forEach(b => b.classList.toggle('is-selected', b === btn));
+              choiceButtons.forEach(b => {
+                b.classList.toggle('is-selected', b === btn);
+                b.setAttribute('aria-pressed', String(b === btn));
+              });
               syncBottomActions(); renderPalette();
             });
             lockedInputs.push(btn);
@@ -553,6 +565,7 @@
           const inp = document.createElement('input');
           inp.type = 'text';
           inp.className = 'fr-short-input';
+          inp.setAttribute('aria-label', 'คำตอบสั้น ข้อ ' + (qIdx + 1));
           inp.value = typeof answers.get(q.id) === 'string' && !String(answers.get(q.id)).startsWith('__') ? answers.get(q.id) : '';
           inp.placeholder = q.answer_spec?.unit ? `พิมพ์คำตอบ (${q.answer_spec.unit}) เช่น 3/4 หรือ 0.75` : 'พิมพ์คำตอบ เช่น 3/4, \\frac{3}{4}, 42...';
           const preview = el('div', 'fr-math-preview hint', '');
@@ -620,21 +633,6 @@
         } finally {
           trQuestionBtn.disabled = false;
         }
-      });
-
-      freehandBtn.addEventListener('click', () => {
-        if (freehandOverride.has(q.id)) {
-          freehandOverride.delete(q.id);
-          freehandBtn.textContent = 'ทำแบบแสดงวิธีทำ (Canvas)';
-          freehandBtn.setAttribute('aria-pressed', 'false');
-        } else {
-          freehandOverride.add(q.id);
-          freehandBtn.textContent = 'โหมดวิธีทำ (เปิดอยู่)';
-          freehandBtn.setAttribute('aria-pressed', 'true');
-          setSplitState(true, 'canvas');
-        }
-        renderAnswerWidget();
-        syncBottomActions();
       });
 
       renderStemText();
@@ -876,7 +874,7 @@
         get readValue() { return readValue; },
         get selectMcqByIndex() { return selectMcqByIndex; },
         lockedInputs, renderAnswerWidget, switchRightTab,
-        get isDrawn() { return isEffectivelyDrawn(q); }
+        get isDrawn() { return isDrawn(q); }
       };
       widgets.set(q.id, entry);
       return entry;
@@ -1163,18 +1161,35 @@
     }
 
     function renderPalette() {
-      paletteDrawer.replaceChildren(...questions.map((q, qIdx) => {
-        const r = results.get(q.id);
-        const btn = el('button', 'chip-btn tabular-num fr-pal-btn', String(qIdx + 1));
+      const heading = el('strong', 'fr-sheet-title', 'กระดาษคำตอบ · ตอบแล้ว ' + answers.size + ' / ' + questions.length + ' ข้อ');
+      const list = el('div', 'fr-sheet-rows');
+      for (const [qIdx, q] of questions.entries()) {
+        const result = results.get(q.id);
+        const fmt = questionFormat(q);
+        const answer = answers.get(q.id);
+        const response = answer === '__canvas__' ? 'เขียนแล้ว' : answer === '__file__' ? 'แนบไฟล์แล้ว'
+          : answer === 'true' && fmt === 'true_false' ? 'ถูก' : answer === 'false' && fmt === 'true_false' ? 'ผิด'
+          : typeof answer === 'string' ? answer : answer ? 'เลือกคำตอบแล้ว' : 'ยังไม่ตอบ';
+        const btn = el('button', 'chip-btn fr-pal-btn');
         btn.type = 'button';
+        btn.append(el('strong', 'tabular-num', 'ข้อ ' + (qIdx + 1)), el('span', '', FORMAT_LABELS[fmt]), el('span', 'fr-sheet-response', response));
         btn.setAttribute('aria-pressed', String(qIdx === idx));
-        if (r?.is_correct || r?.status === 'correct') btn.classList.add('is-pal-correct');
-        else if (r?.status === 'wrong') btn.classList.add('is-pal-wrong');
+        if (result?.is_correct || result?.status === 'correct') btn.classList.add('is-pal-correct');
+        else if (result?.status === 'wrong') btn.classList.add('is-pal-wrong');
         else if (answers.has(q.id)) btn.classList.add('is-pal-answered');
         if (flagged.has(q.id)) btn.classList.add('is-pal-flagged');
-        btn.addEventListener('click', () => { idx = qIdx; renderActive(); });
-        return btn;
-      }));
+        btn.addEventListener('click', () => {
+          idx = qIdx;
+          paletteOpen = false;
+          paletteDrawer.hidden = true;
+          navToggleBtn.setAttribute('aria-expanded', 'false');
+          renderActive();
+          widgets.get(q.id)?.switchRightTab('solve');
+          navToggleBtn.focus();
+        });
+        list.append(btn);
+      }
+      paletteDrawer.replaceChildren(heading, list);
     }
 
     function syncBottomActions() {
@@ -1211,8 +1226,8 @@
       if (results.has(q.id)) paintQuestionFeedback(q, results.get(q.id));
 
       // Adaptive split-screen: auto-expand ONLY when question has custom always Lab, drawn format, or forceSplit
-      const wantSplit = Boolean(forceSplit || hasCustomAlwaysLab(q) || isEffectivelyDrawn(q));
-      setSplitState(wantSplit, isEffectivelyDrawn(q) && !hasCustomAlwaysLab(q) ? 'canvas' : (hasCustomAlwaysLab(q) ? 'custom' : 'auto'));
+      const wantSplit = Boolean(forceSplit || hasCustomAlwaysLab(q) || isDrawn(q));
+      setSplitState(wantSplit, isDrawn(q) && !hasCustomAlwaysLab(q) ? 'canvas' : (hasCustomAlwaysLab(q) ? 'custom' : 'auto'));
 
       renderPalette();
       syncBottomActions();
@@ -1240,7 +1255,7 @@
 
     navToggleBtn.addEventListener('click', () => {
       paletteOpen = !paletteOpen;
-      navToggleBtn.setAttribute('aria-pressed', String(paletteOpen));
+      navToggleBtn.setAttribute('aria-expanded', String(paletteOpen));
       paletteDrawer.hidden = !paletteOpen;
     });
 
@@ -1316,7 +1331,7 @@
       contest_name: '',
       diff_min: '',
       diff_max: '',
-      mode: '',
+      mode: 'mcq',
       q: '',
       count: 10,
       runner_mode: 'practice',
@@ -1330,8 +1345,7 @@
         <span class="pill-tag is-subtle tabular-num">คลังพร้อมทำ ${Number(rec.total_active || 0).toLocaleString('th-TH')} ข้อ</span>
         <span class="pill-tag is-subtle tabular-num">แสดงวิธีทำ/พิสูจน์ ${Number(rec.freehand_count || 0).toLocaleString('th-TH')} ข้อ</span>
       </div>
-      <h2>จัดชุดฝึกทำทีละข้อแบบ 3PApply</h2>
-      <p class="hint">เลือกบท ชุดข้อสอบ 3PMock สนามสอบ หรือระดับความยาก 1.0–10.0 แล้วเริ่มทำทีละข้อพร้อม Split Lab, แปลไทยเฉพาะข้อ, กระดาษทด และบันทึกสถิติ Error Log อัตโนมัติ</p>
+      <h2>เลือกชุดฝึกทำหรือสอบจับเวลา</h2>
     `;
 
     const allChapters = [];
@@ -1366,14 +1380,16 @@
 
     const modeSel = document.createElement('select');
     modeSel.append(
-      new Option('ทุกรูปแบบโจทย์', ''),
-      new Option('ปรนัย (MCQ)', 'mcq'),
-      new Option('ตอบสั้น (Short / LaTeX)', 'short'),
-      new Option('แสดงวิธีทำ / พิสูจน์ (Freehand)', 'freehand')
+      new Option('ปรนัย (เลือกช้อยส์)', 'mcq'),
+      new Option('คำตอบสั้น', 'short'),
+      new Option('แสดงวิธีทำ / พิสูจน์', 'freehand'),
+      new Option('คละรูปแบบ', '')
     );
+    modeSel.value = cfg.mode;
+    modeSel.setAttribute('aria-label', 'รูปแบบคำตอบ');
 
     const wrapField = (lbl, ctrl) => { const f = el('label', '', lbl); f.append(ctrl); return f; };
-    row1.append(wrapField('บทเรียน', chSel), wrapField('ชุดข้อสอบ 3PMock', colSel), wrapField('สนามสอบ', contestSel), wrapField('รูปแบบ', modeSel));
+    row1.append(wrapField('บทเรียน', chSel), wrapField('ชุดข้อสอบ 3PMock', colSel), wrapField('สนามสอบ', contestSel));
 
     const diffRow = el('div', 'diff-tier-bar');
     for (const [dMin, dMax, lbl] of [
@@ -1405,6 +1421,7 @@
     }
 
     const rModeSel = document.createElement('select');
+    rModeSel.setAttribute('aria-label', 'วิธีทำชุดข้อสอบ');
     rModeSel.append(new Option('โหมดฝึกทีละข้อ + เฉลยทันที', 'practice'), new Option('โหมดสอบจับเวลาจริง', 'exam'));
     rModeSel.addEventListener('change', () => { cfg.runner_mode = rModeSel.value; });
 
@@ -1465,7 +1482,9 @@
     startBtn.addEventListener('click', () => launchFromPayload(buildPayload(false)));
     saveStartBtn.addEventListener('click', () => launchFromPayload(buildPayload(true)));
 
-    optRow.append(countRow, rModeSel, unsolLabel, startBtn, saveStartBtn);
+    const answerOptions = el('div', 'upload-controls');
+    answerOptions.append(wrapField('รูปแบบคำตอบ', modeSel), wrapField('วิธีทำชุดข้อสอบ', rModeSel));
+    optRow.append(countRow, unsolLabel, startBtn, saveStartBtn);
     if (cfg.chapter_id || cfg.subtopic_id || cfg.collection_id || cfg.subject_id) {
       const activeBar = el('div', 'active-filter-bar');
       const lbls = [];
@@ -1487,7 +1506,7 @@
       activeBar.append(el('span', 'pill-tag', `กำลังกรอง: ${lbls.join(' · ')}`), clearBtn);
       launcher.append(activeBar);
     }
-    launcher.append(row1, diffRow, optRow, statusMsg);
+    launcher.append(answerOptions, row1, diffRow, optRow, statusMsg);
     shell.append(launcher);
 
     // Proof & Freehand Pack Banner (with 1-click Archive Proof Promoter)
@@ -1639,5 +1658,5 @@
     }
   }
 
-  host.StemFocusRunner = { launchSet, renderSetsHub };
+  host.StemFocusRunner = { launchSet, renderSetsHub, questionFormat };
 })(window);

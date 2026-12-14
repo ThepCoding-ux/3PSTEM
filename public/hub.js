@@ -242,7 +242,7 @@ function paintDashboard(data) {
       dashboard: safeData,
       activeTarget: state.target,
       onSelectChapter: (target, nextTab) => choose(target, {}, nextTab),
-      onStartPractice: opts => (typeof startQuickPractice === 'function' ? startQuickPractice(opts) : choose(opts || {}, {}, 'questions')),
+      onStartPractice: ({ subject_id, chapter_id, subtopic_id }) => openPracticeSetup({ subject_id, chapter_id, subtopic_id }, ''),
       onOpenArena: () => {
         state.questionSubView = 'arena';
         choose({}, {}, 'questions');
@@ -269,7 +269,7 @@ function paintDashboard(data) {
       },
       onOpenCandidates: subjectId => openCandidates(subjectId),
       onTaxonomyUpdate: nextTaxonomy => applyTaxonomyUpdate(nextTaxonomy),
-      onStartPractice: opts => (typeof startQuickPractice === 'function' ? startQuickPractice(opts) : choose(opts || {}, {}, 'questions')),
+      onStartPractice: ({ subject_id, chapter_id, subtopic_id }) => openPracticeSetup({ subject_id, chapter_id, subtopic_id }, ''),
       onSwitchView: nextView => {
         state.overviewView = nextView;
         paintDashboard(state.dashboard);

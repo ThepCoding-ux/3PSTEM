@@ -491,8 +491,8 @@ function addPractice(q, row) {
   const group = node('section', '', 'practice');
   row.append(group);
 
-  const fmt = q.stem_format || q.response_mode || 'mcq';
-  const isDrawn = q.response_mode === 'freehand' || DRAWN_SET.has(fmt);
+  const fmt = window.StemFocusRunner?.questionFormat?.(q) || q.stem_format || q.response_mode || 'mcq';
+  const isDrawn = DRAWN_SET.has(fmt);
 
   if (isDrawn) {
     const tools = node('div', '', 'tools');
@@ -531,7 +531,7 @@ function addPractice(q, row) {
       form.className = 'tools';
       form.append(sel);
       readAnswer = () => sel.value;
-    } else if (q.response_mode === 'mcq') {
+    } else if (fmt === 'mcq') {
       const sel = document.createElement('select');
       sel.required = true;
       sel.append(new Option('เลือกคำตอบ', ''));

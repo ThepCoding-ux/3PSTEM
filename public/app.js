@@ -243,6 +243,10 @@ function choose(target, filters = {}, nextTab = null) {
   if (state.tab === 'notes') refreshUploads().catch(() => {});
 }
 
+function openPracticeSetup(target = state.target, collectionId = state.collectionId) {
+  choose(target, { collection_id: collectionId, subview: 'sets' }, 'questions');
+}
+
 async function startQuickPractice(opts = {}) {
   const subId = opts.subtopic_id ?? state.target.subtopic_id ?? '';
   const chapId = opts.chapter_id ?? state.target.chapter_id ?? '';
@@ -262,6 +266,7 @@ async function startQuickPractice(opts = {}) {
     subtopic_id: subId,
     collection_id: colId,
     contest_name: opts.contest_name || '',
+    mode: opts.mode || '',
     count,
     runner_mode: opts.runner_mode || 'practice',
     title: opts.title || $('chapter')?.textContent || 'ชุดฝึกทำด่วน STEM',
@@ -274,7 +279,7 @@ async function startQuickPractice(opts = {}) {
     }
     if (!res.questions?.length) {
       if (statusEl) statusEl.textContent = 'ยังไม่มีข้อสอบที่พร้อมทำในหมวดนี้ — เปิดหน้าจัดชุดหรือคลังกลางเพื่อดึงโจทย์';
-      choose({ subject_id: subjRaw, chapter_id: chapId, subtopic_id: subId }, { collection_id: colId, subview: 'sets' }, 'questions');
+      openPracticeSetup({ subject_id: subjRaw, chapter_id: chapId, subtopic_id: subId }, colId);
       return;
     }
     if (statusEl) statusEl.textContent = '';
@@ -741,7 +746,6 @@ function launchSingleQuestion(q, extra = {}) {
     api,
     requestOptions,
     message,
-    forceSplit: true,
     openPrompt: typeof openPrompt === 'function' ? openPrompt : undefined,
     openImport: typeof openImport === 'function' ? openImport : undefined,
     onDone: () => refreshDashboard().catch(() => {})
@@ -910,7 +914,7 @@ async function displayQuestions(container, generation, before = '', signal = und
     addPractice(q, row);
 
     const rowTools = node('div', '', 'tools');
-    rowTools.append(button('เปิด Split Studio', () => launchSingleQuestion(q)));
+    rowTools.append(button('ทำข้อนี้', () => launchSingleQuestion(q)));
     rowTools.append(button('+ ส่งเข้าคิว Lab', () => {
       api('/lab-queue', requestOptions('POST', { question_id: q.id, status: 'queued' }))
         .then(() => { $('status').textContent = 'เพิ่มเข้าคิว Lab แล้ว'; })
@@ -1008,7 +1012,7 @@ async function reload() {
     } else if (state.tab === 'questions') {
       const subBar = node('div', '', 'tools subview-switch');
       for (const [vid, vLabel] of [
-        ['sets', 'จัดชุดฝึกทำ (Focus)'],
+        ['sets', 'เริ่มทำโจทย์'],
         ['arena', 'สนามสอบ PDF'],
         ['archive', 'คลังข้อสอบกลาง (800K+)'],
         ['papers', 'ชุดข้อสอบที่บันทึกไว้'],
@@ -1281,7 +1285,7 @@ $('tax-add-subject')?.addEventListener('click', () => {
   });
 });
 
-$('hub-practice-now')?.addEventListener('click', () => startQuickPractice({}));
+$('hub-practice-now')?.addEventListener('click', () => openPracticeSetup());
 
 $('tax-show-empty')?.addEventListener('click', el => {
   state.showEmptyTopics = !state.showEmptyTopics;

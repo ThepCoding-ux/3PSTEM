@@ -559,6 +559,17 @@ h3 {
   gap: 8px;
   flex-wrap: wrap;
 }
+.hub-authoring > summary {
+  cursor: pointer;
+  color: var(--secondary);
+  padding: 8px 0;
+}
+.hub-authoring[open] {
+  width: 100%;
+}
+.hub-authoring > .tools {
+  padding-top: 6px;
+}
 .hint, #status, #upload-status {
   color: var(--muted);
   font-size: 13px;
@@ -1888,19 +1899,31 @@ body[data-focus-runner="1"] #nexus-noggon-root {
 }
 
 .fr-palette {
-  display: flex;
-  flex-wrap: wrap;
-  gap: 8px;
+  max-height: min(32vh, 260px);
+  overflow-y: auto;
   padding: 10px 20px;
   background: var(--raised);
   border-bottom: 1px solid var(--border);
 }
-
-.fr-pal-btn {
-  min-width: 36px;
-  justify-content: center;
+.fr-sheet-title { display: block; margin-bottom: 8px; }
+.fr-sheet-rows {
+  display: grid;
+  grid-template-columns: repeat(auto-fit, minmax(min(100%, 165px), 1fr));
+  gap: 8px;
 }
-
+.fr-sheet-rows .fr-pal-btn {
+  display: grid;
+  grid-template-columns: auto 1fr;
+  gap: 2px 8px;
+  text-align: left;
+}
+.fr-sheet-response {
+  grid-column: 1 / -1;
+  min-width: 0;
+  overflow-wrap: anywhere;
+  font-weight: 400;
+}
+.fr-answer-title { margin: 0 0 8px; }
 .fr-pal-btn.is-pal-correct { border-color: var(--positive); color: var(--positive); }
 .fr-pal-btn.is-pal-wrong { border-color: var(--negative); color: var(--negative); }
 .fr-pal-btn.is-pal-answered { border-color: var(--accent); }
