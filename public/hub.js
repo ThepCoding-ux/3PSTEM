@@ -350,7 +350,12 @@ async function loadChapterPanel(container, generation, tab) {
     container.append(head);
 
     const starters = window.StemStarterLabs ? window.StemStarterLabs.forChapter(target.chapter_id) : [];
-    const combined = [...data.diagrams, ...starters];
+    const importedId = String(state.importedDiagramId || '');
+    state.importedDiagramId = null;
+    const imported = data.diagrams.find(diagram => String(diagram.id) === importedId);
+    const combined = imported
+      ? [imported, ...data.diagrams.filter(diagram => diagram !== imported), ...starters]
+      : [...data.diagrams, ...starters];
     if (!combined.length) container.append(node('p', 'บทนี้ยังไม่มีแผนภาพ', 'hint'));
 
     const labList = node('div', '', 'hub-lab');
@@ -359,7 +364,8 @@ async function loadChapterPanel(container, generation, tab) {
       if (diagram.question_title) tile.append(node('p', diagram.question_title, 'hint'));
       StemDiagrams.append(tile, diagram, {
         canManage: !diagram.starter && Boolean(engineInfo?.is_admin),
-        viewport: true,
+        viewport: diagram !== imported,
+        eager: diagram === imported,
         onVisibilityChange: async (diag, vis) => {
           await api('/diagrams/' + diag.id, requestOptions('PATCH', { visibility: vis }));
         },
@@ -649,12 +655,36 @@ function openPrompt(question, defaultPreset = '') {
 // =========================================================================
 // Importer: Supports Questions/Notes AND Sandboxed Interactive HTML / Diagrams
 // =========================================================================
+function normalizeExternalImport(input, { diagramMode = false, title = '', questionId = '', visibility = 'always' } = {}) {
+  const raw = input.trim();
+  const fence = /(?:^|\n)[\t ]*```(html|json)?[\t ]*\r?\n([\s\S]+?)\r?\n[\t ]*```(?=\s|$)/i;
+  const block = /^[\[{]|^Model:/i.test(raw) ? null : fence.exec(raw);
+  const source = block ? block[2].trim() : raw;
+  const html = /^(?:<!--[\s\S]*?-->\s*)*<(?:!doctype\s+html\b|[a-z][\w-]*(?=[\s/>]))/i.test(source);
+  const target = diagramMode && questionId ? { question_id: Number(questionId) } : {};
+  let diagram;
+  if (html) {
+    const documentTitle = /<title\b[^>]*>([^<]{1,120})<\/title\s*>/i.exec(source)?.[1].trim();
+    diagram = { renderer: 'interactive_html', spec: { title: title || documentTitle || 'สื่อทดลอง HTML', html: source } };
+  } else {
+    try { diagram = JSON.parse(source); } catch { return { source }; }
+  }
+  if (diagram?.renderer) {
+    diagram = { schema_version: 1, kind: 'diagram', model: 'External AI', items: [diagram] };
+  }
+  if (diagram?.kind !== 'diagram' || !Array.isArray(diagram.items)) return { source };
+  diagram.items = diagram.items.map(item => item && typeof item === 'object' && !Array.isArray(item)
+    ? { ...item, visibility: item.visibility || visibility }
+    : item);
+  return { ...target, kind: 'diagram', source: JSON.stringify(diagram) };
+}
+
 function openImport(init = {}) {
   const { body, dialog } = drawer('นำเข้าโมเดล / โจทย์ / ตำราจาก AI ภายนอก');
   const target = targetPicker(body);
   const topOpts = node('div', '', 'upload-controls');
   const kindSelect = field(topOpts, 'ชนิดข้อมูลที่นำเข้า', dropdown([
-    ['auto', 'โจทย์ / ตำรา (JSON schema_version 1 หรือ Markdown)'],
+    ['auto', 'ตรวจชนิดอัตโนมัติ (HTML, JSON หรือ Markdown)'],
     ['diagram', 'Interactive Model / HTML Sandbox Widget (รายข้อหรือบท)']
   ], init.kind === 'diagram' ? 'diagram' : 'auto'));
   const qIdInput = field(topOpts, 'ผูกกับรหัสโจทย์ (ไม่บังคับ)', input('number', init.question_id ? String(init.question_id) : ''));
@@ -669,9 +699,10 @@ function openImport(init = {}) {
   const source = document.createElement('textarea');
   source.rows = 11;
   source.className = 'mono-input';
+  source.spellcheck = false;
   field(body, 'วางโค้ด JSON / Markdown / Interactive HTML', source);
   const file = field(body, 'หรืออัปโหลดไฟล์ .json / .md / .html', input('file'));
-  file.accept = '.json,.md,.txt,.html';
+  file.accept = '.json,.md,.txt,.html,.htm';
 
   const previewHost = node('div', '', 'diagram-list');
   const results = node('div', '', 'import-results');
@@ -685,55 +716,44 @@ function openImport(init = {}) {
     visInput.parentElement.hidden = !isDiagram;
     source.placeholder = isDiagram
       ? 'วาง JSON ({ renderer: "surface_3d"|"interactive_html"|..., visibility, spec }) หรือวาง <!doctype html>... สำหรับ Sandbox Widget'
-      : 'วาง JSON schema_version 1 หรือ Markdown จาก Prompt Bridge';
+      : 'วาง HTML แบบไฟล์เดียว, JSON หรือ Markdown จาก Prompt Bridge';
   };
   kindSelect.addEventListener('change', syncVisibility);
   syncVisibility();
 
-  const buildPayload = () => {
-    const base = { ...target.read(), source: source.value };
-    if (kindSelect.value === 'diagram') {
-      base.kind = 'diagram';
-      if (qIdInput.value.trim()) base.question_id = Number(qIdInput.value.trim());
-      if (titleInput.value.trim()) base.title = titleInput.value.trim();
-      // Inject visibility into JSON if user didn't hardcode it inside raw object
-      if (!source.value.trim().startsWith('<')) {
-        try {
-          const parsed = JSON.parse(source.value);
-          if (parsed && typeof parsed === 'object' && !Array.isArray(parsed)) {
-            if (!parsed.visibility && parsed.spec) parsed.visibility = visInput.value;
-            if (Array.isArray(parsed.items)) parsed.items.forEach(it => { if (it && !it.visibility) it.visibility = visInput.value; });
-            base.source = JSON.stringify(parsed);
-          }
-        } catch {}
-      } else {
-        // Wrap raw HTML as interactive_html JSON honoring chosen visibility
-        base.source = JSON.stringify({
-          renderer: 'interactive_html',
-          visibility: visInput.value,
-          spec: {
-            title: titleInput.value.trim() || 'AI Interactive Widget',
-            libs: ['three', 'katex', 'jsxgraph'],
-            height: 460,
-            html: source.value
-          }
-        });
-      }
-    }
-    return base;
-  };
+  const buildPayload = () => ({
+    ...target.read(),
+    ...normalizeExternalImport(source.value, {
+      diagramMode: kindSelect.value === 'diagram',
+      title: titleInput.value.trim(),
+      questionId: qIdInput.value,
+      visibility: visInput.value
+    })
+  });
 
-  let reviewed = '', requestId = '';
-  const reset = () => { reviewed = ''; requestId = ''; commit.disabled = true; results.replaceChildren(); previewHost.replaceChildren(); };
+  let reviewed = '', reviewedKind = '', requestId = '';
+  const reset = () => {
+    reviewed = ''; reviewedKind = ''; requestId = ''; commit.disabled = true;
+    results.replaceChildren(); previewHost.replaceChildren();
+    status.textContent = source.value.trim() ? 'รับข้อมูลแล้ว กดตรวจตัวอย่างเพื่อพรีวิว' : '';
+  };
 
   async function run(action, el) {
     el.disabled = true;
     try {
       const payload = buildPayload(), snapshot = JSON.stringify(payload);
       if (action === 'commit' && snapshot !== reviewed) throw new Error('ตรวจตัวอย่างอีกครั้งหลังปรับข้อมูล');
-      if (action === 'preview') requestId = crypto.randomUUID();
-      const result = await api('/hub/import/' + action, requestOptions('POST', { ...payload, request_id: requestId }));
-      if (JSON.stringify(buildPayload()) !== snapshot) return;
+      if (!payload.chapter_id) throw new Error('เลือกบทเรียนก่อนนำเข้า');
+      if (!payload.source.trim()) throw new Error('วางโค้ดหรือเลือกไฟล์ก่อนนำเข้า');
+      if (action === 'preview') {
+        requestId = crypto.randomUUID();
+        reviewed = '';
+        commit.disabled = true;
+      }
+      const pendingId = requestId;
+      status.textContent = action === 'preview' ? 'กำลังตรวจข้อมูล…' : 'กำลังบันทึกเข้าบท…';
+      const result = await api('/hub/import/' + action, requestOptions('POST', { ...payload, request_id: pendingId }));
+      if (!dialog.open || requestId !== pendingId || JSON.stringify(buildPayload()) !== snapshot) return;
       results.replaceChildren(...result.rows.map(row => {
         const item = node('p', 'แถว ' + row.row + ' · ' + ({ valid: 'ผ่าน', duplicate: 'ซ้ำ', invalid: 'ต้องแก้' }[row.status] || row.status) +
           (row.title ? ' · ' + row.title : '') + (row.hint ? ' · ' + row.hint : ''));
@@ -742,21 +762,38 @@ function openImport(init = {}) {
       }));
       if (action === 'preview') {
         reviewed = snapshot;
+        reviewedKind = result.kind;
         commit.disabled = result.rows.some(row => row.status === 'invalid') || !result.rows.some(row => row.status === 'valid');
         status.textContent = 'ตรวจแล้ว ' + result.rows.length + ' แถว';
         previewHost.replaceChildren();
         if (result.kind === 'diagram' && !commit.disabled) {
           try {
             const parsed = JSON.parse(payload.source);
-            const first = Array.isArray(parsed.items) ? parsed.items[0] : parsed;
-            if (first?.renderer && first?.spec) StemDiagrams.append(previewHost, first, { revealed: true });
+            for (const item of parsed.items) StemDiagrams.append(previewHost, item, { revealed: true });
           } catch {}
         }
       } else {
         status.textContent = 'บันทึก ' + result.ids.length + ' รายการเรียบร้อย';
+        const kind = result.kind || reviewedKind;
         reviewed = '';
-        if (result.ids.length && result.kind === 'notes') {
+        if (result.ids.length && kind === 'notes') {
           results.append(button('เปิดฉบับร่าง', async () => { await openNote(result.ids[0]); dialog.close(); }));
+        }
+        if (result.ids.length && ['diagram', 'questions'].includes(kind)) {
+          const attachedQuestion = payload.question_id;
+          results.append(button(kind === 'diagram' ? 'เปิดสื่อที่นำเข้า' : 'เปิดโจทย์ที่นำเข้า', () => {
+            const next = {
+              subject_id: payload.subject_id, chapter_id: payload.chapter_id, subtopic_id: payload.subtopic_id
+            };
+            dialog.close();
+            if (kind === 'questions' || attachedQuestion) {
+              choose(next, { question_id: String(attachedQuestion || result.ids[0]), subview: 'bank' }, 'questions');
+            } else {
+              state.labSubView = 'tools';
+              state.importedDiagramId = result.ids[0];
+              choose(next, {}, 'lab');
+            }
+          }, 'primary'));
         }
         refreshDashboard().catch(() => {});
         if (state.target.chapter_id === payload.chapter_id) reload().catch(() => {});
@@ -774,13 +811,19 @@ function openImport(init = {}) {
   actions.append(button('ตรวจตัวอย่าง & พรีวิว', el => run('preview', el)), commit);
   source.addEventListener('input', reset);
   target.row.addEventListener('change', reset);
-  kindSelect.addEventListener('change', reset);
-  visInput.addEventListener('change', reset);
+  topOpts.addEventListener('input', reset);
+  topOpts.addEventListener('change', reset);
   file.addEventListener('change', async () => {
     const selected = file.files[0]; if (!selected) return;
     if (selected.size > 3500000) { status.textContent = 'ไฟล์ต้องมีขนาดไม่เกิน 3.5 MB'; return; }
-    source.value = await selected.text();
-    reset();
+    try {
+      const value = await selected.text();
+      if (!dialog.open || file.files[0] !== selected) return;
+      source.value = value;
+      reset();
+    } catch {
+      status.textContent = 'เปิดไฟล์ไม่ได้ ลองเลือกไฟล์อีกครั้ง';
+    }
   });
   body.append(actions, status, results, previewHost);
 }
