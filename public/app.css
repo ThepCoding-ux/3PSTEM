@@ -2601,3 +2601,17 @@ body[data-focus-runner="1"] #nexus-noggon-root {
   .workspace, .note-reader-layout { display: block; }
   .callout { break-inside: avoid-page; background: #ffffff !important; border-left: 2px solid #456767; }
 }
+
+/* ==================== PHASE 2: 4-STEP GRADING UI ==================== */
+.fr-feedback-card.is-partial { border-left: 3px solid #f59e0b; background: rgba(245, 158, 11, 0.08); }
+.fr-grade4-box { margin-top: 8px; padding: 10px 12px; border-radius: 10px; border: 1px solid rgba(148, 163, 184, 0.28); background: rgba(15, 23, 42, 0.35); font-size: 13px; }
+.fr-grade4-head { display: flex; flex-wrap: wrap; justify-content: space-between; align-items: center; gap: 8px; }
+.fr-grade4-pill { padding: 2px 8px; border-radius: 999px; font-size: 11px; font-weight: 600; border: 1px solid rgba(52, 211, 153, 0.4); color: #6ee7b7; }
+.fr-grade4-pill.is-ai { border-color: rgba(129, 140, 248, 0.55); color: #a5b4fc; }
+.fr-grade4-tags { display: flex; flex-wrap: wrap; gap: 6px; margin-top: 6px; }
+.fr-grade4-tag { padding: 2px 7px; border-radius: 6px; font-size: 11.5px; background: rgba(244, 63, 94, 0.16); border: 1px solid rgba(244, 63, 94, 0.38); }
+.fr-grade4-first-err { margin-top: 6px; padding: 6px 9px; border-left: 3px solid #fb923c; background: rgba(251, 146, 60, 0.12); border-radius: 6px; }
+.fr-grade4-key-warn { margin-top: 6px; padding: 6px 9px; border: 1px solid rgba(250, 204, 21, 0.45); background: rgba(250, 204, 21, 0.12); border-radius: 6px; }
+.fr-grade4-rubric { margin: 6px 0 0; padding: 0; list-style: none; display: flex; flex-direction: column; gap: 4px; }
+.fr-grade4-rubric li { padding: 5px 8px; border-radius: 6px; border: 1px solid rgba(148, 163, 184, 0.22); font-size: 12px; }
+

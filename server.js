@@ -149,11 +149,91 @@ function createApp({ env = process.env, fetchImpl = fetch, katexDir, threeDir } 
     statusDetails: { version: '3.5.0', portal_widget_url: widgetUrl }
   });
 
-  const jsonParser = express.json({ limit: '16mb' });
+  const jsonParser = express.json({ limit: '25mb' });
   app.use('/bff', (req, res, next) => {
     const isBinary = isBinaryUpload(req.method, req.path);
     if (isBinary) return next();
     return jsonParser(req, res, next);
+  });
+
+  function localStemFallbackGrade(body = {}) {
+    const raw = String(body?.submission?.raw_text || body?.submission?.latex || '').trim();
+    const canonical = String(body?.expected?.canonical || '').trim();
+    const norm = s => String(s || '').replace(/\s+/g, '').trim().toLowerCase();
+    const matched = Boolean(canonical && raw && norm(raw) === norm(canonical));
+    return {
+      ok: true,
+      fallback: true,
+      verdict: canonical ? (matched ? 'correct' : 'incorrect') : 'needs_review',
+      score: matched ? 1 : 0,
+      resolved_at_step: 2,
+      tokens_used: 0,
+      error_tags: (!matched && canonical) ? ['arithmetic_slip'] : [],
+      error_tag_labels: [],
+      key_suspected: false,
+      first_error_step: null,
+      step_trace: { step1_normalized: norm(raw), step2_method: 'stem_offline_fallback', step2_confidence: 0, escalated_reason: 'MOCK_UNAVAILABLE' },
+      feedback_th: 'ไม่สามารถเชื่อมต่อระบบตรวจ 4-Step กลางได้ชั่วคราว',
+      rubric_steps: []
+    };
+  }
+
+  async function forwardRootApi(req, res, upstreamPath, { timeoutMs = 25000, injectAppSource = false, fallbackFn = null } = {}) {
+    try {
+      const headers = { authorization: 'Bearer ' + req.ssoToken };
+      let body;
+      if (['POST', 'PATCH', 'PUT'].includes(req.method)) {
+        headers['content-type'] = 'application/json';
+        const src = (req.body && typeof req.body === 'object') ? req.body : {};
+        body = JSON.stringify(injectAppSource ? { ...src, app_source: '3pstem' } : src);
+      }
+      const url = new URL(upstreamPath, mock);
+      const searchAt = req.originalUrl.indexOf('?');
+      if (searchAt >= 0) url.search = req.originalUrl.slice(searchAt);
+      const upstream = await fetchImpl(url, {
+        method: req.method,
+        headers,
+        body,
+        signal: AbortSignal.timeout(timeoutMs),
+        redirect: 'error'
+      });
+      const ct = upstream.headers.get('content-type') || '';
+      if (upstream.status >= 500 && fallbackFn) {
+        await upstream.body?.cancel?.().catch(() => {});
+        return res.set('Cache-Control', 'private, no-store').json(fallbackFn(req.body || {}));
+      }
+      if (upstream.status >= 500 && !ct.includes('application/json')) {
+        await upstream.body?.cancel?.().catch(() => {});
+        return res.status(upstream.status).set('Cache-Control', 'private, no-store').json({
+          ok: false,
+          error: 'MOCK_UNAVAILABLE',
+          upstream_status: upstream.status
+        });
+      }
+      res.status(upstream.status).set('Cache-Control', 'private, no-store');
+      if (ct) res.set('content-type', ct);
+      const buf = Buffer.from(await upstream.arrayBuffer());
+      return res.send(buf);
+    } catch (error) {
+      if (fallbackFn) return res.set('Cache-Control', 'private, no-store').json(fallbackFn(req.body || {}));
+      const timedOut = error?.name === 'TimeoutError' || error?.name === 'AbortError';
+      return res.status(timedOut ? 504 : 502).json({ ok: false, error: timedOut ? 'MOCK_TIMEOUT' : 'MOCK_UNAVAILABLE' });
+    }
+  }
+
+  app.post('/bff/grade', (req, res) => forwardRootApi(req, res, '/api/internal/v1/grade', {
+    timeoutMs: 45000,
+    injectAppSource: true,
+    fallbackFn: localStemFallbackGrade
+  }));
+  app.post('/bff/errors/log', (req, res) => forwardRootApi(req, res, '/api/internal/v1/errors/log', {
+    timeoutMs: 25000,
+    injectAppSource: true
+  }));
+  app.get('/bff/crystallization/hub', (req, res) => forwardRootApi(req, res, '/api/v1/crystallization/hub'));
+  app.patch('/bff/crystallization/:id', (req, res) => {
+    const id = encodeURIComponent(String(req.params.id || '').trim());
+    return forwardRootApi(req, res, `/api/v1/crystallization/${id}`);
   });
 
   app.use('/bff', async (req, res, next) => {
@@ -187,7 +267,7 @@ function createApp({ env = process.env, fetchImpl = fetch, katexDir, threeDir } 
       body = JSON.stringify(req.body || {});
     }
 
-    const longRunning = binary || target === '/chat/message' || /\/submit$/.test(target) || /\/extract$/.test(target) || target === '/archive/pull-hf' || /\/translate$/.test(target) || /\/generate$/.test(target);
+    const longRunning = binary || target === '/chat/message' || /\/submit$/.test(target) || /\/check$/.test(target) || /\/extract$/.test(target) || target === '/archive/pull-hf' || /\/translate$/.test(target) || /\/generate$/.test(target);
     try {
       const url = new URL('/api/v1/stem' + target, mock);
       const searchAt = req.originalUrl.indexOf('?');

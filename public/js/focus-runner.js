@@ -85,6 +85,7 @@
     const solLangModes = new Map(); // q.id -> 'th' | 'en'
     const chapterHubCache = new Map();
     const uploadedProofs = new Map(); // q.id -> { file, dataUrl }
+    const crystallizedIds = new Set();
     let activeLeftInstance = null;
 
     // HUD Bar
@@ -240,6 +241,12 @@
         const clearB = el('button', 'btn-quiet', 'ล้าง');
         clearB.type = 'button'; clearB.addEventListener('click', () => ctrl.clear());
         tools.append(presetSel, undoB, clearB);
+        if (runnerMode !== 'exam') {
+          const gradeCanvasBtn = el('button', 'primary', 'ส่งลายมือบนกระดานทดให้ AI ตรวจ (Step 3–4)');
+          gradeCanvasBtn.type = 'button';
+          gradeCanvasBtn.addEventListener('click', () => submitCanvasFor4Step(q, gradeCanvasBtn));
+          tools.append(gradeCanvasBtn);
+        }
       } else {
         wrap.append(el('p', 'hint', 'ไม่สามารถโหลดกระดานวาดได้ในขณะนี้'));
       }
@@ -937,6 +944,118 @@
       return entry;
     }
 
+    function toRunnerGradeResult(q, res, defaultStatus = 'wrong') {
+      const verdict = res.verdict || (res.is_correct ? 'correct' : defaultStatus);
+      const status = verdict === 'correct'
+        ? 'correct'
+        : verdict === 'partial'
+          ? 'partial'
+          : verdict === 'needs_review'
+            ? 'needs_review'
+            : 'wrong';
+      return {
+        status,
+        is_correct: verdict === 'correct' || Boolean(res.is_correct),
+        verdict,
+        score: res.score ?? res.score_awarded ?? (res.is_correct ? 1 : 0),
+        resolved_at_step: res.resolved_at_step ?? 2,
+        tokens_used: Number(res.tokens_used || 0),
+        error_tags: Array.isArray(res.error_tags) ? res.error_tags : [],
+        error_tag_labels: Array.isArray(res.error_tag_labels) ? res.error_tag_labels : [],
+        key_suspected: Boolean(res.key_suspected),
+        first_error_step: res.first_error_step || null,
+        step_trace: res.step_trace || null,
+        feedback_th: res.feedback_th || '',
+        rubric_steps: Array.isArray(res.rubric_steps) ? res.rubric_steps : [],
+        correct_answer: res.correct_answer || q.answer || '',
+        explanation: res.explanation || '',
+        explanation_th: res.explanation_th || '',
+        solution_diagrams: res.solution_diagrams
+      };
+    }
+
+    function compressStemCanvasDataUrl(rawDataUrl, { maxDim = 1600, quality = 0.82 } = {}) {
+      return new Promise(resolve => {
+        if (!rawDataUrl || rawDataUrl.length < 400 * 1024 || typeof Image === 'undefined' || typeof document === 'undefined') {
+          return resolve({ mime_type: 'image/png', base64_or_url: rawDataUrl });
+        }
+        const img = new Image();
+        img.onload = () => {
+          try {
+            const w = img.naturalWidth || img.width || 0;
+            const h = img.naturalHeight || img.height || 0;
+            if (!w || !h) return resolve({ mime_type: 'image/png', base64_or_url: rawDataUrl });
+            const scale = Math.min(1, maxDim / Math.max(w, h));
+            const tw = Math.max(1, Math.round(w * scale));
+            const th = Math.max(1, Math.round(h * scale));
+            const cv = document.createElement('canvas');
+            cv.width = tw;
+            cv.height = th;
+            const ctx = cv.getContext('2d');
+            if (!ctx) return resolve({ mime_type: 'image/png', base64_or_url: rawDataUrl });
+            ctx.fillStyle = '#ffffff';
+            ctx.fillRect(0, 0, tw, th);
+            ctx.drawImage(img, 0, 0, tw, th);
+            const jpegUrl = cv.toDataURL('image/jpeg', quality);
+            if (jpegUrl && jpegUrl.startsWith('data:image/jpeg') && jpegUrl.length < rawDataUrl.length) {
+              return resolve({ mime_type: 'image/jpeg', base64_or_url: jpegUrl });
+            }
+            resolve({ mime_type: 'image/png', base64_or_url: rawDataUrl });
+          } catch {
+            resolve({ mime_type: 'image/png', base64_or_url: rawDataUrl });
+          }
+        };
+        img.onerror = () => resolve({ mime_type: 'image/png', base64_or_url: rawDataUrl });
+        img.src = rawDataUrl;
+      });
+    }
+
+    async function submitCanvasFor4Step(q, triggerBtn = null) {
+      const sc = scratches.get(q.id) || ensureScratch(q);
+      const ctrl = sc?.ctrl;
+      const w = widgets.get(q.id) || buildQuestionCard(q, idx);
+      if (!ctrl || !ctrl.hasInk()) {
+        setSplitState(true, 'canvas');
+        w.feedbackBox.hidden = false;
+        w.feedbackBox.replaceChildren(el('p', 'field-error', 'กรุณาเขียนวิธีทำลงบนกระดานทดก่อนส่งให้ AI ตรวจ'));
+        return;
+      }
+      if (triggerBtn) {
+        triggerBtn.disabled = true;
+        triggerBtn.textContent = 'กำลังส่งลายมือให้ AI ตรวจ (Step 3–4)…';
+      }
+      centerBtn.disabled = true;
+      try {
+        const rawDataUrl = await ctrl.toDataURL();
+        const compressed = await compressStemCanvasDataUrl(rawDataUrl, { maxDim: 1600, quality: 0.82 });
+        const rawAns = answers.get(q.id);
+        const typedText = rawAns && rawAns !== '__canvas__' && rawAns !== '__file__'
+          ? (typeof rawAns === 'object' ? JSON.stringify(rawAns) : String(rawAns))
+          : '';
+        const tSec = timings.get(q.id) || 0;
+        const res = await api(`/questions/${q.id}/check`, requestOptions('POST', {
+          answer: typedText,
+          attachments: [{ mime_type: compressed.mime_type, base64_or_url: compressed.base64_or_url, source: 'canvas' }],
+          force_ai: true,
+          time_spent_sec: tSec
+        }));
+        results.set(q.id, toRunnerGradeResult(q, res));
+        paintQuestionFeedback(q, results.get(q.id));
+        renderPalette();
+        syncBottomActions();
+        onDone?.();
+      } catch (err) {
+        w.feedbackBox.hidden = false;
+        w.feedbackBox.replaceChildren(el('p', 'field-error', message ? message(err) : err.message));
+      } finally {
+        centerBtn.disabled = false;
+        if (triggerBtn) {
+          triggerBtn.disabled = false;
+          triggerBtn.textContent = 'ส่งลายมือบนกระดานทดให้ AI ตรวจ (Step 3–4)';
+        }
+      }
+    }
+
     function paintQuestionFeedback(q, res) {
       const w = widgets.get(q.id);
       if (!w) return;
@@ -947,8 +1066,12 @@
       if (res.status === 'correct' || res.is_correct === true) {
         statusLabel = 'ถูกต้อง!';
         toneClass = 'is-correct';
-      } else if (res.status === 'partial') {
-        statusLabel = 'ถูกบางส่วน (+0.5)';
+      } else if (res.status === 'partial' || res.verdict === 'partial') {
+        const pct = Math.round(Number(res.score ?? 0.5) * 100);
+        statusLabel = `ได้คะแนนบางส่วน (${pct}%)`;
+        toneClass = 'is-partial';
+      } else if (res.status === 'needs_review' || res.verdict === 'needs_review') {
+        statusLabel = 'รอตรวจวิเคราะห์เพิ่ม';
         toneClass = 'is-partial';
       } else if (res.status === 'pending' || res.status === 'grading') {
         statusLabel = 'ส่งเข้าคิวให้ AI Key 3 ตรวจวิธีทำแล้ว';
@@ -956,7 +1079,7 @@
       } else if (res.status === 'reveal_only') {
         statusLabel = 'ปลดล็อกเฉลยละเอียดแล้ว (ดูเพิ่มได้ที่แท็บ 2)';
       } else {
-        statusLabel = 'ยังไม่ถูก · บันทึกลง Error Log แล้ว';
+        statusLabel = 'ยังไม่ถูก · บันทึกเข้าศูนย์ข้อผิดพลาดแล้ว';
         toneClass = 'is-wrong';
       }
 
@@ -970,16 +1093,113 @@
       }
       panel.append(head);
 
+      // 4-Step diagnostic card when grading metadata is present
+      const step = Number(res.resolved_at_step || 0);
+      const tokens = Number(res.tokens_used || 0);
+      if (step || res.feedback_th || (res.error_tags && res.error_tags.length) || (res.rubric_steps && res.rubric_steps.length) || res.key_suspected) {
+        const g4Box = el('div', 'fr-grade4-box');
+        const g4Head = el('div', 'fr-grade4-head');
+        g4Head.append(el('strong', '', 'ผลตรวจ 4-Step'));
+        const isAiUsed = step >= 3 && tokens > 0;
+        const pill = el('span', `fr-grade4-pill ${isAiUsed ? 'is-ai' : ''}`, isAiUsed ? `AI 4-Step (${tokens} tokens)` : `0-Token (Step ${step || 2})`);
+        g4Head.append(pill);
+        g4Box.append(g4Head);
+
+        if (res.feedback_th) {
+          const fbDiv = el('div', 'fr-explanation');
+          fbDiv.innerHTML = renderRichBody(res.feedback_th);
+          g4Box.append(fbDiv);
+        }
+        if (res.first_error_step) {
+          const firstDiv = el('div', 'fr-grade4-first-err');
+          firstDiv.innerHTML = `<strong>จุดเริ่มพลาด:</strong> ${esc(res.first_error_step)}`;
+          g4Box.append(firstDiv);
+        }
+        if (res.key_suspected) {
+          const keyDiv = el('div', 'fr-grade4-key-warn');
+          keyDiv.innerHTML = '<strong>ข้อสังเกตเฉลยต้นฉบับ:</strong> วิธีคิดของคุณสอดคล้องทางวิชาการแต่ขัดกับเฉลยคลัง';
+          g4Box.append(keyDiv);
+        }
+        const tagLabels = (Array.isArray(res.error_tag_labels) && res.error_tag_labels.length)
+          ? res.error_tag_labels
+          : (Array.isArray(res.error_tags) ? res.error_tags : []);
+        if (tagLabels.length) {
+          const tagsDiv = el('div', 'fr-grade4-tags');
+          for (const t of tagLabels) tagsDiv.append(el('span', 'fr-grade4-tag', t));
+          g4Box.append(tagsDiv);
+        }
+        if (Array.isArray(res.rubric_steps) && res.rubric_steps.length) {
+          const ul = el('ul', 'fr-grade4-rubric');
+          for (const st of res.rubric_steps) {
+            const li = el('li', '');
+            li.innerHTML = `<strong>${esc(st.step || 'ขั้นตอน')}:</strong> ${esc(st.note || st.status || '')}`;
+            ul.append(li);
+          }
+          g4Box.append(ul);
+        }
+        panel.append(g4Box);
+      }
+
       const expText = res.explanation_th || res.explanation;
       if (expText) {
         const expEl = el('div', 'fr-explanation');
         expEl.innerHTML = renderRichBody(expText);
         panel.append(expEl);
-      } else if (!res.correct_answer && res.status !== 'pending') {
+      } else if (!res.correct_answer && res.status !== 'pending' && !res.feedback_th) {
         panel.append(el('p', 'hint', 'ข้อนี้ยังไม่มีคำอธิบายเฉลยละเอียดในคลัง'));
       }
 
       const btnRow = el('div', 'tools');
+      const canEscalateAi = (step <= 2 && res.verdict !== 'correct' && res.status !== 'correct') || (res.verdict === 'needs_review' && tokens === 0);
+      if (canEscalateAi) {
+        const aiBtn = el('button', 'chip-btn', 'ให้ AI วิเคราะห์เพิ่ม');
+        aiBtn.type = 'button';
+        aiBtn.addEventListener('click', () => checkCurrentPractice({ forceAi: true }));
+        btnRow.append(aiBtn);
+      }
+      if (!w.isDrawn) {
+        const canvasBtn = el('button', 'chip-btn', 'ส่งลายมือบนกระดานทดให้ AI ตรวจ (Step 3–4)');
+        canvasBtn.type = 'button';
+        canvasBtn.addEventListener('click', () => submitCanvasFor4Step(q, canvasBtn));
+        btnRow.append(canvasBtn);
+      }
+      if (!res.is_correct && res.status !== 'correct') {
+        const alreadyCryst = crystallizedIds.has(q.id);
+        const crystBtn = el('button', 'chip-btn', alreadyCryst ? 'ส่งเข้าศูนย์ตกผลึกแล้ว' : 'ส่งเข้าศูนย์ตกผลึก');
+        crystBtn.type = 'button';
+        crystBtn.disabled = alreadyCryst;
+        crystBtn.addEventListener('click', async () => {
+          crystBtn.disabled = true;
+          crystBtn.textContent = 'กำลังบันทึก…';
+          try {
+            const rawAns = answers.get(q.id);
+            const lastAns = rawAns && rawAns !== '__canvas__' && rawAns !== '__file__'
+              ? (typeof rawAns === 'object' ? JSON.stringify(rawAns) : String(rawAns))
+              : '';
+            await api('/errors/log', requestOptions('POST', {
+              question_id: q.id,
+              app_source: '3pstem',
+              subject: q.subject || '',
+              question_snapshot: { id: q.id, title: q.title, content: q.content, answer: res.correct_answer || q.answer, question_type: questionFormat(q) },
+              last_user_answer: lastAns,
+              verdict: res.verdict || (res.is_correct ? 'correct' : 'incorrect'),
+              score: res.score ?? 0,
+              resolved_at_step: res.resolved_at_step ?? 2,
+              error_tags: res.error_tags || [],
+              first_error_step: res.first_error_step || null,
+              ai_diagnosis: res.feedback_th || '',
+              key_suspected: Boolean(res.key_suspected),
+              status: 'inbox'
+            }));
+            crystallizedIds.add(q.id);
+            crystBtn.textContent = 'ส่งเข้าศูนย์ตกผลึกแล้ว';
+          } catch (err) {
+            crystBtn.disabled = false;
+            crystBtn.textContent = 'ส่งเข้าศูนย์ตกผลึก';
+          }
+        });
+        btnRow.append(crystBtn);
+      }
       if (res.explanation && !res.explanation_th) {
         const trBtn = el('button', 'chip-btn', 'แปลเฉลยเป็นไทย');
         trBtn.type = 'button';
@@ -1019,7 +1239,7 @@
       w.feedbackBox.replaceChildren(panel);
     }
 
-    async function checkCurrentPractice() {
+    async function checkCurrentPractice(opts = {}) {
       const q = questions[idx];
       const w = buildQuestionCard(q, idx);
       centerBtn.disabled = true;
@@ -1040,6 +1260,9 @@
             const subRes = await api(`/questions/${q.id}/interactive-submit`, requestOptions('POST', val));
             results.set(q.id, { status: subRes.submission?.status || 'pending', submission_id: subRes.submission?.id });
             paintQuestionFeedback(q, results.get(q.id));
+          } else if (scratches.get(q.id)?.ctrl?.hasInk()) {
+            await submitCanvasFor4Step(q);
+            return;
           } else {
             const res = await api(`/questions/${q.id}/self-grade`, requestOptions('POST', { verdict: 'reveal_only', time_spent_sec: tSec }));
             results.set(q.id, { status: 'reveal_only', correct_answer: res.correct_answer, explanation: res.explanation, explanation_th: res.explanation_th, solution_diagrams: res.solution_diagrams });
@@ -1051,15 +1274,12 @@
             w.feedbackBox.replaceChildren(el('p', 'field-error', 'กรุณาเลือกหรือกรอกคำตอบก่อนตรวจ'));
             return;
           }
-          const res = await api(`/questions/${q.id}/check`, requestOptions('POST', { answer: val, time_spent_sec: tSec }));
-          results.set(q.id, {
-            status: res.is_correct ? 'correct' : 'wrong',
-            is_correct: res.is_correct,
-            correct_answer: res.correct_answer,
-            explanation: res.explanation,
-            explanation_th: res.explanation_th,
-            solution_diagrams: res.solution_diagrams
-          });
+          const res = await api(`/questions/${q.id}/check`, requestOptions('POST', {
+            answer: val,
+            time_spent_sec: tSec,
+            ...(opts?.forceAi ? { force_ai: true } : {})
+          }));
+          results.set(q.id, toRunnerGradeResult(q, res));
           paintQuestionFeedback(q, results.get(q.id));
           onDone?.();
         }
