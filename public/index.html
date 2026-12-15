@@ -3,38 +3,39 @@
 <head>
   <meta charset="utf-8">
   <meta name="viewport" content="width=device-width, initial-scale=1">
-  <title>3PSTEM · Scientific Lab &amp; MathLaTeX Workbench</title>
+  <title>3PSTEM · บทเรียนและห้องทดลอง</title>
   <link rel="preconnect" href="https://fonts.googleapis.com">
   <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
   <link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=IBM+Plex+Sans+Thai:wght@400;500;600&family=JetBrains+Mono:wght@400;500&family=Plus+Jakarta+Sans:wght@400;500;600&display=swap">
   <link rel="stylesheet" href="/assets/katex/katex.min.css">
-  <link rel="stylesheet" href="/app.css?v=phase2-1">
+  <link rel="stylesheet" href="/app.css?v=phase3-1">
   <script defer src="/assets/katex/katex.min.js"></script>
   <script defer src="/assets/katex/contrib/mhchem.min.js"></script>
-  <script defer src="/assets/math.js?v=v3-6"></script>
-  <script defer src="/js/icons.js?v=v3-6"></script>
-  <script defer src="/js/loader.js?v=v3-6"></script>
-  <script defer src="/js/math-eval.js?v=v3-6"></script>
-  <script defer src="/js/starter-labs.js?v=v3-6"></script>
-  <script defer src="/js/sandbox-runner.js?v=v3-6"></script>
-  <script defer src="/js/labs-3d.js?v=v3-6"></script>
-  <script defer src="/js/labs-2d.js?v=v3-6"></script>
-  <script defer src="/js/circuit-mna.js?v=v3-6"></script>
-  <script defer src="/js/circuit-sim.js?v=v3-6"></script>
-  <script defer src="/js/galaxy.js?v=v3-6"></script>
-  <script defer src="/js/learning-path.js?v=answer-flow-1"></script>
-  <script defer src="/js/exam-arena.js?v=phase1-1"></script>
-  <script defer src="/js/copilot.js?v=v3-6"></script>
-  <script defer src="/canvas.js?v=v3-6"></script>
-  <script defer src="/diagrams.js?v=v3-6"></script>
-  <script defer src="/js/mock-paper.js?v=answer-flow-1"></script>
-  <script defer src="/js/import-center.js?v=v3-6"></script>
-  <script defer src="/js/auto-lab.js?v=v3-6"></script>
-  <script defer src="/js/lab-queue.js?v=phase1-1"></script>
-  <script defer src="/js/focus-runner.js?v=phase2-1"></script>
-  <script defer src="/app.js?v=phase1-1"></script>
-  <script defer src="/workbench.js?v=answer-flow-1"></script>
-  <script defer src="/hub.js?v=answer-flow-1"></script>
+  <script defer src="/assets/math.js?v=phase3-1"></script>
+  <script defer src="/js/icons.js?v=phase3-1"></script>
+  <script defer src="/js/loader.js?v=phase3-1"></script>
+  <script defer src="/js/math-eval.js?v=phase3-1"></script>
+  <script defer src="/js/starter-labs.js?v=phase3-1"></script>
+  <script defer src="/js/sandbox-runner.js?v=phase3-1"></script>
+  <script defer src="/js/labs-3d.js?v=phase3-1"></script>
+  <script defer src="/js/labs-2d.js?v=phase3-1"></script>
+  <script defer src="/js/circuit-mna.js?v=phase3-1"></script>
+  <script defer src="/js/circuit-sim.js?v=phase3-1"></script>
+  <script defer src="/js/galaxy.js?v=phase3-1"></script>
+  <script defer src="/js/learning-path.js?v=phase3-1"></script>
+  <script defer src="/js/exam-arena.js?v=phase3-1"></script>
+  <script defer src="/js/copilot.js?v=phase3-1"></script>
+  <script defer src="/canvas.js?v=phase3-1"></script>
+  <script defer src="/diagrams.js?v=phase3-1"></script>
+  <script defer src="/js/mock-paper.js?v=phase3-1"></script>
+  <script defer src="/js/import-center.js?v=phase3-1"></script>
+  <script defer src="/js/auto-lab.js?v=phase3-1"></script>
+  <script defer src="/js/lab-queue.js?v=phase3-1"></script>
+  <script defer src="/js/focus-runner.js?v=phase3-1"></script>
+  <script defer src="/js/study-home.js?v=phase3-1"></script>
+  <script defer src="/app.js?v=phase3-1"></script>
+  <script defer src="/workbench.js?v=phase3-1"></script>
+  <script defer src="/hub.js?v=phase3-1"></script>
   <script defer src="https://tpwork.site/public/nexus-noggon.js?v=20261215-phase1"></script>
 </head>
 <body>
@@ -61,20 +62,33 @@
       </details>
     </div>
 
-    <nav id="sections" class="glass-dock" aria-label="โหมดการทำงานหลัก">
-      <span class="dock-lens" aria-hidden="true"></span>
-      <button type="button" data-tab="overview" aria-pressed="true"><span class="dock-num">01</span><span>ภาพรวม</span></button>
-      <button type="button" data-tab="notes" aria-pressed="false"><span class="dock-num">02</span><span>ตำรา</span></button>
-      <button type="button" data-tab="lab" aria-pressed="false"><span class="dock-num">03</span><span>Lab</span></button>
-      <button type="button" data-tab="questions" aria-pressed="false"><span class="dock-num">04</span><span>โจทย์ &amp; Mock</span></button>
-      <button type="button" data-tab="errors" aria-pressed="false"><span class="dock-num">05</span><span>ทบทวน</span></button>
+    <nav id="sections" class="study-nav" aria-label="เมนูหลัก">
+      <a href="/" data-view="overview" aria-current="page">หน้าหลัก</a>
+      <a href="/?view=chapters" data-view="chapters">บทเรียน &amp; Lab</a>
+      <a href="/?view=questions" data-view="questions">คลังโจทย์</a>
+      <a href="https://mock.tpwork.site/crystallization" id="crystallization-link">ศูนย์ตกผลึก <span id="crystallization-count" hidden></span></a>
     </nav>
 
     <div class="masthead-actions">
-      <button type="button" id="ai-settings" class="btn-metric tabular-num">AI Engine</button>
-      <button type="button" id="copilot-toggle" class="btn-accent-outline">STEM Copilot</button>
-      <button type="button" id="theme" aria-pressed="true">ครีม</button>
-      <a class="account" href="/auth/logout">ออกจากระบบ</a>
+      <button type="button" id="theme" aria-pressed="false">โหมดสว่าง</button>
+      <details class="eco-menu study-utility" id="study-utility">
+        <summary class="eco-trigger">จัดการ</summary>
+        <div class="eco-popover study-utility-panel" aria-label="เครื่องมือจัดการ">
+          <button id="study-lab-queue" type="button">คิวสร้าง Lab</button>
+          <button id="study-pdf-import" type="button">นำเข้าโจทย์จาก PDF</button>
+          <button id="hub-prompt" type="button">สร้าง Lab ด้วย AI</button>
+          <button id="hub-create" type="button">สร้างโจทย์</button>
+          <button id="hub-import" type="button">นำเข้าข้อมูล</button>
+          <button id="add" type="button">อัปโหลดชีทเรียน</button>
+          <button id="study-papers" type="button">ชุดข้อสอบที่บันทึกไว้</button>
+          <button id="study-sets" type="button">เริ่มชุดฝึก</button>
+          <button id="study-bank" type="button">จัดการโจทย์รายข้อ</button>
+          <button id="hub-sandbox" type="button">กระดานทด</button>
+          <button id="copilot-toggle" type="button">ถามผู้ช่วย AI</button>
+          <button id="ai-settings" type="button">ตั้งค่า AI</button>
+          <a class="account" href="/auth/logout">ออกจากระบบ</a>
+        </div>
+      </details>
     </div>
   </header>
 
@@ -106,26 +120,16 @@
       <header class="chapter-head">
         <div class="chapter-title-wrap">
           <p id="breadcrumb" class="breadcrumb">วิทยาศาสตร์และคณิตศาสตร์</p>
-          <h1 id="chapter">จักรวาลความรู้ STEM</h1>
+          <h1 id="chapter">หน้าหลัก</h1>
         </div>
-        <div class="hub-actions">
-          <button id="hub-practice-now" class="primary" type="button">เริ่มทำโจทย์</button>
-          <details class="hub-authoring">
-            <summary>จัดการสื่อและโจทย์</summary>
-            <div class="tools">
-              <button id="hub-create" type="button">สร้างโจทย์</button>
-              <button id="add" type="button">อัปโหลด PDF / ภาพ</button>
-              <button id="hub-import" type="button">นำเข้าข้อมูล</button>
-              <button id="hub-prompt" type="button">Prompt Bridge</button>
-              <button id="hub-sandbox" type="button">กระดานวาด</button>
-            </div>
-          </details>
-        </div>
+        <button id="hub-practice-now" class="primary" type="button" hidden>เริ่มทำโจทย์</button>
       </header>
 
       <p id="status" role="status"></p>
+      <div id="study-toast" class="study-toast" role="status" hidden></div>
+      <nav id="study-chapter-nav" class="study-chapter-nav" aria-label="ส่วนต่าง ๆ ของบทเรียน" hidden></nav>
       <section id="uploads" aria-label="งานสกัดตำรา" hidden></section>
-      <section id="hub-dashboard" aria-label="ภาพรวมและจักรวาลความรู้" hidden></section>
+      <section id="hub-dashboard" aria-label="หน้าหลัก" hidden></section>
       <section id="workbench-home" aria-label="มุมมองบทเรียน" hidden></section>
       <section id="content" aria-label="เนื้อหา">
         <div class="stem-skeleton stem-sk-wrap" role="status" aria-live="polite">
@@ -145,7 +149,7 @@
     <header class="copilot-head">
       <div>
         <h2>STEM Copilot</h2>
-        <p id="copilot-context" class="pill-tag is-subtle">ทุกบท (General STEM)</p>
+        <p id="copilot-context" class="pill-tag is-subtle">ทุกบท</p>
       </div>
       <div class="copilot-head-actions">
         <select id="copilot-threads" aria-label="เลือกบทสนทนา"></select>

@@ -138,7 +138,7 @@
     // 4. 3D surface if multivariable or explicitly 3D calculus
     if (ch === 'math.calculus' && /3d|multivariable|partial|saddle|paraboloid|gradient|sin\(x\)\*cos\(y\)/i.test(low)) {
       const starter = starterForChapter('math.calculus', 'surface_3d');
-      if (starter) return { renderer: 'surface_3d', spec: starter.spec, label: 'CALYSTRIA 3D Surface', isAutoTool: true, extractedExprs: [] };
+      if (starter) return { renderer: 'surface_3d', spec: starter.spec, label: 'พื้นผิวสามมิติ', isAutoTool: true, extractedExprs: [] };
     }
 
     // 5. Try extracting real functions directly from the question text

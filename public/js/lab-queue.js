@@ -1,4 +1,4 @@
-/* Lab Potential Queue & Frontier Prompt / 4-Key AI Per-Question Lab Manager */
+/* คิวสร้าง Lab & Frontier Prompt / 4-Key AI Per-Question Lab Manager */
 (function (host) {
   const esc = s => (host.StemMath ? host.StemMath.escape(s) : String(s ?? ''));
   const renderMath = s => (host.StemMath ? host.StemMath.render(s || '', part => part.replace(/\n/g, '<br>')) : esc(s));
@@ -38,7 +38,7 @@
     const head = el('section', 'callout lq-head');
     head.innerHTML = `
       <div class="lp-node-meta">
-        <span class="pill-tag">Lab Potential Queue</span>
+        <span class="pill-tag">คิวสร้าง Lab</span>
         <span class="pill-tag is-subtle">คัดข้อมีศักยภาพก่อนสร้าง Lab</span>
       </div>
       <h2>คิวคัดโจทย์สร้าง Interactive Lab เฉพาะข้อ</h2>
@@ -297,7 +297,7 @@
           }
         });
 
-        const pBtn = el('button', '', 'Prompt Bridge');
+        const pBtn = el('button', '', 'สร้าง Lab ด้วย AI');
         pBtn.type = 'button';
         pBtn.addEventListener('click', () => openPrompt?.(item, 'interactive_model'));
 
@@ -305,7 +305,7 @@
         impBtn.type = 'button';
         impBtn.addEventListener('click', () => openImport?.({ kind: 'diagram', question_id: item.id }));
 
-        const launchBtn = el('button', '', 'เปิด Split Studio');
+        const launchBtn = el('button', '', 'เปิด หน้าจอฝึกโจทย์คู่กับ Lab');
         launchBtn.type = 'button';
         launchBtn.addEventListener('click', async () => {
           launchBtn.disabled = true;

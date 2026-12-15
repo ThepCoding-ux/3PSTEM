@@ -162,7 +162,7 @@
       if (onOpenArena) {
         const arenaBtn = el('button', '');
         arenaBtn.type = 'button';
-        arenaBtn.textContent = 'สนามสอบ PDF (สอวน./TMO)';
+        arenaBtn.textContent = 'นำเข้าโจทย์จาก PDF (สอวน./TMO)';
         arenaBtn.addEventListener('click', () => onOpenArena());
         heroActions.append(arenaBtn);
       }

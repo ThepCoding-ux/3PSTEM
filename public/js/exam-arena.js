@@ -173,7 +173,7 @@
 
     async function loadList() {
       if (pollTimer) { clearTimeout(pollTimer); pollTimer = null; }
-      shell.replaceChildren(host.StemLoader ? host.StemLoader.skeletonCards(3, { hero: false, label: 'กำลังโหลดสนามสอบ PDF…' }) : el('p', 'hint', 'กำลังโหลด...'));
+      shell.replaceChildren(host.StemLoader ? host.StemLoader.skeletonCards(3, { hero: false, label: 'กำลังโหลดชุดข้อสอบ PDF…' }) : el('p', 'hint', 'กำลังโหลด...'));
       let data;
       try {
         data = await api('/booklets');
@@ -196,9 +196,9 @@
       const totalQ = booklets.reduce((n, b) => n + (b.question_count || 0), 0);
       cover.innerHTML = `
         <div class="arena-book-emblem">
-          <span class="pill-tag">3PSTEM Exam Arena</span>
-          <h2>คลังข้อสอบ PDF และสนามแข่งขัน</h2>
-          <p class="hint">อัปโหลดไฟล์ PDF ข้อสอบจากสนามจริง ระบบจะอ่าน text layer และสกัดข้อสอบ + เฉลย LaTeX เข้าคลังฝึกให้อัตโนมัติทันที</p>
+          <span class="pill-tag">ข้อสอบจากสนามจริง</span>
+          <h2>นำเข้าโจทย์จาก PDF</h2>
+          <p class="hint">อัปโหลดไฟล์ PDF ข้อสอบจากสนามจริง ระบบจะแยกข้อความโจทย์ สมการ และเฉลยลงคลังฝึก</p>
         </div>
         <dl class="telemetry-grid">
           <div class="telemetry-cell"><dt>ชุดข้อสอบ PDF</dt><dd class="tabular-num">${booklets.length}</dd></div>
@@ -487,9 +487,10 @@
     await loadList();
   }
 
-  async function renderArchive(container, { api, requestOptions, message, taxonomy, onPromoted }) {
+  async function renderArchive(container, { api, requestOptions, message, taxonomy, onPromoted, initialQuery = '', onLaunchQuestion, signal }) {
     const filter = {
-      q: '',
+      q: initialQuery,
+      has_lab: false,
       source: '',
       chapter_id: '',
       question_type: '',
@@ -503,6 +504,10 @@
     let searchTimer = null;
     let cachedTotal = null;
     let lastQueryKey = '';
+    signal?.addEventListener('abort', () => {
+      searchCtrl?.abort();
+      clearTimeout(searchTimer);
+    }, { once: true });
 
     const shell = el('div', 'archive-shell');
     container.replaceChildren(shell);
@@ -510,7 +515,7 @@
     const statsBox = el('div', 'archive-hero-stats');
     const controlsBox = el('div', 'archive-controls');
     const listBox = el('div', 'archive-results');
-    shell.append(statsBox, controlsBox, listBox);
+    shell.append(controlsBox, statsBox, listBox);
 
     const diffTiers = [
       ['', '', 'ทุกระดับ (1.0–10.0)'],
@@ -521,11 +526,15 @@
       ['9.1', '10.0', '9.1–10.0 TMO / IMO']
     ];
 
-    async function launchSingleQuestion(qid, itemTitle) {
+    async function launchSingleQuestion(qid, itemTitle, forceSplit = false) {
       if (!qid || !window.StemFocusRunner?.launchSet) return false;
       const qData = await api('/questions?question_id=' + encodeURIComponent(qid));
       const items = qData?.items || [];
       if (!items.length) return false;
+      if (onLaunchQuestion) {
+        await onLaunchQuestion(items[0], forceSplit);
+        return true;
+      }
       window.StemFocusRunner.launchSet({
         set: {
           id: `archive-${qid}`,
@@ -533,6 +542,7 @@
           runner_mode: 'practice'
         },
         questions: items,
+        forceSplit,
         api,
         requestOptions,
         message,
@@ -545,8 +555,10 @@
       statsBox.replaceChildren(host.StemLoader ? host.StemLoader.skeletonCards(3, { hero: false, label: 'กำลังโหลดสถิติคลังข้อสอบกลาง…' }) : el('p', 'hint', 'กำลังโหลดสถิติ…'));
       let stats;
       try {
-        stats = await api('/archive/stats');
+        stats = await api('/archive/stats', { signal });
+        if (signal?.aborted) return;
       } catch (err) {
+        if (signal?.aborted) return;
         const errText = /404/.test(String(err?.message || ''))
           ? 'Backend 3PMock ยังไม่มี route คลังกลาง (HTTP 404) — โปรด build /opt/3pmock เป็น v3.5.0'
           : (message ? message(err) : err.message);
@@ -620,7 +632,8 @@
       const srcOpts = ['<option value="">ทุกแหล่งข้อมูล</option>', ...(stats.by_source || []).map(s => `<option value="${esc(s.source)}">${esc(s.source)} (${Number(s.count).toLocaleString('th-TH')})</option>`)].join('');
       const chOpts = ['<option value="">ทุกบทเรียน</option>', ...(stats.by_chapter || []).map(c => `<option value="${esc(c.chapter_id)}">${esc(c.label_th || c.chapter_id)} (${Number(c.count).toLocaleString('th-TH')})</option>`)].join('');
       form.innerHTML = `
-        <input type="search" name="q" placeholder="ค้นหาด้วย FTS5 (เช่น modular, triangle, circuit, integral)…" aria-label="ค้นหาคลังข้อสอบกลาง">
+        <label class="archive-lab-switch inline-check"><input type="checkbox" name="has_lab" role="switch"><span>เฉพาะข้อที่มี Lab / Visualizer</span></label>
+        <input type="search" name="q" placeholder="ค้นหาคำในโจทย์ เช่น modular หรือ triangle" aria-label="ค้นหาคลังข้อสอบกลาง">
         <select name="source" aria-label="แหล่งข้อสอบ">${srcOpts}</select>
         <select name="chapter_id" aria-label="บทเรียน">${chOpts}</select>
         <select name="question_type" aria-label="ประเภทโจทย์">
@@ -650,7 +663,11 @@
         filter.chapter_id = form.elements.chapter_id.value;
         filter.question_type = form.elements.question_type.value;
         filter.sort = form.elements.sort.value;
-        filter.only_unpromoted = Boolean(form.elements.only_unpromoted.checked);
+        filter.has_lab = form.elements.has_lab.checked;
+        bulkRow.hidden = filter.has_lab;
+        if (filter.has_lab) form.elements.only_unpromoted.checked = false;
+        form.elements.only_unpromoted.disabled = filter.has_lab;
+        filter.only_unpromoted = form.elements.only_unpromoted.checked;
         filter.offset = 0;
         runSearch(false);
       };
@@ -664,7 +681,7 @@
         if (searchTimer) clearTimeout(searchTimer);
         searchTimer = setTimeout(syncAndSearch, 260);
       });
-      for (const name of ['source', 'chapter_id', 'question_type', 'sort', 'only_unpromoted']) {
+      for (const name of ['source', 'chapter_id', 'question_type', 'sort', 'only_unpromoted', 'has_lab']) {
         form.elements[name].addEventListener('change', syncAndSearch);
       }
 
@@ -689,6 +706,7 @@
       bulkBtn.type = 'button';
       const bulkStatus = el('span', 'hint', '');
       bulkBtn.addEventListener('click', async () => {
+        if (filter.has_lab) return;
         bulkBtn.disabled = true;
         try {
           const res = await api('/archive/promote', requestOptions('POST', {
@@ -715,6 +733,7 @@
           bulkBtn.disabled = false;
         }
       });
+      bulkRow.hidden = filter.has_lab;
       bulkRow.append(bulkBtn, bulkStatus);
 
       controlsBox.append(form, tierBar, bulkRow);
@@ -722,12 +741,15 @@
     }
 
     async function runSearch(append = false) {
+      if (signal?.aborted) return;
       if (!append && searchCtrl) {
         searchCtrl.abort();
       }
       searchCtrl = new AbortController();
+      const request = searchCtrl;
       const sp = new URLSearchParams();
       if (filter.q) sp.set('q', filter.q);
+      if (filter.has_lab) sp.set('has_lab', '1');
       if (filter.source) sp.set('source', filter.source);
       if (filter.chapter_id) sp.set('chapter_id', filter.chapter_id);
       if (filter.question_type) sp.set('question_type', filter.question_type);
@@ -753,7 +775,7 @@
 
       let data;
       try {
-        data = await api('/archive/search?' + sp.toString(), { signal: searchCtrl.signal });
+        data = await api('/archive/search?' + sp.toString(), { signal: request.signal });
       } catch (err) {
         if (err?.name === 'AbortError') return;
         const errText = message ? message(err) : err.message;
@@ -761,6 +783,7 @@
         return;
       }
 
+      if (request.signal.aborted || searchCtrl !== request) return;
       if (!append) listBox.replaceChildren();
       if (!data.available) return;
 
@@ -803,7 +826,7 @@
 
         if (item.explanation) {
           const det = document.createElement('details');
-          det.innerHTML = `<summary>ดูวิธีทำทีละขั้น (CoT Solution)</summary><div class="callout">${renderMath(item.explanation)}</div>`;
+          det.innerHTML = `<summary>ดูวิธีทำทีละขั้น</summary><div class="callout">${renderMath(item.explanation)}</div>`;
           card.append(det);
         }
 
@@ -830,7 +853,7 @@
           actions.append(promBtn);
         }
 
-        const practiceNowBtn = el('button', 'primary', 'ฝึกทำข้อนี้ทันที');
+        const practiceNowBtn = el('button', 'primary', item.has_lab ? 'เปิดคู่กับ Lab' : 'ฝึกข้อนี้');
         practiceNowBtn.type = 'button';
         practiceNowBtn.addEventListener('click', async () => {
           practiceNowBtn.disabled = true;
@@ -849,7 +872,7 @@
                 onPromoted?.();
               }
             }
-            const ok = await launchSingleQuestion(qid, item.chapter_label_th || item.source);
+            const ok = await launchSingleQuestion(qid, item.chapter_label_th || item.source, Boolean(item.has_lab));
             if (!ok) {
               actions.append(el('small', 'hint', `นำเข้าเป็นข้อ #${qid || '-'} แล้ว (เปิดได้ที่แท็บสำรวจรายข้อ)`));
             }
@@ -872,6 +895,7 @@
         const more = el('button', 'archive-more-btn', 'แสดงเพิ่มอีก 20 ข้อ');
         more.type = 'button';
         more.addEventListener('click', () => {
+          more.disabled = true;
           filter.offset += 20;
           runSearch(true);
         });

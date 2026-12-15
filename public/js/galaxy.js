@@ -719,7 +719,7 @@
       const totalFreehand = model.subjectNodes.reduce((n, s) => n + s.freehand, 0);
       const totalDiag = model.subjectNodes.reduce((n, s) => n + s.diagrams, 0);
       const h3 = document.createElement('h3');
-      h3.textContent = 'MindCorpus · จักรวาลความรู้ STEM';
+      h3.textContent = 'MindCorpus · แผนผังบทเรียน';
       const p = document.createElement('p');
       p.className = 'hint tabular-num';
       const colSummary = model.collectionNodes.length ? ` · ${model.collectionNodes.length} ชุด 3PMock` : '';

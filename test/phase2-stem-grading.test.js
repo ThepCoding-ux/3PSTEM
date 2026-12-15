@@ -54,6 +54,11 @@ test('Phase 2 3PSTEM BFF: explicit /bff/grade, /bff/errors/log, and /bff/crystal
     res.json({ ok: true, is_correct: true, verdict: 'correct', resolved_at_step: 4, tokens_used: 120, error_tags: [] });
   });
 
+  mockApp.post('/api/v1/stem/resume', (req, res) => {
+    upstreamRequests.push({ path: req.path, body: req.body });
+    res.json({ ok: true, resume: req.body });
+  });
+  mockApp.get('/api/v1/stem/resume', (_req, res) => res.json({ ok: true, resume: null }));
   const mockSrv = http.createServer(mockApp);
   await new Promise(r => mockSrv.listen(0, '127.0.0.1', r));
   const mockUrl = `http://127.0.0.1:${mockSrv.address().port}`;
@@ -112,6 +117,15 @@ test('Phase 2 3PSTEM BFF: explicit /bff/grade, /bff/errors/log, and /bff/crystal
     }).then(r => r.json());
     assert.equal(checkRes.ok, true);
     assert.equal(upstreamRequests[4].path, '/api/v1/stem/questions/99/check');
+    const resumeHeaders = { cookie: 'sso_token=stem-jwt', 'content-type': 'application/json' };
+    const readResume = await fetch(baseUrl + '/bff/resume', { headers: resumeHeaders });
+    assert.deepEqual(await readResume.json(), { ok: true, resume: null });
+    const writeResume = await fetch(baseUrl + '/bff/resume', {
+      method: 'POST', headers: resumeHeaders, body: JSON.stringify({ kind: 'question', id: 99 })
+    });
+    assert.equal((await writeResume.json()).resume.id, 99);
+    assert.equal(upstreamRequests[5].path, '/api/v1/stem/resume');
+
   } finally {
     await new Promise(r => stemSrv.close(r));
     await new Promise(r => mockSrv.close(r));

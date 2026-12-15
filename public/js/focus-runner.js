@@ -62,7 +62,7 @@
     const runnerMode = set.runner_mode === 'exam' ? 'exam' : 'practice';
     const dialog = document.createElement('dialog');
     dialog.className = 'focus-runner-dialog';
-    dialog.setAttribute('aria-label', set.title || 'Focus Practice Runner');
+    dialog.setAttribute('aria-label', set.title || 'หน้าฝึกโจทย์');
     document.body.dataset.focusRunner = '1';
 
     let idx = 0;
@@ -87,12 +87,14 @@
     const uploadedProofs = new Map(); // q.id -> { file, dataUrl }
     const crystallizedIds = new Set();
     let activeLeftInstance = null;
+    let disposed = false;
+    let lastRecordedQuestion = '';
 
     // HUD Bar
     const hud = el('header', 'fr-hud');
     const hudLeft = el('div', 'fr-hud-group');
-    const modePill = el('span', 'pill-tag', runnerMode === 'exam' ? 'สอบจับเวลาจริง' : 'ฝึกทีละข้อ + เก็บ Error Log');
-    const titleEl = el('strong', 'fr-title', set.title || 'ชุดฝึกทำ 3PSTEM');
+    const modePill = el('span', 'pill-tag', runnerMode === 'exam' ? 'สอบจับเวลาจริง' : 'ฝึกทีละข้อ');
+    const titleEl = el('strong', 'fr-title', set.title || 'ชุดฝึก 3PSTEM');
     hudLeft.append(modePill, titleEl);
 
     const hudRight = el('div', 'fr-hud-group');
@@ -100,7 +102,7 @@
     const timerPill = el('span', 'pill-tag is-subtle tabular-num fr-timer', fmtSec(totalSec));
     const pauseBtn = el('button', 'btn-quiet', 'พักเวลา');
     pauseBtn.type = 'button';
-    const labSplitBtn = el('button', 'chip-btn', 'Lab & ทด (L)');
+    const labSplitBtn = el('button', 'chip-btn', 'เปิดคู่กับ Lab (L)');
     labSplitBtn.type = 'button';
     labSplitBtn.setAttribute('aria-pressed', 'false');
     const scratchBtn = el('button', 'chip-btn', 'กระดาษทด (S)');
@@ -137,7 +139,52 @@
     const cardHost = el('div', 'fr-card-host');
     stageScroll.append(cardHost);
 
-    bodyWrap.append(visualStage, stageScroll);
+    const divider = el('div', 'fr-divider');
+    divider.tabIndex = 0;
+    divider.hidden = true;
+    divider.setAttribute('role', 'separator');
+    divider.setAttribute('aria-label', 'ปรับสัดส่วน Lab และโจทย์');
+    divider.setAttribute('aria-orientation', 'vertical');
+    divider.setAttribute('aria-valuemin', '30');
+    divider.setAttribute('aria-valuemax', '70');
+    const presets = el('select', 'fr-split-presets');
+    presets.setAttribute('aria-label', 'สัดส่วน Lab และโจทย์');
+    presets.hidden = true;
+    const splitPresets = [['50', '50/50'], ['40', '40/60'], ['70', 'เน้น Lab'], ['30', 'เน้นโจทย์']];
+    presets.add(new Option('สัดส่วนจอ', ''));
+    for (const [value, label] of splitPresets) presets.add(new Option(label, value));
+    hudRight.insertBefore(presets, scratchBtn);
+    let splitRatio = 50;
+    function resizeSplit(value) {
+      splitRatio = Math.round(Math.max(30, Math.min(70, value)));
+      bodyWrap.style.setProperty('--study-split', splitRatio + '%');
+      divider.setAttribute('aria-valuenow', String(splitRatio));
+      presets.value = splitPresets.some(([key]) => Number(key) === splitRatio) ? String(splitRatio) : '';
+    }
+    resizeSplit(50);
+    presets.addEventListener('change', () => { if (presets.value) resizeSplit(Number(presets.value)); });
+    divider.addEventListener('pointerdown', event => {
+      if (event.button !== 0) return;
+      divider.setPointerCapture(event.pointerId);
+      divider.focus();
+    });
+    divider.addEventListener('pointermove', event => {
+      if (!divider.hasPointerCapture(event.pointerId)) return;
+      const bounds = bodyWrap.getBoundingClientRect();
+      if (bounds.width) resizeSplit(100 * (event.clientX - bounds.left) / bounds.width);
+    });
+    divider.addEventListener('pointerup', () => {
+      const nearest = splitPresets.map(([key]) => Number(key))
+        .find(value => Math.abs(value - splitRatio) <= 3);
+      if (nearest) resizeSplit(nearest);
+    });
+    divider.addEventListener('keydown', event => {
+      const step = { ArrowLeft: splitRatio - 5, ArrowRight: splitRatio + 5, Home: 30, End: 70 }[event.key];
+      if (step == null) return;
+      event.preventDefault();
+      resizeSplit(step);
+    });
+    bodyWrap.append(visualStage, divider, stageScroll);
 
     // Sticky Bottom Bar (3PApply Style)
     const foot = el('footer', 'fr-foot');
@@ -154,10 +201,12 @@
     dialog.showModal();
 
     const cleanup = () => {
+      disposed = true;
       if (timerId) clearInterval(timerId);
       timerId = null;
       activeLeftInstance?.destroy?.();
       activeLeftInstance = null;
+      host.StemDiagrams?.disposeWithin?.(dialog);
       delete document.body.dataset.focusRunner;
       window.removeEventListener('keydown', onKeyDown);
       dialog.remove();
@@ -185,7 +234,7 @@
           q.diagrams = res.items;
         }
         q.hidden_solution_diagrams = Number(res?.hidden_solution_diagrams || 0);
-        if (questions[idx]?.id === q.id && !finished) {
+        if (questions[idx]?.id === q.id && !finished && !disposed) {
           if (q.diagrams?.length && (hasCustomAlwaysLab(q) || set.include_solution_diagrams)) {
             leftModes.set(q.id, 'custom');
             setSplitState(true, 'custom');
@@ -257,9 +306,18 @@
     }
 
     function setSplitState(open, preferredMode = '') {
+      if (disposed) return;
       splitOpen = Boolean(open);
       bodyWrap.classList.toggle('is-split', splitOpen);
       visualStage.hidden = !splitOpen;
+      divider.hidden = !splitOpen;
+      presets.hidden = !splitOpen;
+      if (!splitOpen) {
+        activeLeftInstance?.destroy?.();
+        activeLeftInstance = null;
+        host.StemDiagrams?.disposeWithin?.(vsMount);
+        vsMount.replaceChildren();
+      }
       const curQ = questions[idx];
       if (curQ && preferredMode) leftModes.set(curQ.id, preferredMode);
       const curMode = curQ ? (leftModes.get(curQ.id) || 'auto') : 'auto';
@@ -271,6 +329,7 @@
     function renderVisualStage(q, overrideAutoSpec = null) {
       activeLeftInstance?.destroy?.();
       activeLeftInstance = null;
+      host.StemDiagrams?.disposeWithin?.(vsMount);
 
       const unlocked = results.has(q.id);
       const resDiagrams = unlocked ? (results.get(q.id)?.solution_diagrams || []) : [];
@@ -292,7 +351,7 @@
       vsModes.replaceChildren();
       const modeChoices = [];
       if (qDiagrams.length) modeChoices.push(['custom', `Lab ประจำข้อ (${qDiagrams.length})`]);
-      modeChoices.push(['auto', 'เครื่องมือช่วยคิด (Auto)']);
+      modeChoices.push(['auto', 'เครื่องมือช่วยคิด']);
       modeChoices.push(['canvas', isDrawn(q) ? 'กระดาษแสดงวิธีทำ' : 'กระดาษทด (Canvas)']);
 
       for (const [mId, mLbl] of modeChoices) {
@@ -340,10 +399,10 @@
       try {
         if (mode === 'custom' && qDiagrams.length && host.StemDiagrams) {
           const wrap = el('div', 'diagram-list fr-vs-diagrams');
-          for (const d of qDiagrams) {
-            host.StemDiagrams.append(wrap, d, { revealed: true, eager: true });
-          }
           vsMount.append(wrap);
+          for (const d of qDiagrams) {
+            host.StemDiagrams.append(wrap, d, { revealed: d.visibility !== 'hint', eager: true, viewport: false });
+          }
         } else if (mode === 'canvas') {
           if (fmt === 'circuit_sim' && host.StemCircuitSim) {
             const initSpec = (q.canvas_config && typeof q.canvas_config === 'object')
@@ -367,13 +426,13 @@
             setTimeout(() => sc.ctrl?.refresh(), 10);
           }
         } else {
-          // Auto-Hydrated Tool Lab (Graph 2D / Surface 3D / Geometry / Physics / Pathway)
+          // เครื่องมือประจำบท Lab (Graph 2D / Surface 3D / Geometry / Physics / Pathway)
           const specItem = overrideAutoSpec || (host.StemAutoLab
             ? host.StemAutoLab.inferForQuestion(q)
             : { renderer: 'graph_2d', label: '2D Function Grapher', spec: { title: q.title || 'Graph', functions: [{ expr: 'x^2', label: 'f(x)' }], xDomain: [-6, 6], yDomain: [-4, 8] } });
           const toolBadge = el('div', 'fr-vs-banner');
           toolBadge.append(
-            el('span', 'pill-tag is-subtle', specItem.label || 'Auto-Hydrated Tool'),
+            el('span', 'pill-tag is-subtle', specItem.label || 'เครื่องมือประจำบท'),
             el('span', 'hint', 'เครื่องมือประจำบท (ฟรี Token) · สลับเป็นกระดาษทดได้ทุกเมื่อ')
           );
           const stageHost = el('div', 'fr-vs-interactive-box');
@@ -387,7 +446,7 @@
       } catch (err) {
         const errBox = el('div', 'callout is-warning');
         errBox.append(el('strong', '', 'ไม่สามารถแสดงผล Lab บนโหมดนี้ได้: '), el('span', 'hint', err?.message || 'Unknown error'));
-        const fbBtn = el('button', 'chip-btn', 'สลับเป็นเครื่องมือช่วยคิด (Auto)');
+        const fbBtn = el('button', 'chip-btn', 'สลับเป็นเครื่องมือช่วยคิด');
         fbBtn.type = 'button';
         fbBtn.addEventListener('click', () => {
           leftModes.set(q.id, 'auto');
@@ -905,7 +964,7 @@
 
         queueActions.append(genAiBtn, addQueueBtn);
         if (openPrompt) {
-          const pbBtn = el('button', '', 'Prompt Bridge (AI ใหญ่)');
+          const pbBtn = el('button', '', 'สร้าง Lab ด้วย AI (AI ใหญ่)');
           pbBtn.type = 'button';
           pbBtn.addEventListener('click', () => openPrompt(q, 'interactive_model'));
           queueActions.append(pbBtn);
@@ -1192,6 +1251,7 @@
               status: 'inbox'
             }));
             crystallizedIds.add(q.id);
+            host.dispatchEvent(new Event('stem:crystallization-changed'));
             crystBtn.textContent = 'ส่งเข้าศูนย์ตกผลึกแล้ว';
           } catch (err) {
             crystBtn.disabled = false;
@@ -1509,6 +1569,13 @@
       const wantSplit = Boolean(forceSplit || hasVisibleCustom || isDrawn(q));
       const prefMode = hasVisibleCustom ? 'custom' : (isDrawn(q) ? 'canvas' : 'auto');
       setSplitState(wantSplit, prefMode);
+      if (runnerMode === 'practice' && String(q.id) !== lastRecordedQuestion) {
+        lastRecordedQuestion = String(q.id);
+        host.dispatchEvent(new CustomEvent('stem:resume', { detail: {
+          kind: 'question', id: q.id, label: q.title || 'ข้อ #' + q.id,
+          chapter_id: q.stem_chapter_id, split: wantSplit
+        } }));
+      }
       if (Number(q.diagram_count || 0) > 0 && !loadedDiagramIds.has(q.id)) {
         ensureQuestionDiagrams(q);
       }
@@ -1556,6 +1623,7 @@
     centerBtn.addEventListener('click', () => { handleCenterAction().catch(() => {}); });
 
     function onKeyDown(e) {
+      if (e.defaultPrevented || e.target === divider) return;
       const tag = (e.target?.tagName || '').toLowerCase();
       if (['input', 'textarea', 'select'].includes(tag)) return;
       if (e.key === 'ArrowLeft' && idx > 0) { e.preventDefault(); idx -= 1; renderActive(); }

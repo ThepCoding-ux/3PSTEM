@@ -6,12 +6,12 @@ const { installSSO } = require('./sso');
 
 const UUID = '[a-f0-9-]{36}';
 const READ_ROUTES = new RegExp(
-  '^/(?:taxonomy|presets|overview|ai(?:/models)?|questions(?:/\\d+/(?:figure|diagrams|translation))?|error-logs|freehand/' + UUID +
+  '^/(?:resume|taxonomy|presets|overview|ai(?:/models)?|questions(?:/\\d+/(?:figure|diagrams|translation))?|error-logs|freehand/' + UUID +
   '|resources(?:/' + UUID + '(?:/(?:original|trace))?)?|notes(?:/' + UUID + '(?:/export/(?:tex|md)|/diagrams)?)?)$',
   'i'
 );
 const WRITE_ROUTES = new RegExp(
-  '^/(?:ai/(?:config|ping|estimate)|diagrams|questions/\\d+/(?:check|freehand|interactive-submit|self-grade|translate)|freehand/' + UUID +
+  '^/(?:resume|ai/(?:config|ping|estimate)|diagrams|questions/\\d+/(?:check|freehand|interactive-submit|self-grade|translate)|freehand/' + UUID +
   '/retry|resources(?:/' + UUID + '/retry)?|notes/' + UUID + '/(?:synthesize|export-obsidian))$',
   'i'
 );
@@ -147,6 +147,10 @@ function createApp({ env = process.env, fetchImpl = fetch, katexDir, threeDir } 
     fetchImpl,
     serviceName: '3PSTEM',
     statusDetails: { version: '3.5.0', portal_widget_url: widgetUrl }
+  });
+
+  app.get('/api/study-profile', (req, res) => {
+    res.set('Cache-Control', 'private, no-store').json({ id: String(req.user.id) });
   });
 
   const jsonParser = express.json({ limit: '25mb' });

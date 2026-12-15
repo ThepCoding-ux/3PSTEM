@@ -33,12 +33,14 @@ test('Phase 1 Split Studio: ensureScratch avoids ctrl TDZ ReferenceError and vis
       children: [],
       attrs: {},
       hidden: false,
-      style: {},
+      style: { setProperty() {} },
       classList: mkClassList(),
       listeners: new Map(),
       setAttribute(k, v) { this.attrs[k] = String(v); },
       getAttribute(k) { return this.attrs[k]; },
       addEventListener(t, fn) { if (!this.listeners.has(t)) this.listeners.set(t, []); this.listeners.get(t).push(fn); },
+      add(item) { this.children.push(item); },
+      insertBefore(item, next) { this.children.splice(this.children.indexOf(next), 0, item); },
       append(...items) { this.children.push(...items.filter(Boolean)); },
       replaceChildren(...items) { this.children = items.filter(Boolean); },
       querySelectorAll() { return []; },
@@ -63,12 +65,16 @@ test('Phase 1 Split Studio: ensureScratch avoids ctrl TDZ ReferenceError and vis
   };
   let canvasCreatedCalls = 0;
   let customRenderedCount = 0;
+  let cleanupCount = 0;
 
   const win = {
     window: null,
     document: doc,
     addEventListener() {},
     removeEventListener() {},
+    dispatchEvent() {},
+    Option: class { constructor(label, value) { this.label = label; this.value = value; } },
+    CustomEvent: class { constructor(type, options) { this.type = type; this.detail = options.detail; } },
     setTimeout: () => 1,
     setInterval: () => 1,
     clearInterval: () => {},
@@ -82,6 +88,7 @@ test('Phase 1 Split Studio: ensureScratch avoids ctrl TDZ ReferenceError and vis
       }
     },
     StemDiagrams: {
+      disposeWithin() { cleanupCount += 1; },
       append(parent, item) {
         customRenderedCount += 1;
         const f = mkNode('section');
@@ -121,4 +128,15 @@ test('Phase 1 Split Studio: ensureScratch avoids ctrl TDZ ReferenceError and vis
     forceSplit: true
   });
   assert.equal(customRenderedCount, 1, 'Custom diagram should mount immediately inside Split Studio');
+  const flatten = node => [node, ...(node.children || []).flatMap(flatten)];
+  const custom = flatten(doc.body.children.at(-1));
+  const divider = custom.find(node => node.attrs?.role === 'separator');
+  assert.equal(divider.attrs['aria-valuenow'], '50');
+  divider.listeners.get('keydown')[0]({ key: 'ArrowLeft', preventDefault() {} });
+  assert.equal(divider.attrs['aria-valuenow'], '45');
+  const toggleLab = custom.find(node => node.textContent === 'เปิดคู่กับ Lab (L)');
+  const cleanupBeforeClose = cleanupCount;
+  toggleLab.listeners.get('click')[0]();
+  assert.equal(divider.hidden, true);
+  assert.ok(cleanupCount > cleanupBeforeClose, 'Closing the split disposes attached diagrams');
 });

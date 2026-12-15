@@ -77,7 +77,7 @@ test('v3.3 StemAutoLab deterministically hydrates 2D graph, geometry, circuit, a
 
 test('v3.3 UI modules preserve Adaptive Split Studio, Lab Potential Queue, Dynamic Galaxy Graph, and CSP safety', () => {
   const diagrams = fs.readFileSync(path.join(ROOT, 'public/diagrams.js'), 'utf8');
-  assert.match(diagrams, /host\.StemDiagrams\s*=\s*\{\s*append,\s*mountRenderer,\s*verifiedEmbed,\s*RENDERER_LABELS\s*\}/);
+  assert.match(diagrams, /host\.StemDiagrams\s*=\s*\{\s*append,\s*mountRenderer,\s*openFullscreenLab,\s*disposeWithin,\s*verifiedEmbed,\s*RENDERER_LABELS\s*\}/);
 
   const focus = fs.readFileSync(path.join(ROOT, 'public/js/focus-runner.js'), 'utf8');
   assert.match(focus, /1\. โจทย์ & ตอบ/);

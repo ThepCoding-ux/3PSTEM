@@ -19,9 +19,10 @@ test('v3.2.0 UI fixes & Focus Runner: single galaxy HUD, nowrap inline-check, Fo
   assert.match(css, /body\[data-focus-runner="1"\]/);
 
   const fr = fs.readFileSync(path.join(ROOT, 'public/js/focus-runner.js'), 'utf8');
-  assert.match(fr, /host\.StemFocusRunner\s*=\s*\{\s*launchSet,\s*renderSetsHub\s*\}/);
+  assert.match(fr, /host\.StemFocusRunner\s*=\s*\{\s*launchSet,\s*renderSetsHub,\s*questionFormat\s*\}/);
 
   const appJs = fs.readFileSync(path.join(ROOT, 'public/app.js'), 'utf8');
-  assert.match(appJs, /questionSubView:\s*'sets'/);
+  assert.match(appJs, /state\.target\.chapter_id \? 'bank' : state\.collectionId \? 'sets' : 'archive'/);
+  assert.match(appJs, /state\.questionSubView === 'sets'/);
   assert.match(appJs, /renderSetsHub/);
 });

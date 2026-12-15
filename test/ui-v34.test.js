@@ -21,7 +21,8 @@ test('v3.4.0 index.html and app.js provide 1-click Practice CTA, showEmpty toggl
   assert.match(appJs, /async function startQuickPractice/);
   assert.match(appJs, /contest_name:\s*opts\.contest_name\s*\|\|\s*''/);
   assert.match(appJs, /3pstem:data-changed/);
-  assert.match(appJs, /คลังข้อสอบกลาง \(800K\+\)/);
+  assert.match(html, /data-view="questions">คลังโจทย์/);
+  assert.match(appJs, /StemExamArena.renderArchive/);
   assert.match(appJs, /ชุดข้อสอบ 3PMock/);
 
   const lp = read('public/js/learning-path.js');
@@ -60,7 +61,8 @@ test('v3.4.0 Archive upgrades KaTeX answer pill rendering, multi-filters, AbortC
   assert.match(arena, /name="only_unpromoted"/);
   assert.match(arena, /new AbortController\(\)/);
   assert.match(arena, /cached_total/);
-  assert.match(arena, /ฝึกทำข้อนี้ทันที/);
+  assert.match(arena, /item.has_lab \? 'เปิดคู่กับ Lab' : 'ฝึกข้อนี้'/);
+  assert.match(arena, /name="has_lab" role="switch"/);
   assert.match(arena, /โจทย์ในคลังกลาง \(FTS5\)/);
 });
 

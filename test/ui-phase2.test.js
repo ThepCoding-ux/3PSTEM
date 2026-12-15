@@ -8,25 +8,21 @@ const mathEval = require('../public/js/math-eval');
 const ROOT = path.resolve(__dirname, '..');
 const WORDS = /^[\p{L}\p{M}\p{N} .,_():+−–\-\/⊥≤≥°=±×·^%]{1,120}$/u;
 
-test('index.html adheres to CSP (zero inline scripts/handlers) and DESIGN.md 5-tab Glass Dock chrome', () => {
+test('index.html adheres to CSP (zero inline scripts/handlers) and the four-link study navigation', () => {
   const html = fs.readFileSync(path.join(ROOT, 'public/index.html'), 'utf8');
 
   // Zero inline scripts or on* handlers
   assert.doesNotMatch(html, /<script(?![^>]*\bsrc=)[^>]*>/i);
   assert.doesNotMatch(html, /\son[a-z]+\s*=/i);
 
-  // Dark Scientific Lab default + 5 numbered tabs with sliding dock-lens
   assert.match(html, /data-theme="dark"/);
-  assert.match(html, /class="dock-lens"/);
-  for (const [tab, num] of [
-    ['overview', '01'],
-    ['notes', '02'],
-    ['lab', '03'],
-    ['questions', '04'],
-    ['errors', '05']
-  ]) {
-    assert.ok(html.includes(`data-tab="${tab}"`), `Missing tab ${tab}`);
-    assert.ok(html.includes(`>${num}</span>`), `Missing dock number ${num}`);
+  const nav = html.match(/<nav id="sections"[^>]*>([\s\S]*?)<\/nav>/)[1];
+  const links = Array.from(nav.matchAll(/<a\b[^>]*href="([^"]+)"[^>]*>/g), match => match[1]);
+  assert.deepEqual(links, ['/', '/?view=chapters', '/?view=questions', 'https://mock.tpwork.site/crystallization']);
+  assert.match(nav, /id="crystallization-count"/);
+  assert.doesNotMatch(nav, /data-tab|ทบทวน/);
+  for (const id of ['study-pdf-import', 'study-lab-queue']) {
+    assert.ok(html.indexOf('id="' + id + '"') > html.indexOf('id="study-utility"'));
   }
 
   // Copilot Drawer & Taxonomy Filter exist cleanly

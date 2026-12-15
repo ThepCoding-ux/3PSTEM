@@ -26,7 +26,7 @@
     const formatsBox = document.getElementById('copilot-formats');
 
     let target = {};
-    let labelText = 'ทุกบท (General STEM)';
+    let labelText = 'ทุกบท';
     let intent = 'tutor';
     let threadId = '';
     let selectedFormats = new Set(['mcq', 'short', 'freehand']);
@@ -315,7 +315,7 @@
     }
     function setContext(nextTarget = {}, label = '') {
       target = { ...nextTarget };
-      labelText = label || 'ทุกบท (General STEM)';
+      labelText = label || 'ทุกบท';
       if (ctxPill) ctxPill.textContent = labelText;
     }
 

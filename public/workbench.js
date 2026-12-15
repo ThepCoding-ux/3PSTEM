@@ -26,11 +26,10 @@ let engineInfo;
 // =========================================================================
 // Theme (Dark Scientific Lab, OneClick White/Cobalt, and Warm Cream Paper)
 // =========================================================================
-const THEMES = ['dark', 'oneclick', 'cream'];
+const THEMES = ['dark', 'cream'];
 const THEME_META = {
-  dark: { nextLabel: 'OneClick สว่าง', icon: 'sun' },
-  oneclick: { nextLabel: 'ธีมครีม', icon: 'sparkles' },
-  cream: { nextLabel: 'ธีมมืด', icon: 'moon' }
+  dark: { nextLabel: 'โหมดสว่าง', icon: 'sun' },
+  cream: { nextLabel: 'โหมดมืด', icon: 'moon' }
 };
 
 function setTheme(theme) {
@@ -41,7 +40,7 @@ function setTheme(theme) {
     const meta = THEME_META[next];
     btn.innerHTML = `${iconSvg(meta.icon, 15)}<span>${meta.nextLabel}</span>`;
     btn.setAttribute('aria-pressed', String(next !== 'dark'));
-    btn.setAttribute('title', 'สลับธีม: มืด -> OneClick สว่าง -> ครีม');
+    btn.setAttribute('title', 'สลับธีมสว่างหรือมืด');
   }
   try { localStorage.setItem('3pstem-theme', next); } catch {}
   window.dispatchEvent(new CustomEvent('3pstem:theme-change', { detail: { theme: next } }));
@@ -49,7 +48,7 @@ function setTheme(theme) {
 
 try {
   const saved = localStorage.getItem('3pstem-theme');
-  setTheme(THEMES.includes(saved) ? saved : 'dark');
+  setTheme(saved === 'oneclick' ? 'cream' : saved);
 } catch {
   setTheme('dark');
 }
@@ -307,7 +306,7 @@ async function loadOverview(generation) {
   difficulty.append(new Option('ทุกระดับ', ''), ...state.taxonomy.difficulties.map(item => new Option(item.name_th, item.id)));
 
   const modeBar = node('div', '', 'overview-mode-bar');
-  for (const [vid, lbl] of [['path', 'เส้นทางการเรียน'], ['galaxy', 'Constellation Map'], ['grid', 'ตารางบทเรียน']]) {
+  for (const [vid, lbl] of [['path', 'เส้นทางการเรียน'], ['galaxy', 'แผนผังบทเรียน'], ['grid', 'ตารางบทเรียน']]) {
     const btn = button(lbl, () => {
       state.overviewView = vid;
       paintDashboard(state.dashboard);
@@ -465,7 +464,7 @@ async function addDiagrams(parent, url, target, opts = {}) {
         region.append(editor);
       }));
       if (target.question_id && typeof openImport === 'function') {
-        bar.append(button('นำเข้า HTML Widget (Sandbox)', () => openImport({ kind: 'diagram', question_id: target.question_id })));
+        bar.append(button('นำเข้า Lab จากไฟล์ HTML', () => openImport({ kind: 'diagram', question_id: target.question_id })));
       }
       region.append(bar);
     }

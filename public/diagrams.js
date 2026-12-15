@@ -259,6 +259,19 @@
 
     const frame = document.createElement('section');
     frame.className = 'diagram-frame';
+    let instance;
+    let observer;
+    let disposed = false;
+    const mount = (target, nextOptions) => {
+      if (disposed) return;
+      instance = mountRenderer(target, renderer, spec, nextOptions);
+    };
+    frame.dispose = () => {
+      if (disposed) return;
+      disposed = true;
+      observer?.disconnect();
+      instance?.destroy?.();
+    };
     if (options.highlightSolution) frame.classList.add('is-solution-unlocked');
 
     const head = document.createElement('header');
@@ -322,6 +335,7 @@
           } else {
             await fetch('/bff/diagrams/' + encodeURIComponent(item.id), { method: 'DELETE' });
           }
+          frame.dispose();
           frame.remove();
         } finally {
           delBtn.disabled = false;
@@ -335,7 +349,10 @@
       fsBtn.type = 'button';
       fsBtn.className = 'btn-quiet';
       fsBtn.innerHTML = `${icon('maximize', 14)}<span>เต็มจอ</span>`;
-      fsBtn.addEventListener('click', () => openFullscreenLab(renderer, spec));
+      fsBtn.addEventListener('click', () => {
+        options.onOpen?.();
+        openFullscreenLab(renderer, spec);
+      });
       actions.append(fsBtn);
     }
 
@@ -343,6 +360,15 @@
 
     const target = document.createElement('div');
     target.className = 'diagram-stage-body';
+    if (options.onOpen) {
+      const recordActivity = () => {
+        target.removeEventListener('pointerdown', recordActivity);
+        target.removeEventListener('focusin', recordActivity);
+        options.onOpen();
+      };
+      target.addEventListener('pointerdown', recordActivity);
+      target.addEventListener('focusin', recordActivity);
+    }
     frame.append(head, target);
     parent.append(frame);
 
@@ -355,7 +381,10 @@
       const revealBtn = document.createElement('button');
       revealBtn.type = 'button';
       revealBtn.innerHTML = `${icon('eye', 14)}<span>เปิดคำใบ้ / แผนภาพ</span>`;
-      revealBtn.addEventListener('click', () => mountRenderer(target, renderer, spec, { ...options, eager: true }));
+      revealBtn.addEventListener('click', () => {
+        options.onOpen?.();
+        mount(target, { ...options, eager: true });
+      });
       gate.append(p, revealBtn);
       target.append(gate);
       return frame;
@@ -367,24 +396,26 @@
     ]);
     if (options.viewport !== false && host.StemLoader?.observeViewport && HEAVY_RENDERERS.has(renderer)) {
       target.replaceChildren(host.StemLoader.skeletonLab(spec.title || RENDERER_LABELS[renderer] || renderer));
-      let inst = null;
-      const obs = host.StemLoader.observeViewport(frame, {
+      observer = host.StemLoader.observeViewport(frame, {
         rootMargin: '240px 0px',
         once: false,
         onEnter: () => {
-          inst = mountRenderer(target, renderer, spec, options);
+          mount(target, options);
         },
         onVisibilityChange: visible => {
-          inst?.setPaused?.(!visible);
+          instance?.setPaused?.(!visible);
         }
       });
-      frame._stemViewportObs = obs;
       return frame;
     }
 
-    mountRenderer(target, renderer, spec, options);
+    mount(target, options);
     return frame;
   }
 
-  host.StemDiagrams = { append, mountRenderer, verifiedEmbed, RENDERER_LABELS };
+  function disposeWithin(parent) {
+    parent?.querySelectorAll('.diagram-frame').forEach(frame => frame.dispose?.());
+  }
+
+  host.StemDiagrams = { append, mountRenderer, openFullscreenLab, disposeWithin, verifiedEmbed, RENDERER_LABELS };
 })(window);

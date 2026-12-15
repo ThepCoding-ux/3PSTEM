@@ -120,7 +120,7 @@
 
   function mount(container, rawSpec = {}) {
     const spec = {
-      title: rawSpec.title || 'CALYSTRIA 3D Surface Explorer',
+      title: rawSpec.title || 'พื้นผิวสามมิติ Explorer',
       expr: rawSpec.expr || DEFAULT_PRESETS[0].expr,
       range: Array.isArray(rawSpec.range) ? [...rawSpec.range] : [-4, 4],
       zScale: Number.isFinite(rawSpec.zScale) ? rawSpec.zScale : 1,

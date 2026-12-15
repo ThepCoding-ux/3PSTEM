@@ -138,7 +138,6 @@ async function refreshDashboard() {
       }
     }
   }
-  if (!state.target.chapter_id && state.tab === 'overview') paintDashboard(data);
   window.dispatchEvent(new CustomEvent('3pstem:data-changed', { detail: { dashboard: data } }));
 }
 
@@ -161,7 +160,7 @@ function paintDashboard(data) {
   host.hidden = false;
 
   const modeBar = node('div', '', 'overview-mode-bar');
-  for (const [vid, lbl] of [['path', 'เส้นทางการเรียน'], ['galaxy', 'Constellation Map'], ['grid', 'ตารางบทเรียน']]) {
+  for (const [vid, lbl] of [['path', 'เส้นทางการเรียน'], ['galaxy', 'แผนผังบทเรียน'], ['grid', 'ตารางบทเรียน']]) {
     const btn = button(lbl, () => {
       state.overviewView = vid;
       paintDashboard(state.dashboard);
@@ -308,53 +307,19 @@ async function loadChapterPanel(container, generation, tab) {
   }
 
   if (tab === 'lab') {
-    const labSwitch = node('div', '', 'lab-switcher-bar');
-    const mkSubBtn = (key, lbl) => {
-      const b = button(lbl, () => {
-        state.labSubView = key;
-        loadChapterPanel(container, generation, 'lab');
-      }, 'chip-btn');
-      b.setAttribute('aria-pressed', String((state.labSubView || 'queue') === key));
-      return b;
-    };
-    labSwitch.append(
-      mkSubBtn('queue', 'คิวคัดโจทย์ทำ Lab (บทนี้)'),
-      mkSubBtn('tools', 'Lab ประจำบท')
-    );
-    container.append(labSwitch);
-
-    if ((state.labSubView || 'queue') === 'queue' && window.StemLabQueue) {
-      const qHost = node('div', '', '');
-      container.append(qHost);
-      window.StemLabQueue.render(qHost, {
-        target,
-        api,
-        requestOptions,
-        message,
-        taxonomy: state.taxonomy,
-        openImport: typeof openImport === 'function' ? openImport : undefined,
-        openPrompt: typeof openPrompt === 'function' ? openPrompt : undefined,
-        onLaunchQuestion: q => typeof launchSingleQuestion === 'function' && launchSingleQuestion(q),
-        onRefresh: () => refreshDashboard().catch(() => {})
-      }).catch(err => qHost.replaceChildren(
-        window.StemLoader ? window.StemLoader.errorCard(message(err), () => loadChapterPanel(container, generation, 'lab')) : node('p', message(err), 'hint')
-      ));
-      return;
-    }
-
     const head = node('div', '', 'tools');
     head.append(node('h2', 'Lab และโมเดลประจำบท'));
     if (typeof openImport === 'function') {
-      head.append(button('+ นำเข้า HTML Widget (Sandbox)', () => openImport({ kind: 'diagram' })));
+      head.append(button('+ นำเข้า Lab จากไฟล์ HTML', () => openImport({ kind: 'diagram' })));
     }
     container.append(head);
 
     const starters = window.StemStarterLabs ? window.StemStarterLabs.forChapter(target.chapter_id) : [];
-    const importedId = String(state.importedDiagramId || '');
+    const importedId = String(state.requestedLabId || state.importedDiagramId || '');
     state.importedDiagramId = null;
-    const imported = data.diagrams.find(diagram => String(diagram.id) === importedId);
+    const imported = [...data.diagrams, ...starters].find(diagram => String(diagram.id) === importedId);
     const combined = imported
-      ? [imported, ...data.diagrams.filter(diagram => diagram !== imported), ...starters]
+      ? [imported, ...[...data.diagrams, ...starters].filter(diagram => diagram !== imported)]
       : [...data.diagrams, ...starters];
     if (!combined.length) container.append(node('p', 'บทนี้ยังไม่มีแผนภาพ', 'hint'));
 
@@ -366,6 +331,10 @@ async function loadChapterPanel(container, generation, tab) {
         canManage: !diagram.starter && Boolean(engineInfo?.is_admin),
         viewport: diagram !== imported,
         eager: diagram === imported,
+        onOpen: () => window.StemStudyHome.remember({
+          ...target, kind: 'lab', id: String(diagram.id), view: 'lab',
+          label: diagram.spec?.title || diagram.question_title || 'Lab ประจำบท'
+        }),
         onVisibilityChange: async (diag, vis) => {
           await api('/diagrams/' + diag.id, requestOptions('PATCH', { visibility: vis }));
         },
@@ -389,79 +358,11 @@ async function loadChapterPanel(container, generation, tab) {
     container.append(labList);
   }
 
-  if (tab === 'errors') {
-    const total = data.mastery.total;
-    const mastery = node('section', '', 'callout is-math');
-    mastery.append(node('h2', 'ความชำนาญของบท'), node('p', 'ตอบถูกแล้ว ' + data.mastery.solved + ' จาก ' + total + ' ข้อ', 'tabular-num'));
-    const bar = document.createElement('progress'); bar.max = Math.max(1, total); bar.value = data.mastery.solved; bar.setAttribute('aria-label', 'จำนวนโจทย์ที่ตอบถูกแล้ว');
-    mastery.append(bar);
-    container.append(mastery);
-
-    if (!data.errors.length) container.append(node('p', 'ไม่มีข้อผิดพลาดค้างในบทนี้', 'hint'));
-    for (const group of Object.keys(errorTypes)) {
-      const related = data.errors.filter(item => item.subtype === group);
-      if (!related.length) continue;
-      const section = node('section', '', 'hub-block');
-      const count = data.breakdown.find(item => item.subtype === group)?.total || related.length;
-      section.append(node('h2', errorTypes[group] + ' · ' + count));
-      for (const item of related) {
-        const card = node('article', '', 'callout is-warning');
-        card.innerHTML = '<h3>' + render(item.title || 'โจทย์ ' + item.question_id) + '</h3><p>' + render(item.root_cause) + '</p>';
-        card.append(button('ลองทำข้อนี้อีกครั้ง', () => {
-          choose({ subject_id: target.subject_id, chapter_id: target.chapter_id }, { question_id: item.question_id }, 'questions');
-        }));
-        section.append(card);
-      }
-      container.append(section);
-    }
-
-    // Tutor Studio & Crystallization inside Review tab
-    const tutorHeading = node('h2', 'เทคนิคจากติวเตอร์และบันทึกตกผลึก');
-    container.append(tutorHeading);
-    const labels = { heuristics: 'เทคนิค / สูตรลัด', references: 'อ้างอิงจากผู้สอน', crystallization: 'บันทึกตกผลึก' };
-    for (const [kind, items] of Object.entries(data.tutors)) {
-      const section = node('section', '', 'hub-block');
-      section.append(node('h3', labels[kind]));
-      for (const item of items.items) {
-        const card = node('article', '', 'callout');
-        const body = item.shortcut_rule || item.excerpt_markdown || item.own_mental_model;
-        card.innerHTML = '<h3>' + render(kind === 'crystallization' ? 'บันทึก #' + item.id : item.title) + '</h3><div>' + render(body) + '</div>';
-        for (const fName of ['when_to_use', 'pitfall_warning', 'own_trigger_rule', 'own_trap_warning']) {
-          if (item[fName]) {
-            const paragraph = node('p');
-            paragraph.innerHTML = render(item[fName]);
-            card.append(paragraph);
-          }
-        }
-        section.append(card);
-      }
-      if (!items.items.length) section.append(node('p', 'ยังไม่มีรายการที่เชื่อมกับบทนี้', 'hint'));
-      if (items.unlinked.length) {
-        const unlinked = document.createElement('details');
-        unlinked.append(node('summary', 'รายการที่ยังไม่เชื่อม (' + items.unlinked.length + ')'));
-        for (const item of items.unlinked) {
-          const title = kind === 'crystallization' ? 'บันทึก #' + item.id : item.title;
-          const row = node('div', '', 'activity-row');
-          row.append(node('span', title), button('เชื่อมกับบทนี้', async el => {
-            el.disabled = true;
-            try {
-              await api(hubRoute('bind-tutor', target), requestOptions('POST', { kind, id: item.id }));
-              if (state.target.chapter_id === target.chapter_id) await reload();
-            } finally { el.disabled = false; }
-          }));
-          unlinked.append(row);
-        }
-        section.append(unlinked);
-      }
-      container.append(section);
-    }
-  }
   return data;
 }
 
 function switchHubTab(tab) {
-  state.tab = tab;
-  reload().catch(error => { $('status').textContent = message(error); });
+  choose(state.target, {}, tab);
 }
 
 function openCandidates(subjectId = state.target.subject_id) {
@@ -521,7 +422,7 @@ function pickDefaultPromptTarget(question) {
 }
 
 function openPrompt(question, defaultPreset = '') {
-  const { body, dialog } = drawer('Prompt Bridge · สร้างเนื้อหา & โมเดลด้วย AI ภายนอก');
+  const { body, dialog } = drawer('สร้าง Lab ด้วย AI · สร้างเนื้อหา & โมเดลด้วย AI ภายนอก');
   const initTarget = pickDefaultPromptTarget(question);
   const target = targetPicker(body, initTarget);
   const controls = node('div', '', 'upload-controls');
@@ -716,7 +617,7 @@ function openImport(init = {}) {
     visInput.parentElement.hidden = !isDiagram;
     source.placeholder = isDiagram
       ? 'วาง JSON ({ renderer: "surface_3d"|"interactive_html"|..., visibility, spec }) หรือวาง <!doctype html>... สำหรับ Sandbox Widget'
-      : 'วาง HTML แบบไฟล์เดียว, JSON หรือ Markdown จาก Prompt Bridge';
+      : 'วาง HTML แบบไฟล์เดียว, JSON หรือ Markdown จาก สร้าง Lab ด้วย AI';
   };
   kindSelect.addEventListener('change', syncVisibility);
   syncVisibility();
