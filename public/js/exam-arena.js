@@ -772,8 +772,11 @@
       }
 
       if (!append) {
+        const totalTxt = data.total_capped
+          ? `พบมากกว่า ${Number(data.total || 10000).toLocaleString('th-TH')} ข้อ`
+          : `พบทั้งหมด ${Number(data.total).toLocaleString('th-TH')} ข้อ`;
         const summaryTxt = data.total != null
-          ? `พบทั้งหมด ${Number(data.total).toLocaleString('th-TH')} ข้อ`
+          ? totalTxt
           : `แสดงรายการที่กรอง (หน้า ${Math.floor(filter.offset / 20) + 1})`;
         listBox.append(el('p', 'hint tabular-num', summaryTxt));
       }

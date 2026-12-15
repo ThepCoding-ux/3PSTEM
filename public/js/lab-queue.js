@@ -307,7 +307,17 @@
 
         const launchBtn = el('button', '', 'เปิด Split Studio');
         launchBtn.type = 'button';
-        launchBtn.addEventListener('click', () => onLaunchQuestion?.(item));
+        launchBtn.addEventListener('click', async () => {
+          launchBtn.disabled = true;
+          const prevLabel = launchBtn.textContent;
+          launchBtn.textContent = 'กำลังเปิด Lab...';
+          try {
+            await onLaunchQuestion?.(item);
+          } finally {
+            launchBtn.disabled = false;
+            launchBtn.textContent = prevLabel;
+          }
+        });
 
         actRow.append(aiBtn, pBtn, impBtn, launchBtn);
 

@@ -166,13 +166,43 @@
     const isDrawn = q => DRAWN_FORMATS.has(questionFormat(q));
     const hasCustomAlwaysLab = q => Array.isArray(q.diagrams) && q.diagrams.some(d => (d.visibility || 'always') !== 'solution_only');
 
+    const loadedDiagramIds = new Set(
+      questions.filter(q => Array.isArray(q?.diagrams)).map(q => q.id)
+    );
+
+    async function ensureQuestionDiagrams(q) {
+      if (!q || !api || loadedDiagramIds.has(q.id)) return;
+      if (Number(q.diagram_count || 0) <= 0) {
+        loadedDiagramIds.add(q.id);
+        return;
+      }
+      loadedDiagramIds.add(q.id);
+      try {
+        const incSol = set.include_solution_diagrams ? '?include_solution=1' : '';
+        const res = await api('/questions/' + encodeURIComponent(q.id) + '/diagrams' + incSol);
+        if (Array.isArray(res?.items)) {
+          q.diagrams = res.items;
+        }
+        q.hidden_solution_diagrams = Number(res?.hidden_solution_diagrams || 0);
+        if (questions[idx]?.id === q.id && !finished) {
+          if (q.diagrams?.length && (hasCustomAlwaysLab(q) || set.include_solution_diagrams)) {
+            leftModes.set(q.id, 'custom');
+            setSplitState(true, 'custom');
+          } else if (splitOpen) {
+            renderVisualStage(q);
+          }
+        }
+      } catch {}
+    }
+
     function ensureScratch(q) {
       if (scratches.has(q.id)) return scratches.get(q.id);
       const wrap = el('div', 'fr-scratch-slot');
       const tools = el('div', 'canvas-tools');
       const board = document.createElement('canvas');
       board.setAttribute('aria-label', `กระดาษทดข้อ ${q.id}`);
-      const ctrl = host.StemCanvas
+      let ctrl = null;
+      ctrl = host.StemCanvas
         ? host.StemCanvas.create(board, q.has_figure ? `/bff/questions/${q.id}/figure` : '', () => {
           if (!ctrl || !isDrawn(q)) return;
           if (ctrl.hasInk()) answers.set(q.id, '__canvas__');
@@ -210,6 +240,8 @@
         const clearB = el('button', 'btn-quiet', 'ล้าง');
         clearB.type = 'button'; clearB.addEventListener('click', () => ctrl.clear());
         tools.append(presetSel, undoB, clearB);
+      } else {
+        wrap.append(el('p', 'hint', 'ไม่สามารถโหลดกระดานวาดได้ในขณะนี้'));
       }
       wrap.append(tools, board);
       const item = { wrap, ctrl };
@@ -243,6 +275,10 @@
         if (qDiagrams.length) mode = 'custom';
         else if (isDrawn(q)) mode = 'canvas';
         else mode = 'auto';
+        leftModes.set(q.id, mode);
+      }
+      if (mode === 'custom' && !qDiagrams.length) {
+        mode = isDrawn(q) ? 'canvas' : 'auto';
         leftModes.set(q.id, mode);
       }
 
@@ -288,49 +324,70 @@
       vsActions.append(hideBtn);
 
       vsMount.replaceChildren();
-      if (mode === 'custom' && qDiagrams.length && host.StemDiagrams) {
-        const wrap = el('div', 'diagram-list fr-vs-diagrams');
-        for (const d of qDiagrams) {
-          host.StemDiagrams.append(wrap, d, { revealed: true, eager: true });
-        }
-        vsMount.append(wrap);
-      } else if (mode === 'canvas') {
-        if (fmt === 'circuit_sim' && host.StemCircuitSim) {
-          const initSpec = (q.canvas_config && typeof q.canvas_config === 'object')
-            ? q.canvas_config
-            : { grid: { cols: 14, rows: 9 }, components: [], wires: [] };
-          const simMount = el('div', 'paper-circuit-mount');
-          vsMount.append(simMount);
-          const simCtrl = host.StemCircuitSim.mount(simMount, initSpec, {
-            blank: !initSpec.components?.length,
-            autoRun: false,
-            onChange: () => {
-              if (simCtrl.hasWork()) answers.set(q.id, '__circuit__');
-              syncBottomActions();
-              renderPalette();
-            }
-          });
-          scratches.set(q.id, { simCtrl });
+      if (!qDiagrams.length && Number(q.hidden_solution_diagrams || 0) > 0 && !unlocked) {
+        const hintBanner = el('div', 'fr-vs-banner');
+        hintBanner.append(el('span', 'hint', `ข้อนี้มี Lab เฉลย ${q.hidden_solution_diagrams} ตัวที่จะปลดล็อกหลังตรวจคำตอบ (ระหว่างนี้ใช้เครื่องมือช่วยคิดหรือกระดาษทดได้)`));
+        vsMount.append(hintBanner);
+      }
+
+      try {
+        if (mode === 'custom' && qDiagrams.length && host.StemDiagrams) {
+          const wrap = el('div', 'diagram-list fr-vs-diagrams');
+          for (const d of qDiagrams) {
+            host.StemDiagrams.append(wrap, d, { revealed: true, eager: true });
+          }
+          vsMount.append(wrap);
+        } else if (mode === 'canvas') {
+          if (fmt === 'circuit_sim' && host.StemCircuitSim) {
+            const initSpec = (q.canvas_config && typeof q.canvas_config === 'object')
+              ? q.canvas_config
+              : { grid: { cols: 14, rows: 9 }, components: [], wires: [] };
+            const simMount = el('div', 'paper-circuit-mount');
+            vsMount.append(simMount);
+            const simCtrl = host.StemCircuitSim.mount(simMount, initSpec, {
+              blank: !initSpec.components?.length,
+              autoRun: false,
+              onChange: () => {
+                if (simCtrl.hasWork()) answers.set(q.id, '__circuit__');
+                syncBottomActions();
+                renderPalette();
+              }
+            });
+            scratches.set(q.id, { simCtrl });
+          } else {
+            const sc = ensureScratch(q);
+            vsMount.append(sc.wrap);
+            setTimeout(() => sc.ctrl?.refresh(), 10);
+          }
         } else {
-          const sc = ensureScratch(q);
-          vsMount.append(sc.wrap);
-          setTimeout(() => sc.ctrl?.refresh(), 10);
+          // Auto-Hydrated Tool Lab (Graph 2D / Surface 3D / Geometry / Physics / Pathway)
+          const specItem = overrideAutoSpec || (host.StemAutoLab
+            ? host.StemAutoLab.inferForQuestion(q)
+            : { renderer: 'graph_2d', label: '2D Function Grapher', spec: { title: q.title || 'Graph', functions: [{ expr: 'x^2', label: 'f(x)' }], xDomain: [-6, 6], yDomain: [-4, 8] } });
+          const toolBadge = el('div', 'fr-vs-banner');
+          toolBadge.append(
+            el('span', 'pill-tag is-subtle', specItem.label || 'Auto-Hydrated Tool'),
+            el('span', 'hint', 'เครื่องมือประจำบท (ฟรี Token) · สลับเป็นกระดาษทดได้ทุกเมื่อ')
+          );
+          const stageHost = el('div', 'fr-vs-interactive-box');
+          vsMount.append(toolBadge, stageHost);
+          if (host.StemDiagrams?.mountRenderer) {
+            activeLeftInstance = host.StemDiagrams.mountRenderer(stageHost, specItem.renderer, specItem.spec, { eager: true, inline: true });
+          } else {
+            stageHost.append(el('p', 'hint', 'ยังไม่มีตัวแสดงผล Lab สำหรับประเภทนี้'));
+          }
         }
-      } else {
-        // Auto-Hydrated Tool Lab (Graph 2D / Surface 3D / Geometry / Physics / Pathway)
-        const specItem = overrideAutoSpec || (host.StemAutoLab
-          ? host.StemAutoLab.inferForQuestion(q)
-          : { renderer: 'graph_2d', label: '2D Function Grapher', spec: { title: q.title || 'Graph', functions: [{ expr: 'x^2', label: 'f(x)' }], xDomain: [-6, 6], yDomain: [-4, 8] } });
-        const toolBadge = el('div', 'fr-vs-banner');
-        toolBadge.append(
-          el('span', 'pill-tag is-subtle', specItem.label || 'Auto-Hydrated Tool'),
-          el('span', 'hint', 'เครื่องมือประจำบท (ฟรี Token) · สลับเป็นกระดาษทดได้ทุกเมื่อ')
-        );
-        const stageHost = el('div', 'fr-vs-interactive-box');
-        vsMount.append(toolBadge, stageHost);
-        if (host.StemDiagrams?.mountRenderer) {
-          activeLeftInstance = host.StemDiagrams.mountRenderer(stageHost, specItem.renderer, specItem.spec, { eager: true, inline: true });
-        }
+      } catch (err) {
+        const errBox = el('div', 'callout is-warning');
+        errBox.append(el('strong', '', 'ไม่สามารถแสดงผล Lab บนโหมดนี้ได้: '), el('span', 'hint', err?.message || 'Unknown error'));
+        const fbBtn = el('button', 'chip-btn', 'สลับเป็นเครื่องมือช่วยคิด (Auto)');
+        fbBtn.type = 'button';
+        fbBtn.addEventListener('click', () => {
+          leftModes.set(q.id, 'auto');
+          renderVisualStage(q);
+        });
+        errBox.append(' ', fbBtn);
+        vsMount.append(errBox);
       }
 
       labSplitBtn.setAttribute('aria-pressed', String(splitOpen && mode !== 'canvas'));
@@ -1225,9 +1282,16 @@
       cardHost.replaceChildren(w.card);
       if (results.has(q.id)) paintQuestionFeedback(q, results.get(q.id));
 
-      // Adaptive split-screen: auto-expand ONLY when question has custom always Lab, drawn format, or forceSplit
-      const wantSplit = Boolean(forceSplit || hasCustomAlwaysLab(q) || isDrawn(q));
-      setSplitState(wantSplit, isDrawn(q) && !hasCustomAlwaysLab(q) ? 'canvas' : (hasCustomAlwaysLab(q) ? 'custom' : 'auto'));
+      const hasVisibleCustom = Boolean(
+        Array.isArray(q.diagrams) && q.diagrams.length > 0 && (set.include_solution_diagrams || hasCustomAlwaysLab(q))
+      );
+      // Adaptive split-screen: auto-expand when question has custom Lab, drawn format, or forceSplit
+      const wantSplit = Boolean(forceSplit || hasVisibleCustom || isDrawn(q));
+      const prefMode = hasVisibleCustom ? 'custom' : (isDrawn(q) ? 'canvas' : 'auto');
+      setSplitState(wantSplit, prefMode);
+      if (Number(q.diagram_count || 0) > 0 && !loadedDiagramIds.has(q.id)) {
+        ensureQuestionDiagrams(q);
+      }
 
       renderPalette();
       syncBottomActions();
@@ -1242,8 +1306,9 @@
     labSplitBtn.addEventListener('click', () => {
       const curQ = questions[idx];
       const curMode = leftModes.get(curQ?.id) || 'auto';
+      const hasAnyCustom = Boolean(Array.isArray(curQ?.diagrams) && curQ.diagrams.length > 0);
       if (splitOpen && curMode !== 'canvas') setSplitState(false);
-      else setSplitState(true, hasCustomAlwaysLab(curQ) ? 'custom' : 'auto');
+      else setSplitState(true, hasAnyCustom ? 'custom' : 'auto');
     });
 
     scratchBtn.addEventListener('click', () => {

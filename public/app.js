@@ -735,14 +735,33 @@ function editNote(note) {
 // =========================================================================
 // Global Playground (`03 Lab` without a specific chapter selected)
 // =========================================================================
-function launchSingleQuestion(q, extra = {}) {
+async function launchSingleQuestion(q, extra = {}) {
   if (!window.StemFocusRunner || !q) return;
+  let hydrated = { ...q };
+  try {
+    const reqs = [];
+    if (!hydrated.answer_spec || !hydrated.canvas_preset) {
+      reqs.push(api('/questions?question_id=' + encodeURIComponent(hydrated.id)).then(r => {
+        if (Array.isArray(r?.items) && r.items[0]) hydrated = { ...r.items[0], ...hydrated, diagrams: hydrated.diagrams };
+      }).catch(() => {}));
+    }
+    if (!Array.isArray(hydrated.diagrams) || extra.fromLabQueue) {
+      const incSol = extra.fromLabQueue ? '?include_solution=1' : '';
+      reqs.push(api('/questions/' + encodeURIComponent(hydrated.id) + '/diagrams' + incSol).then(r => {
+        if (Array.isArray(r?.items)) hydrated.diagrams = r.items;
+        hydrated.hidden_solution_diagrams = Number(r?.hidden_solution_diagrams || 0);
+      }).catch(() => {}));
+    }
+    if (reqs.length) await Promise.all(reqs);
+  } catch {}
   window.StemFocusRunner.launchSet({
     set: {
-      title: extra.title || q.stem_chapter_name || q.title || `ข้อ #${q.id}`,
-      runner_mode: 'practice'
+      title: extra.title || hydrated.stem_chapter_name || hydrated.title || `ข้อ #${hydrated.id}`,
+      runner_mode: 'practice',
+      include_solution_diagrams: Boolean(extra.fromLabQueue)
     },
-    questions: [q],
+    questions: [hydrated],
+    forceSplit: extra.forceSplit !== false,
     api,
     requestOptions,
     message,
@@ -778,7 +797,7 @@ function displayGlobalLab(container) {
       taxonomy: state.taxonomy,
       openImport: typeof openImport === 'function' ? openImport : undefined,
       openPrompt: typeof openPrompt === 'function' ? openPrompt : undefined,
-      onLaunchQuestion: q => launchSingleQuestion(q),
+      onLaunchQuestion: q => launchSingleQuestion(q, { fromLabQueue: true, forceSplit: true }),
       onRefresh: () => refreshDashboard().catch(() => {})
     }).catch(err => {
       queueHost.replaceChildren(window.StemLoader
