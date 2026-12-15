@@ -5,6 +5,8 @@
   const icon = (name, size = 14) => (host.StemIcons ? host.StemIcons.svg(name, size) : '');
 
   const RENDERER_LABELS = {
+    threejs: 'Lab สามมิติ',
+    '3d': 'Lab สามมิติ',
     surface_3d: '3D Surface',
     graph_2d: '2D Graph',
     optics_wave: 'Physics Sim',
@@ -188,6 +190,7 @@
   }
 
   function mountRenderer(target, renderer, spec, options = {}) {
+    if (['threejs', '3d'].includes(renderer) && host.StemSpatialLab) return host.StemSpatialLab.mount(target, spec);
     if (renderer === 'surface_3d' && host.StemLab3D) return host.StemLab3D.mount(target, spec);
     if (renderer === 'graph_2d' && host.StemLab2D) return host.StemLab2D.mountGraph2D(target, spec);
     if (renderer === 'optics_wave' && host.StemLab2D) return host.StemLab2D.mountOpticsWave(target, spec);
@@ -245,10 +248,12 @@
     document.body.append(dialog);
     const inst = mountRenderer(body, renderer, spec, { inline: true, eager: true });
     dialog.addEventListener('close', () => {
-      inst?.destroy?.();
+      if (inst?.dispose) inst.dispose();
+      else inst?.destroy?.();
       dialog.remove();
     }, { once: true });
     dialog.showModal();
+    host.dispatchEvent(new Event('stem:focus-layout'));
   }
 
   function append(parent, item, options = {}) {
@@ -270,7 +275,8 @@
       if (disposed) return;
       disposed = true;
       observer?.disconnect();
-      instance?.destroy?.();
+      if (instance?.dispose) instance.dispose();
+      else instance?.destroy?.();
     };
     if (options.highlightSolution) frame.classList.add('is-solution-unlocked');
 
@@ -344,7 +350,7 @@
       actions.append(visSelect, delBtn);
     }
 
-    if (['surface_3d', 'graph_2d', 'optics_wave', 'pathway_canvas', 'circuit_sim'].includes(renderer)) {
+    if (['threejs', '3d', 'surface_3d', 'graph_2d', 'optics_wave', 'pathway_canvas', 'circuit_sim'].includes(renderer)) {
       const fsBtn = document.createElement('button');
       fsBtn.type = 'button';
       fsBtn.className = 'btn-quiet';
@@ -391,7 +397,7 @@
     }
 
     const HEAVY_RENDERERS = new Set([
-      'surface_3d', 'graph_2d', 'optics_wave', 'pathway_canvas',
+      'threejs', '3d', 'surface_3d', 'graph_2d', 'optics_wave', 'pathway_canvas',
       'circuit_sim', 'interactive_html', 'jsxgraph', 'function_plot', 'mermaid'
     ]);
     if (options.viewport !== false && host.StemLoader?.observeViewport && HEAVY_RENDERERS.has(renderer)) {

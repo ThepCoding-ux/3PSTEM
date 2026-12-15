@@ -7,7 +7,7 @@ const { installSSO } = require('./sso');
 const UUID = '[a-f0-9-]{36}';
 const READ_ROUTES = new RegExp(
   '^/(?:resume|taxonomy|presets|overview|ai(?:/models)?|questions(?:/\\d+/(?:figure|diagrams|translation))?|error-logs|freehand/' + UUID +
-  '|resources(?:/' + UUID + '(?:/(?:original|trace))?)?|notes(?:/' + UUID + '(?:/export/(?:tex|md)|/diagrams)?)?)$',
+  '|resources(?:/' + UUID + '(?:/(?:original|trace|pdf))?)?|notes(?:/' + UUID + '(?:/export/(?:tex|md)|/diagrams)?)?)$',
   'i'
 );
 const WRITE_ROUTES = new RegExp(
@@ -23,11 +23,11 @@ const isBinaryUpload = (method, target) => method === 'POST' && (
 const isBookletPdfUpload = (method, target) => method === 'POST' && new RegExp('^/booklets/' + UUID + '/upload$', 'i').test(target);
 
 const HUB_READ = new RegExp(
-  '^/(?:hub/(?:dashboard|graph)|collections|chapters/[a-z0-9._-]+/(?:hub|uncategorized)|papers(?:/' + UUID + '(?:/sessions/' + UUID + ')?)?|chat/threads(?:/' + UUID + ')?|archive/(?:stats|search|pull-status)|booklets(?:/' + UUID + '(?:/pdf/(?:problem|solution))?)?|sets/recommended|lab-queue)$',
+  '^/(?:hub/(?:dashboard|graph)|collections|chapters/[a-z0-9._-]+/(?:hub|uncategorized|sheets)|papers(?:/' + UUID + '(?:/sessions/' + UUID + ')?)?|chat/threads(?:/' + UUID + ')?|archive/(?:stats|search|pull-status)|booklets(?:/' + UUID + '(?:/pdf/(?:problem|solution))?)?|sets/recommended|lab-queue)$',
   'i'
 );
 const HUB_WRITE = new RegExp(
-  '^/(?:hub/(?:prompt|import/(?:preview|commit)|questions|graph/links)|taxonomy/(?:subjects|chapters|subtopics|auto-sync)|bulk-import|chapters/[a-z0-9._-]+/(?:bind-tutor|bind-question)|papers(?:/' + UUID + '/sessions(?:/' + UUID + '/submit)?)?|chat/message|archive/(?:promote|promote-proofs|pull-hf)|booklets(?:/' + UUID + '/(?:upload|extract))?|sets/generate|lab-queue(?:/(?:batch-prompt|\\d+/generate))?)$',
+  '^/(?:hub/(?:prompt|import/(?:preview|commit)|questions|graph/links)|taxonomy/(?:subjects|chapters|subtopics|auto-sync)|bulk-import|chapters/[a-z0-9._-]+/(?:bind-tutor|bind-question|sheets)|papers(?:/' + UUID + '/sessions(?:/' + UUID + '/submit)?)?|chat/message|archive/(?:promote|promote-proofs|pull-hf)|booklets(?:/' + UUID + '/(?:upload|extract))?|sets/generate|lab-queue(?:/(?:batch-prompt|\\d+/generate))?)$',
   'i'
 );
 const EDIT_ROUTE = new RegExp('^/(?:notes/' + UUID + '|questions/\\d+/rubric|diagrams/\\d+|taxonomy/(?:subjects|chapters|subtopics)/[a-z0-9._-]+)$', 'i');
@@ -254,6 +254,10 @@ function createApp({ env = process.env, fetchImpl = fetch, katexDir, threeDir } 
 
     const binary = isBinaryUpload(method, target);
     const headers = { authorization: 'Bearer ' + req.ssoToken };
+    const pdf = method === 'GET' && (/^\/resources\/[^/]+\/pdf$/.test(target) || /^\/booklets\/[^/]+\/pdf\//.test(target));
+    if (pdf && req.get('range')) headers.range = req.get('range');
+    if (pdf) headers['accept-encoding'] = 'identity';
+
     let body;
     if (binary) {
       if (Number(req.get('content-length')) > 25 * 1024 * 1024) return res.status(413).json({ ok: false, error: 'FILE_TOO_LARGE' });
@@ -294,7 +298,7 @@ function createApp({ env = process.env, fetchImpl = fetch, katexDir, threeDir } 
         });
       }
       res.status(upstream.status).set('Cache-Control', 'private, no-store');
-      for (const header of ['content-type', 'content-disposition']) {
+      for (const header of ['content-type', 'content-disposition', ...(pdf ? ['accept-ranges', 'content-range', 'content-length'] : [])]) {
         const value = upstream.headers.get(header);
         if (value) res.set(header, value);
       }
@@ -321,6 +325,12 @@ function createApp({ env = process.env, fetchImpl = fetch, katexDir, threeDir } 
     next();
   });
 
+  app.use('/assets/pdfjs', express.static(env.STEM_PDFJS_DIR || path.join(__dirname, 'pdfjs'), { index: false }));
+  try {
+    const orbit = require.resolve('three/addons/controls/OrbitControls.js');
+    const controls = require('node:fs').readFileSync(orbit, 'utf8').replace(/from ['"]three['"]/g, "from '/assets/three/three.module.min.js'");
+    app.get('/assets/orbit-controls.js', (_req, res) => res.type('text/javascript').send(controls));
+  } catch {}
   app.use('/assets/katex', express.static(resolvedKatexDir, { index: false }));
   if (resolvedThreeDir) {
     app.use('/assets/three', express.static(resolvedThreeDir, { index: false }));

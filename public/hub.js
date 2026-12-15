@@ -308,7 +308,7 @@ async function loadChapterPanel(container, generation, tab) {
 
   if (tab === 'lab') {
     const head = node('div', '', 'tools');
-    head.append(node('h2', 'Lab และโมเดลประจำบท'));
+    head.append(node('h2', 'Lab และโมเดลประจำบท'), button('อ่าน PDF คู่กับ Lab', () => openChapterPdfPair(target.chapter_id)));
     if (typeof openImport === 'function') {
       head.append(button('+ นำเข้า Lab จากไฟล์ HTML', () => openImport({ kind: 'diagram' })));
     }
@@ -318,9 +318,10 @@ async function loadChapterPanel(container, generation, tab) {
     const importedId = String(state.requestedLabId || state.importedDiagramId || '');
     state.importedDiagramId = null;
     const imported = [...data.diagrams, ...starters].find(diagram => String(diagram.id) === importedId);
+    starters.sort((a,b) => Number(String(b.id).startsWith('showcase-')) - Number(String(a.id).startsWith('showcase-')));
     const combined = imported
       ? [imported, ...[...data.diagrams, ...starters].filter(diagram => diagram !== imported)]
-      : [...data.diagrams, ...starters];
+      : [...starters, ...data.diagrams];
     if (!combined.length) container.append(node('p', 'บทนี้ยังไม่มีแผนภาพ', 'hint'));
 
     const labList = node('div', '', 'hub-lab');

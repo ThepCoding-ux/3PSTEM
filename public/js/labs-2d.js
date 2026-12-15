@@ -789,6 +789,14 @@
     renderFrame();
     rafId = requestAnimationFrame(step);
 
+    function dispose() {
+      state.playing = false;
+      cancelAnimationFrame(rafId);
+      rafId = 0;
+      ac.abort();
+      ro?.disconnect();
+    }
+
     return {
       setPaused(val) {
         paused = Boolean(val);
@@ -799,13 +807,7 @@
           rafId = requestAnimationFrame(step);
         }
       },
-      destroy() {
-        state.playing = false;
-        cancelAnimationFrame(rafId);
-        rafId = 0;
-        ac.abort();
-        ro?.disconnect();
-      }
+      destroy: dispose, dispose
     };
   }
 

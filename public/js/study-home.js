@@ -1,13 +1,34 @@
 (() => {
   const subjects = ['math', 'physics', 'chemistry', 'biology'];
   const names = ['คณิตศาสตร์', 'ฟิสิกส์', 'เคมี', 'ชีววิทยา'];
-  const labNames = {
-    'starter-calculus-3d': 'พื้นผิวและเส้นสัมผัสในสามมิติ',
-    'starter-physics-projectile': 'การเคลื่อนที่แบบโพรเจกไทล์',
-    'starter-chem-titration': 'กราฟไทเทรตกรดและเบส',
-    'starter-bio-cell': 'การหายใจระดับเซลล์'
-  };
-  const modes = [['notes', 'ชีทสรุป'], ['lab', 'ห้องทดลอง (Lab)'], ['questions', 'ฝึกโจทย์พร้อม Lab']];
+  const showcase = [
+    ['showcase-vectors','เวกเตอร์ในสามมิติ','ปรับเวกเตอร์สองตัว แล้วดูมุมกับเส้นฉายเปลี่ยนตาม','3D'],
+    ['starter-physics-projectile','วิถีโพรเจกไทล์','ปรับมุมยิงและแรงโน้มถ่วง แล้วลองเทียบระยะตก','Interactive'],
+    ['showcase-molecules','รูปร่างโมเลกุล VSEPR','หมุนโมเลกุลเพื่อสังเกตมุมพันธะและคู่โดดเดี่ยว','3D'],
+    ['showcase-cells','สำรวจเซลล์พืชและเซลล์สัตว์','เลือกออร์แกเนลล์เพื่อดูว่าทำหน้าที่อะไร','3D']
+  ];
+  const labNames=Object.fromEntries(showcase.map(([id,title])=>[id,title]));
+  const icons=[
+    '<path d="m4 18 7-13 9 13zM11 5v13M7 13h9"/>',
+    '<path d="M2 12h3c2 0 2-6 5-6s3 12 6 12 3-6 6-6"/>',
+    '<path d="M9 3h6m-5 0v6L4 19c-.5 1 .2 2 1.3 2h13.4c1 0 1.8-1 1.3-2L14 9V3M7 15h10"/>',
+    '<path d="M6 3c0 7 12 11 12 18M18 3c0 7-12 11-12 18M8 5h8M9 9h6M9 15h6M8 19h8"/>'
+  ];
+  const previews = [
+    '<g opacity=".21"><path d="M39 140l120 27 126-50-117-27z" fill="#707cf7"/><path d="m39 140 129-50 117 27-126 50zM72 148l132-50m-102 58 133-51m-101 60 131-52M78 125l121 25M114 111l120 25M145 99l119 25" stroke="currentColor" fill="none"/></g><path d="M158 139V32m0 107 116-8m-116 8L74 164" stroke="#667da5" opacity=".7"/><path d="m158 139 78-82m-9 1 9-1-1 10" stroke="#9a95ff" stroke-width="4" fill="none"/><path d="m158 139-61-56m1 11-1-11 11 1" stroke="#5bd8fb" stroke-width="4" fill="none"/><path d="m236 56-20 92m-58-8 58 8" stroke="#f4c881" stroke-width="2" stroke-dasharray="5 5"/>',
+    '<path d="M44 43v115h238M44 128h238M44 98h238M44 68h238" fill="none" stroke="currentColor" opacity=".26"/><path d="M48 145Q156-29 269 145" fill="none" stroke="#49e3ed" stroke-width="3"/><path d="M48 145Q146 54 245 145" fill="none" stroke="currentColor" stroke-dasharray="5 6" opacity=".5"/><path d="M144 55v102" stroke="#79cbed" stroke-dasharray="3 5"/><circle cx="144" cy="59" r="8" fill="#98f4ec"/><path d="m143 59 42-7" stroke="#ffd799" stroke-width="2"/>',
+    '<g stroke="#a8eacb" stroke-width="7" stroke-linecap="round"><path d="m159 88-69-32m69 32 75-35m-75 35 0 63"/></g><circle cx="159" cy="88" r="29" fill="#76e4b6"/><g fill="#c6ebdf"><circle cx="90" cy="56" r="16"/><circle cx="234" cy="53" r="18"/><circle cx="159" cy="151" r="16"/></g><ellipse cx="156" cy="38" rx="20" ry="9" fill="#d6a9ff" opacity=".75"/><path d="M113 83a53 53 0 0 1 90 2" stroke="#ffc785" stroke-dasharray="4 5" fill="none"/>',
+    '<rect x="57" y="31" width="207" height="133" rx="33" fill="#3d7057" fill-opacity=".36" stroke="#9ad588" stroke-width="3"/><ellipse cx="164" cy="101" rx="62" ry="42" fill="#38a1a3" fill-opacity=".30" stroke="#80d9cd"/><circle cx="183" cy="76" r="24" fill="#bd9ee9"/><circle cx="187" cy="75" r="8" fill="#efcafa"/><ellipse cx="98" cy="80" rx="23" ry="12" fill="#97d289" transform="rotate(-24 98 80)"/><ellipse cx="220" cy="126" rx="26" ry="12" fill="#ffbc77" transform="rotate(17 220 126)"/><path d="M204 126q5-12 10 0t10 0t10 0" fill="none" stroke="#a45f42" stroke-width="2"/>'
+  ];
+  const modes = [['notes', 'ชีทสรุป & PDF'], ['lab', 'ห้องทดลอง (Lab)'], ['questions', 'ฝึกโจทย์คู่กับ Lab']];
+  function graphic(path, box='0 0 24 24') {
+    const svg=document.createElementNS('http://www.w3.org/2000/svg','svg');
+    svg.setAttribute('viewBox',box);
+    svg.setAttribute('aria-hidden','true');
+    svg.innerHTML=path;
+    return svg;
+  }
+  const icon = i => graphic('<g fill="none" stroke="currentColor" stroke-width="1.6" stroke-linecap="round" stroke-linejoin="round">'+icons[i]+'</g>');
   const sections = ['chapters', 'notes', 'lab', 'questions'];
   let graph;
   let graphRequest;
@@ -24,7 +45,7 @@
     const search = new URLSearchParams();
     if (view !== 'overview') search.set('view', view);
     for (const key of ['subject_id', 'chapter_id', 'subtopic_id']) if (target[key]) search.set(key, target[key]);
-    for (const key of ['q', 'subview', 'question_id', 'collection_id', 'lab_id', 'source', 'difficulty', 'diffMin', 'diffMax']) if (filters[key]) search.set(key, filters[key]);
+    for (const key of ['q', 'subview', 'question_id', 'collection_id', 'lab_id', 'has_lab', 'source', 'difficulty', 'diffMin', 'diffMax']) if (filters[key]) search.set(key, filters[key]);
     return search.size ? '/?' + search : '/';
   };
 
@@ -45,7 +66,7 @@
     if (subject) target.subject_id = subject.id;
     if (chapter) target.chapter_id = chapter.id;
     if (topic) target.subtopic_id = topic.id;
-    const filters = Object.fromEntries(['q', 'subview', 'question_id', 'collection_id', 'lab_id', 'source', 'difficulty', 'diffMin', 'diffMax']
+    const filters = Object.fromEntries(['q', 'subview', 'question_id', 'collection_id', 'lab_id', 'has_lab', 'source', 'difficulty', 'diffMin', 'diffMax']
       .map(key => [key, params.get(key) || '']));
     choose(target, filters, view, { fromLocation: true });
   }
@@ -105,18 +126,20 @@
   }
 
   function renderResume(tile) {
-    tile.replaceChildren(node('h2', 'ทำต่อจากล่าสุด'));
-    if (last) {
-      tile.append(node('p', last.label || 'เปิดกิจกรรมล่าสุด'));
-      tile.append(button('ทำต่อ', async self => {
-        self.disabled = true;
-        try { await resume(); } catch (error) { toast(message(error)); }
-        finally { self.disabled = false; }
-      }, 'primary'));
-    } else {
-      tile.append(node('p', 'เริ่มจากบทเรียนหรือห้องทดลองที่สนใจ'));
-      tile.append(bindLink('เลือกบทเรียน', 'chapters', {}, {}, 'button'));
-    }
+    const subjectId=last?.subject_id || String(last?.chapter_id||'').split('.')[0];
+    const subject=state.taxonomy?.subjects.find(item=>item.id===subjectId);
+    const chapter=subject?.chapters.find(item=>item.id===last?.chapter_id||item.id===last?.id);
+    const headline=last?.label || 'เลือกบทที่อยากลอง';
+    tile.replaceChildren(node('h2','ทำต่อจากล่าสุด'),node('p',headline,'study-resume-title'));
+    const label=[subject?.name_th,chapter?.name_th && chapter.name_th!==headline?chapter.name_th:null,
+      last ? ({question:'โจทย์',lab:'ห้องทดลอง',chapter:'บทเรียน'})[last.kind] : 'เลือกอ่านชีท ทดลอง หรือฝึกโจทย์ได้จากบทเดียวกัน'];
+    tile.append(node('p',label.filter(Boolean).join(' · '),'study-resume-detail'));
+    if(last){
+      tile.append(button('ทำต่อ',async self=>{
+        self.disabled=true;
+        try{await resume();}catch(error){toast(message(error));}finally{self.disabled=false;}
+      },'primary'));
+    }else tile.append(bindLink('เลือกบทเรียน','chapters',{},{},'button primary'));
   }
 
   function loadGraph() {
@@ -142,11 +165,15 @@
       const total = (measure?.chapters || []).reduce((sum, item) => sum + Number(item.questions || 0), 0);
       const solved = Number(measure?.solved || 0);
       const card = bindLink('', 'chapters', { subject_id: id }, {}, 'study-subject');
-      const progress = document.createElement('progress');
-      progress.max = Math.max(1, total);
-      progress.value = solved;
-      progress.setAttribute('aria-label', 'จำนวนโจทย์ที่ตอบถูกแล้ว');
-      card.append(node('h3', names[i]), node('p', (subject?.chapters?.length || 0) + ' บท · ' + labs + ' Lab', 'study-metrics'));
+      card.classList.add('tone-'+id);
+      const progress=node('div','','study-progress');
+      const percent=total ? Math.max(0,Math.min(100,solved/total*100)) : 0;
+      progress.setAttribute('role','progressbar');
+      progress.setAttribute('aria-label','สัดส่วนโจทย์ที่ตอบถูก');
+      progress.setAttribute('aria-valuenow',String(Math.round(percent)));
+      const fill=node('div');fill.style.width=percent+'%';progress.append(fill);
+      const mark=node('span','','study-icon');mark.append(icon(i));
+      card.append(mark,node('h3',names[i]),node('p',(subject?.chapters?.length||0)+' บท · '+labs+' Lab','study-metrics'));
       if (measure) {
         card.append(progress, node('small', total ? 'ตอบถูก ' + solved + ' จาก ' + total + ' ข้อ' : 'ยังไม่มีโจทย์ประจำบท'));
       } else if (graph) {
@@ -182,21 +209,31 @@
     input.placeholder = 'เช่น สมการกำลังสอง หรือ triangle';
     const submit = node('button', 'ค้นหา', 'primary');
     form.append(input, submit);
+    const live = node('label','','study-filter-toggle');
+    const checkbox=document.createElement('input');checkbox.type='checkbox';
+    live.append(checkbox,node('span','เฉพาะข้อที่มี Lab'));
     form.addEventListener('submit', event => {
       event.preventDefault();
-      navigate('questions', {}, { q: input.value.trim() });
+      navigate('questions',{}, {q:input.value.trim(),has_lab:checkbox.checked?'1':''});
     });
-    const picks = node('div', '', 'study-picks');
-    for (const id of ['starter-physics-projectile', 'starter-calculus-3d']) {
-      picks.append(button(labNames[id], () => openStarter(id), 'chip-btn'));
-    }
-    discovery.append(form, node('h3', 'Lab แนะนำ'), picks);
-    top.append(resumeTile, discovery);
-    const course = node('section', '', 'study-courses');
-    const row = node('div', '', 'study-course-grid');
-    course.append(node('h2', 'เลือกวิชาและบทเรียน'), row);
+    discovery.append(form,live);
+    top.append(resumeTile,discovery);
+    const course=node('section','','study-courses');
+    const row=node('div','','study-course-grid');
+    course.append(node('h2','เลือกวิชาและบทเรียน'),row);
     renderSubjects(row);
-    container.append(top, course);
+    const labs=node('section','','study-courses');
+    const gallery=node('div','','study-showcase-grid');
+    labs.append(node('h2','Lab แนะนำ'),gallery);
+    showcase.forEach(([id,title,description,kind],i)=>{
+      const card=node('article','','study-showcase tone-'+subjects[i]);
+      const visual=node('div','','study-preview');
+      visual.append(graphic(previews[i],'0 0 320 190'),node('span',kind,'study-preview-kind'));
+      const info=node('div','','study-showcase-info');
+      info.append(node('h3',title),node('p',description),button('ทดลองเล่นเลย',()=>openStarter(id),'study-open-lab'));
+      card.append(visual,info);gallery.append(card);
+    });
+    container.append(top,course,labs);
     loadGraph().then(() => { if (row.isConnected) renderSubjects(row); });
     initProfile();
   }
@@ -258,15 +295,33 @@
       });
       return;
     }
-    const list = node('ol', '', 'study-chapter-list');
-    for (const chapter of selected.chapters) {
-      const item = node('li');
-      const link = bindLink(chapter.name_th, 'notes', { subject_id: selected.id, chapter_id: chapter.id });
-      const starterCount = window.StemStarterLabs?.forChapter(chapter.id).length || 0;
-      item.append(link, node('small', (chapter.question_count || 0) + ' ข้อ · ' + starterCount + ' Lab พื้นฐาน'));
-      list.append(item);
-    }
+    const list=node('div','','study-chapter-list');
     container.append(list);
+    function paint(meta=[]){
+      const metrics=graph?.subjects?.find(item=>item.id===selected.id);
+      list.replaceChildren(...selected.chapters.map(chapter=>{
+        const detail=metrics?.chapters?.find(item=>item.id===chapter.id);
+        const counts=meta.find(item=>item.id===chapter.id);
+        const target={subject_id:selected.id,chapter_id:chapter.id};
+        const local=window.StemStarterLabs?.forChapter(chapter.id).length||0;
+        const labels=[
+          ['notes','อ่านชีทสรุป',counts?.notes==null?'เปิดรายการชีท':counts.notes+' โน้ต · '+counts.pdfs+' PDF'],
+          ['lab','เปิด Lab',local+(detail?.ready_labs||0)+' Lab'],
+          ['questions','ฝึกโจทย์พร้อม Lab',(detail?.lab_questions||0)+' ข้อมี Lab · '+(detail?.questions??chapter.question_count??0)+' ข้อ']
+        ];
+        const card=node('article','','study-chapter-card tone-'+selected.id);
+        card.append(node('h2',chapter.name_th));
+        const actions=node('div','','study-chapter-actions');
+        for (const [view,label,metric] of labels) {
+          const link=bindLink('',view,target,{},'study-chapter-action');
+          link.append(node('strong',label),node('small',metric));
+          actions.append(link);
+        }
+        card.append(actions);return card;
+      }));
+    }
+    paint();
+    Promise.all([loadGraph(),api('/overview').catch(()=>null)]).then(([,result])=>{if(list.isConnected)paint(result?.items||[]);});
   }
 
   function paintChapterNavigation() {
@@ -275,7 +330,7 @@
     const onChapter = Boolean(state.target.chapter_id) && modes.some(([view]) => state.tab === view);
     nav.hidden = !onChapter;
     if (!onChapter) return;
-    nav.append(bindLink('← เลือกบท', 'chapters', { subject_id: state.target.subject_id }, {}, 'button'));
+    nav.append(bindLink('เลือกบท','chapters',{subject_id:state.target.subject_id},{},'study-return'));
     for (const [view, label] of modes) {
       const link = bindLink(label, view, state.target, {}, 'button');
       if (view === state.tab) link.setAttribute('aria-current', 'page');
@@ -318,5 +373,8 @@
     else refreshBadge();
   });
   window.addEventListener('stem:resume', event => remember(event.detail));
+  document.addEventListener('DOMContentLoaded',()=>{
+    document.querySelectorAll('#study-manage-panel button').forEach((item,i)=>item.prepend(icon(i%4)));
+  },{once:true});
   window.StemStudyHome = { url, navigate, showLocation, renderHome, renderChapters, paintChapterNavigation, refreshBadge, remember, toast };
 })();

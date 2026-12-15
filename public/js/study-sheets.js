@@ -1,0 +1,269 @@
+(() => {
+  const add = (target, tag, value = '', cls = '') => {
+    const element = document.createElement(tag);
+    if (cls) element.className = cls;
+    if (value) element.textContent = value;
+    target.append(element);
+    return element;
+  };
+  const action = (target, label, callback) => {
+    const button = add(target, 'button', label);
+    button.type = 'button';
+    button.addEventListener('click', callback);
+    return button;
+  };
+
+  function markdown(source, target) {
+    const lines = String(source).replace(/^---\r?\n[\s\S]*?\r?\n---\r?\n/, '').split(/\r?\n/);
+    let list, code, equation;
+    function inline(element, text) {
+      element.innerHTML = window.StemMath.render(text, safe=>safe
+        .replace(/\*\*([^*]+)\*\*/g,'<strong>$1</strong>')
+        .replace(/\[\[([^\]]+)\]\]/g,'<strong>$1</strong>'));
+    }
+    const cells = line => line.trim().replace(/^\||\|$/g,'').split('|').map(value=>value.trim());
+    for (let index=0;index<lines.length;index++) {
+      const line=lines[index];
+      if (line.trim().startsWith('```')) {
+        code = code ? null : add(add(target,'pre'),'code');
+        continue;
+      }
+      if (code) { code.append(line+'\n'); continue; }
+      if (line.trim()==='$$'){
+        if (equation) {
+          inline(add(target,'div'),'$$\n'+equation.join('\n')+'\n$$');
+          equation=null;
+        } else equation=[];
+        continue;
+      }
+      if (equation) { equation.push(line); continue; }
+      if(line.includes('|') && /^\s*\|?\s*:?-{3,}:?\s*(?:\|\s*:?-{3,}:?\s*)+\|?\s*$/.test(lines[index+1]||'')){
+        const table=add(target,'table');
+        const head=add(add(table,'thead'),'tr');
+        for(const value of cells(line))inline(add(head,'th'),value);
+        const body=add(table,'tbody');
+        index++;
+        while(lines[index+1]?.includes('|')){
+          const row=add(body,'tr');
+          for(const value of cells(lines[++index]))inline(add(row,'td'),value);
+        }
+        continue;
+      }
+      if(/^>\s?/.test(line)){
+        inline(add(target,'blockquote'),line.replace(/^>\s?/,''));
+        continue;
+      }
+      const item=/^\s*(?:[-*]|\d+\.) (.*)$/.exec(line);
+      if(item) {
+        if(!list)list=add(target,/^\s*\d/.test(line)?'ol':'ul');
+        inline(add(list,'li'),item[1]);
+        continue;
+      }
+      list=null;
+      const heading=/^(#{1,5})\s+(.+)$/.exec(line);
+      if(heading)inline(add(target,'h'+Math.min(6,heading[1].length+2)),heading[2]);
+      else if(line.trim())inline(add(target,'p'),line);
+    }
+    if(equation)add(target,'pre',equation.join('\n'));
+  }
+
+  function notes(target, chapter, api, signal) {
+    const section = add(target,'section','','study-note-panel');
+    add(section,'h2','ชีทสรุปจาก Obsidian');
+    const body=add(section,'div','กำลังค้นหาชีท…');
+    const route='/chapters/'+encodeURIComponent(chapter)+'/sheets';
+    async function load() {
+      try {
+        const data=await api(route, {signal});
+        if(signal?.aborted)return;
+        body.replaceChildren();
+        for(const item of data.notes || []){
+          const article=add(body,'article','','study-markdown');
+          add(article,'h3',item.title);
+          markdown(item.markdown,article);
+        }
+        if(!data.notes?.length){
+          add(body,'p','ยังไม่มีชีทที่ผูกไว้');
+          for(const suggestion of data.suggestions || []){
+            const row=add(body,'div','','study-note-suggestion');
+            add(row,'span',suggestion.title);
+            const button=action(row,'ผูกชีทกับบทนี้',async()=>{
+              button.disabled=true;
+              try {
+                await api(route,{method:'POST',headers:{'Content-Type':'application/json'},
+                  body:JSON.stringify({topic_id:suggestion.id})});
+                load();
+              } catch (error) { add(row,'p',error.message==='NETLINK_ALREADY_BOUND'?'ชีทนี้ผูกกับบทอื่นแล้ว':'ผูกชีทไม่สำเร็จ'); button.disabled=false; }
+            });
+          }
+        }
+      } catch(error) {
+        if(signal?.aborted)return;
+        body.replaceChildren();
+        add(body,'p',['NETLINK_LOGIN_REQUIRED','LOGIN_REQUIRED'].includes(error.message)
+          ? 'ต้องเข้าสู่ระบบใหม่' : 'NET-LINK ติดต่อไม่ได้');
+        action(body,'ลองใหม่',load);
+      }
+    }
+    load();
+  }
+
+  let library;
+  function engine(){
+    library ||= import('/assets/pdfjs/legacy/build/pdf.min.mjs').then(pdf=>{
+      pdf.GlobalWorkerOptions.workerSrc='/assets/pdfjs/legacy/build/pdf.worker.min.mjs';
+      return pdf;
+    }).catch(error=>{library=null;throw error;});
+    return library;
+  }
+
+  function mount(target,{chapter,api,initial}={}){
+    const root=add(target,'section','','study-pdf-view');
+    const toolbar=add(root,'div','','study-pdf-toolbar');
+    const fileLabel=add(toolbar,'label','เปิด PDF จากเครื่อง','study-file-picker');
+    const file=add(fileLabel,'input');
+    file.type='file';file.accept='application/pdf,.pdf';
+    const select=add(toolbar,'select');
+    select.setAttribute('aria-label','เลือก PDF ประจำบท');
+    select.add(new Option('เลือก PDF ประจำบท',''));
+    select.hidden=!chapter;
+    const previous=action(toolbar,'ก่อนหน้า',()=>move(-1));
+    const next=action(toolbar,'ถัดไป',()=>move(1));
+    const pageInput=add(toolbar,'input');
+    pageInput.type='number';pageInput.min=1;pageInput.setAttribute('aria-label','เลขหน้า');
+    const zoom=add(toolbar,'select');
+    zoom.setAttribute('aria-label','ซูม PDF');
+    for(const amount of [75,100,125,150,200])zoom.add(new Option(amount+'%',String(amount)));
+    zoom.value='100';
+    const status=add(root,'p','เลือกไฟล์ PDF เพื่อเริ่มอ่าน','study-pdf-status');
+    status.setAttribute('role','status');
+    const scroll=add(root,'div','','study-pdf-scroll');
+    const canvas=add(scroll,'canvas');
+    canvas.hidden=true;
+    let aborted=false, generation=0, task, pageTask, documentPdf, selection, page=1, objectUrl, drawSequence=0;
+    const controller=new AbortController();
+    const on=(element,event,fn)=>element.addEventListener(event,fn,{signal:controller.signal});
+    function buttons(){
+      previous.disabled=!documentPdf||page<=1;
+      next.disabled=!documentPdf||page>=documentPdf.numPages;
+      pageInput.disabled=zoom.disabled=!documentPdf;
+      pageInput.value=String(page);
+    }
+    function move(delta){if(documentPdf){page=Math.max(1,Math.min(documentPdf.numPages,page+delta));draw();}}
+    function stop(){
+      drawSequence++;
+      pageTask?.cancel();
+      task?.destroy().catch(()=>{});
+      task=pageTask=documentPdf=null;
+      if(objectUrl)URL.revokeObjectURL(objectUrl);
+      objectUrl=null;
+    }
+    async function draw(){
+      if(!documentPdf||aborted)return;
+      const serial=++drawSequence;
+      pageTask?.cancel();
+      const requested=page;
+      try {
+        const pdfPage=await documentPdf.getPage(requested);
+        if(serial!==drawSequence||aborted)return;
+        const natural=pdfPage.getViewport({scale:1});
+        const fit=Math.max(180,scroll.clientWidth-24)/natural.width;
+        const viewport=pdfPage.getViewport({scale: fit*Number(zoom.value)/100});
+        const density=Math.min(devicePixelRatio,2,Math.sqrt(12000000/(viewport.width*viewport.height)));
+        canvas.width=Math.ceil(viewport.width*density);canvas.height=Math.ceil(viewport.height*density);
+        canvas.style.width=viewport.width+'px';canvas.style.height=viewport.height+'px';
+        pageTask=pdfPage.render({canvasContext:canvas.getContext('2d'),viewport,transform:[density,0,0,density,0,0]});
+        await pageTask.promise;
+        if(serial!==drawSequence||aborted)return;
+        canvas.hidden=false;status.textContent='หน้า '+page+' จาก '+documentPdf.numPages;
+        try{localStorage.setItem('3pstem-pdf-page:'+selection.key,String(page));}catch{}
+        buttons();
+      }catch(error){
+        if(!aborted&&serial===drawSequence&&error.name!=='RenderingCancelledException')status.textContent='แสดงหน้านี้ไม่สำเร็จ';
+      }
+    }
+    async function open(source){
+      const version=++generation;
+      stop();selection=source;buttons();canvas.hidden=true;status.textContent='กำลังเปิด PDF…';
+      const url=source.file?(objectUrl=URL.createObjectURL(source.file)):source.url;
+      try{
+        const pdf=await engine();
+        if(aborted||version!==generation)return;
+        task=pdf.getDocument({
+          url, disableStream:true, disableAutoFetch:true, rangeChunkSize:262144, isEvalSupported:false,
+          cMapUrl:'/assets/pdfjs/cmaps/', cMapPacked:true, standardFontDataUrl:'/assets/pdfjs/standard_fonts/'
+        });
+        const opened=await task.promise;
+        if(aborted||version!==generation)return;
+        documentPdf=opened;
+        let saved=1;
+        try{saved=Number(localStorage.getItem('3pstem-pdf-page:'+source.key))||1;}catch{}
+        page=Math.max(1,Math.min(opened.numPages,saved));buttons();draw();
+      }catch(error){
+        if(aborted||version!==generation)return;
+        status.textContent=error?.status===401?'ต้องเข้าสู่ระบบใหม่':'เปิดในตัวอ่าน PDF ไม่สำเร็จ';
+        const link=add(status,'a',' เปิด PDF ในแท็บใหม่');
+        link.href=url;link.target='_blank';link.rel='noopener';
+      }
+    }
+    on(file,'change',()=>{
+      const item=file.files[0];
+      if(item)open({file:item,key:'local:'+item.name+':'+item.size+':'+item.lastModified});
+    });
+    on(select,'change',()=>{
+      if(select.value)open({url:'/bff/resources/'+encodeURIComponent(select.value)+'/pdf',key:select.value});
+    });
+    on(pageInput,'change',()=>{if(documentPdf)move(Math.trunc(Number(pageInput.value)||1)-page);});
+    on(zoom,'change',draw);
+    buttons();
+    const observer=new ResizeObserver(()=>{if(documentPdf)draw();});observer.observe(scroll);
+    if(chapter&&api)api('/resources?'+new URLSearchParams({chapter_id:chapter,limit:'20'}),{signal:controller.signal}).then(data=>{
+      if(aborted)return;
+      for(const item of data.items||[])if(item.mime_type==='application/pdf')select.add(new Option(item.filename,item.id));
+      if(select.options.length===1)select.options[0].textContent='บทนี้ยังไม่มี PDF';
+    }).catch(()=>{if(!aborted)select.options[0].textContent='โหลดรายการ PDF ไม่ได้';});
+    if(initial)open(initial);
+    return {dispose(){aborted=true;observer.disconnect();controller.abort();stop();}};
+  }
+
+  function openPair({chapter,api,lab}) {
+    const dialog=document.createElement('dialog');dialog.className='study-pdf-dialog';
+    dialog.setAttribute('aria-label','อ่าน PDF คู่กับ Lab');
+    const header=add(dialog,'header','','study-pair-header');
+    add(header,'h2','อ่าน PDF คู่กับ Lab');
+    action(header,'ปิด',()=>dialog.close());
+    const split=add(dialog,'div','','study-pdf-split');
+    const documentPane=add(split,'div');
+    const labPane=add(split,'div');
+    const divider=action(split,'ปรับสัดส่วน Lab และ PDF',()=>{});
+    divider.className='fr-divider study-pdf-divider';
+    divider.setAttribute('role','separator');divider.setAttribute('aria-orientation','vertical');
+    divider.setAttribute('aria-valuemin','30');divider.setAttribute('aria-valuemax','70');
+    let value=50;
+    function fit(percent){
+      value=Math.max(30,Math.min(70,Math.round(percent)));
+      split.style.setProperty('--sheet-ratio',value+'%');
+      divider.setAttribute('aria-valuenow',value);
+    }
+    fit(50);
+    divider.addEventListener('keydown',event=>{
+      if(['ArrowLeft','ArrowRight','Home','End'].includes(event.key)){
+        event.preventDefault();fit({ArrowLeft:value-5,ArrowRight:value+5,Home:30,End:70}[event.key]);
+      }
+    });
+    divider.addEventListener('pointerdown',event=>divider.setPointerCapture(event.pointerId));
+    divider.addEventListener('pointermove',event=>{
+      if(divider.hasPointerCapture(event.pointerId)){
+        const bounds=split.getBoundingClientRect();
+        fit((event.clientX-bounds.left)/bounds.width*100);
+      }
+    });
+    document.body.append(dialog);dialog.showModal();
+    window.dispatchEvent(new Event('stem:focus-layout'));
+    const viewer=mount(documentPane,{chapter,api});
+    if(lab)window.StemDiagrams.append(labPane,lab,{eager:true,viewport:false});
+    else add(labPane,'p','บทนี้ยังไม่มี Lab ให้เปิดคู่กับชีท');
+    dialog.addEventListener('close',()=>{viewer.dispose();window.StemDiagrams.disposeWithin(dialog);dialog.remove();},{once:true});
+  }
+  window.StemSheets={notes,mount,openPair};
+})();

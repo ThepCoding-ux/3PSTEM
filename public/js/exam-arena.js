@@ -487,10 +487,10 @@
     await loadList();
   }
 
-  async function renderArchive(container, { api, requestOptions, message, taxonomy, onPromoted, initialQuery = '', onLaunchQuestion, signal }) {
+  async function renderArchive(container, { api, requestOptions, message, taxonomy, onPromoted, initialQuery = '', initialHasLab = false, onLaunchQuestion, signal }) {
     const filter = {
       q: initialQuery,
-      has_lab: false,
+      has_lab: initialHasLab,
       source: '',
       chapter_id: '',
       question_type: '',
@@ -651,6 +651,8 @@
         <button type="submit" class="primary">ค้นหาคลัง</button>
       `;
       form.elements.q.value = filter.q;
+      form.elements.has_lab.checked = filter.has_lab;
+      form.elements.only_unpromoted.disabled = filter.has_lab;
       form.elements.source.value = filter.source;
       form.elements.chapter_id.value = filter.chapter_id;
       form.elements.question_type.value = filter.question_type;

@@ -202,6 +202,7 @@ function choose(target, filters = {}, nextTab = null, { fromLocation = false } =
   }
   state.target = target || {};
   state.search = filters.q || '';
+  state.archiveLab = filters.has_lab === '1';
   state.mode = '';
   state.unsolved = false;
   state.uncategorized = false;
@@ -246,6 +247,10 @@ function choose(target, filters = {}, nextTab = null, { fromLocation = false } =
   }
   $('hub-practice-now').hidden = !chapter;
   $('workspace').classList.remove('is-drawer-open');
+  const studyView = Boolean(chapter) && ['notes','lab','questions'].includes(state.tab);
+  if (studyView || state.tab === 'lab') collapseStudyShelf();
+  else $('workspace').classList.remove('study-shelf-auto');
+  $('study-quick-actions').hidden = state.tab !== 'overview' && state.tab !== 'chapters' && !studyView;
   if (chapter && ['notes', 'lab', 'questions'].includes(state.tab)) {
     const labId = state.tab === 'lab' && state.requestedLabId;
     window.StemStudyHome.remember({
@@ -585,7 +590,7 @@ async function displayNotes(container, generation, before = '', signal = undefin
         const bar = node('div', '', 'tools');
         bar.append(
           button('อัปโหลด PDF / ภาพลายมือ', () => $('add')?.click(), 'primary'),
-          button('เปิดศูนย์นำเข้าคลัง', () => $('hub-import')?.click())
+          button('เปิดศูนย์นำเข้าคลัง', () => openImportCenter())
         );
         return bar;
       })()
@@ -987,12 +992,20 @@ async function reload() {
       window.StemStudyHome.renderChapters(content);
     } else if (state.tab === 'notes') {
       refreshUploads().catch(() => {});
+      const sheetHost = node('div');
+      const existingHost = node('div');
+      content.append(sheetHost, existingHost);
+      if (state.target.chapter_id) {
+        const chapter = state.target.chapter_id;
+        sheetHost.append(button('อ่าน PDF คู่กับ Lab', () => openChapterPdfPair(chapter),'primary'));
+        window.StemSheets.notes(sheetHost, chapter, api, signal);
+      }
       if (state.target.chapter_id && typeof loadChapterPanel === 'function') {
         const linked = node('div', '', 'tools');
         await Promise.all([
-          displayNotes(content, generation, '', signal).catch(err => {
+          displayNotes(existingHost, generation, '', signal).catch(err => {
             if (err?.name !== 'AbortError' && generation === state.generation) {
-              content.replaceChildren(window.StemLoader
+              existingHost.replaceChildren(window.StemLoader
                 ? window.StemLoader.errorCard(message(err) || 'ยังโหลดตำราล่าสุดไม่ได้', () => reload())
                 : node('p', 'ยังโหลดตำราล่าสุดไม่ได้', 'hint'));
             }
@@ -1001,9 +1014,9 @@ async function reload() {
         ]);
         if (generation === state.generation && linked.children.length) content.append(linked);
       } else {
-        await displayNotes(content, generation, '', signal).catch(err => {
+        await displayNotes(existingHost, generation, '', signal).catch(err => {
           if (err?.name !== 'AbortError' && generation === state.generation) {
-            content.replaceChildren(window.StemLoader
+            existingHost.replaceChildren(window.StemLoader
               ? window.StemLoader.errorCard(message(err) || 'ยังโหลดตำราล่าสุดไม่ได้', () => reload())
               : node('p', 'ยังโหลดตำราล่าสุดไม่ได้', 'hint'));
           }
@@ -1063,6 +1076,7 @@ async function reload() {
           message,
           taxonomy: state.taxonomy,
           initialQuery: state.search,
+          initialHasLab: state.archiveLab,
           signal,
           onLaunchQuestion: (q, forceSplit) => launchSingleQuestion(q, { forceSplit }),
           onPromoted: () => refreshDashboard().catch(() => {})
@@ -1149,6 +1163,9 @@ async function reload() {
           tierBar.append(launchFilteredBtn);
         }
 
+        if (state.questionSubView === 'bank' && !state.target.chapter_id) {
+          content.append(button('สร้างโจทย์', () => openCreate()), button('นำเข้าข้อมูล', () => openImportCenter()));
+        }
         if (state.target.chapter_id && !state.questionId) {
           content.append(button('เลือกชุดฝึกของบทนี้', () => choose(state.target, { subview: 'sets' }, 'questions')));
         }
@@ -1261,18 +1278,45 @@ $('sections').addEventListener('click', event => {
   window.StemStudyHome.navigate(view);
 });
 
+const managementButton = $('study-utility');
+const managementPanel = $('study-manage-panel');
+function manage(open) {
+  managementButton.setAttribute('aria-expanded', String(open));
+  managementPanel.hidden = !open;
+}
+managementButton.addEventListener('click', () => manage(managementPanel.hidden));
+document.addEventListener('click', event => {
+  if (!managementPanel.contains(event.target) && !managementButton.contains(event.target)) manage(false);
+});
+document.addEventListener('keydown', event => {
+  if (event.key === 'Escape' && !managementPanel.hidden) { manage(false); managementButton.focus(); }
+});
+managementPanel.addEventListener('click', event => { if (event.target.closest('button')) manage(false); });
 for (const [id, view, subview] of [
   ['study-lab-queue', 'lab', 'queue'], ['study-pdf-import', 'questions', 'arena'],
   ['study-papers', 'questions', 'papers'], ['study-sets', 'questions', 'sets'], ['study-bank', 'questions', 'bank']
 ]) {
   $(id).addEventListener('click', () => {
-    $('study-utility').open = false;
-    if (state.taxonomy) window.StemStudyHome.navigate(view, {}, { subview });
+    if (state.taxonomy) window.StemStudyHome.navigate(view, id === 'study-sets' ? state.target : {}, { subview });
   });
 }
-$('study-utility').addEventListener('click', event => {
-  if (event.target.closest('button')) $('study-utility').open = false;
-});
+
+function collapseStudyShelf() {
+  $('workspace').classList.add('study-shelf-auto');
+  $('workspace').classList.remove('is-drawer-open');
+  $('sidebar-toggle').setAttribute('aria-expanded', 'false');
+}
+window.addEventListener('stem:focus-layout',collapseStudyShelf);
+
+async function openChapterPdfPair(chapter) {
+  const available=window.StemStarterLabs?.forChapter(chapter)||[];
+  let diagrams=[];
+  try{diagrams=(await api('/chapters/'+encodeURIComponent(chapter)+'/hub')).diagrams||[];}catch{}
+  const options=[...available,...diagrams.filter(item=>item.visibility==='always')];
+  const lab=options.find(item=>String(item.id)===String(state.requestedLabId)) ||
+    options.find(item=>String(item.id).startsWith('showcase-')) || options[0];
+  window.StemSheets.openPair({chapter,api,lab});
+}
 
 $('tax-add-subject')?.addEventListener('click', () => {
   openTaxonomyDialog('เพิ่มรายวิชา STEM ใหม่', [

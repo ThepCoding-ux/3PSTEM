@@ -12,6 +12,7 @@
 
   const RENDERER_NAMES = {
     graph_2d: '2D Grapher',
+    threejs: 'Lab สามมิติ',
     surface_3d: '3D Surface',
     jsxgraph: 'Geometry JSX',
     circuit_sim: 'Circuit Sim',

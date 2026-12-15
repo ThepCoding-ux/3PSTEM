@@ -77,7 +77,7 @@ function setupSidebar() {
     } else {
       workspace.classList.remove('is-drawer-open');
       workspace.classList.toggle('is-sidebar-collapsed', collapsed);
-      toggleBtn.setAttribute('aria-expanded', String(!collapsed));
+      toggleBtn.setAttribute('aria-expanded', String(!collapsed && !workspace.classList.contains('study-shelf-auto')));
     }
   };
 
@@ -86,6 +86,13 @@ function setupSidebar() {
   syncSidebarState(collapsed);
 
   toggleBtn.addEventListener('click', () => {
+    if (workspace.classList.contains('study-shelf-auto')) {
+      workspace.classList.remove('study-shelf-auto');
+      collapsed = false;
+      if (isMobile()) workspace.classList.add('is-drawer-open');
+      syncSidebarState(false);
+      return;
+    }
     if (isMobile()) {
       workspace.classList.toggle('is-drawer-open');
       toggleBtn.setAttribute('aria-expanded', String(workspace.classList.contains('is-drawer-open')));
@@ -444,7 +451,7 @@ async function addDiagrams(parent, url, target, opts = {}) {
         const editor = node('div', '', 'callout');
         const row = node('div', '', 'upload-controls');
         const select = document.createElement('select');
-        for (const kind of ['surface_3d', 'graph_2d', 'optics_wave', 'pathway_canvas', 'circuit_sim', 'interactive_html', 'svg', 'jsxgraph', 'function_plot', 'mermaid', 'phet', 'geogebra', 'desmos']) {
+        for (const kind of ['threejs', 'surface_3d', 'graph_2d', 'optics_wave', 'pathway_canvas', 'circuit_sim', 'interactive_html', 'svg', 'jsxgraph', 'function_plot', 'mermaid', 'phet', 'geogebra', 'desmos']) {
           select.add(new Option(kind, kind));
         }
         const visSelect = document.createElement('select');

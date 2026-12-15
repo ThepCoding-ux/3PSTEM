@@ -87,6 +87,8 @@
     const uploadedProofs = new Map(); // q.id -> { file, dataUrl }
     const crystallizedIds = new Set();
     let activeLeftInstance = null;
+    let sheetViewer = null;
+    const clearSheet = () => { sheetViewer?.dispose(); sheetViewer = null; };
     let disposed = false;
     let lastRecordedQuestion = '';
 
@@ -113,6 +115,13 @@
     const exitBtn = el('button', 'btn-quiet', 'ออก');
     exitBtn.type = 'button';
     hudRight.append(counterPill, timerPill, pauseBtn, labSplitBtn, scratchBtn, navToggleBtn, exitBtn);
+    if (host.StemSheets && runnerMode !== 'exam') {
+      const readPdf=el('button','chip-btn','PDF');
+      readPdf.type='button';
+      readPdf.setAttribute('aria-label','เปิด PDF คู่กับโจทย์');
+      readPdf.addEventListener('click',()=>setSplitState(true,'pdf'));
+      hudRight.insertBefore(readPdf,navToggleBtn);
+    }
     hud.append(hudLeft, hudRight);
 
     const paletteDrawer = el('div', 'fr-palette');
@@ -199,9 +208,11 @@
     dialog.append(hud, paletteDrawer, bodyWrap, foot);
     document.body.append(dialog);
     dialog.showModal();
+    if (host.StemSheets) host.dispatchEvent(new Event('stem:focus-layout'));
 
     const cleanup = () => {
       disposed = true;
+      clearSheet();
       if (timerId) clearInterval(timerId);
       timerId = null;
       activeLeftInstance?.destroy?.();
@@ -313,6 +324,7 @@
       divider.hidden = !splitOpen;
       presets.hidden = !splitOpen;
       if (!splitOpen) {
+        clearSheet();
         activeLeftInstance?.destroy?.();
         activeLeftInstance = null;
         host.StemDiagrams?.disposeWithin?.(vsMount);
@@ -327,6 +339,7 @@
     }
 
     function renderVisualStage(q, overrideAutoSpec = null) {
+      clearSheet();
       activeLeftInstance?.destroy?.();
       activeLeftInstance = null;
       host.StemDiagrams?.disposeWithin?.(vsMount);
@@ -388,6 +401,12 @@
       hideBtn.type = 'button';
       hideBtn.addEventListener('click', () => setSplitState(false));
       vsActions.append(hideBtn);
+      if (host.StemSheets && runnerMode !== 'exam') {
+        const pdfButton=el('button','chip-btn',mode==='pdf'?'กลับไปที่ Lab':'เปิด PDF คู่กับโจทย์');
+        pdfButton.type='button';
+        pdfButton.addEventListener('click',()=>setSplitState(true,mode==='pdf' ? (hasCustomAlwaysLab(q)?'custom':'auto') : 'pdf'));
+        vsActions.append(pdfButton);
+      }
 
       vsMount.replaceChildren();
       if (!qDiagrams.length && Number(q.hidden_solution_diagrams || 0) > 0 && !unlocked) {
@@ -397,7 +416,9 @@
       }
 
       try {
-        if (mode === 'custom' && qDiagrams.length && host.StemDiagrams) {
+        if (mode === 'pdf' && host.StemSheets) {
+          sheetViewer=host.StemSheets.mount(vsMount,{chapter:q.stem_chapter_id,api});
+        } else if (mode === 'custom' && qDiagrams.length && host.StemDiagrams) {
           const wrap = el('div', 'diagram-list fr-vs-diagrams');
           vsMount.append(wrap);
           for (const d of qDiagrams) {
@@ -1594,7 +1615,7 @@
       const curQ = questions[idx];
       const curMode = leftModes.get(curQ?.id) || 'auto';
       const hasAnyCustom = Boolean(Array.isArray(curQ?.diagrams) && curQ.diagrams.length > 0);
-      if (splitOpen && curMode !== 'canvas') setSplitState(false);
+      if (splitOpen && curMode !== 'canvas' && curMode !== 'pdf') setSplitState(false);
       else setSplitState(true, hasAnyCustom ? 'custom' : 'auto');
     });
 
