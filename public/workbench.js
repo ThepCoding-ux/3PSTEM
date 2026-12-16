@@ -433,6 +433,9 @@ async function addDiagrams(parent, url, target, opts = {}) {
     const data = await api(url);
     data.items.forEach(item => StemDiagrams.append(region, item, {
       canManage,
+      onManageScope: target.question_id && typeof openLabScope === 'function' ? (diagram, mode) => {
+        openLabScope(diagram, mode, updated => Object.assign(diagram, updated));
+      } : null,
       onVisibilityChange: async (diag, vis) => {
         await api('/diagrams/' + diag.id, requestOptions('PATCH', { visibility: vis }));
       },

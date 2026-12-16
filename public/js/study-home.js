@@ -20,7 +20,7 @@
     '<g stroke="#a8eacb" stroke-width="7" stroke-linecap="round"><path d="m159 88-69-32m69 32 75-35m-75 35 0 63"/></g><circle cx="159" cy="88" r="29" fill="#76e4b6"/><g fill="#c6ebdf"><circle cx="90" cy="56" r="16"/><circle cx="234" cy="53" r="18"/><circle cx="159" cy="151" r="16"/></g><ellipse cx="156" cy="38" rx="20" ry="9" fill="#d6a9ff" opacity=".75"/><path d="M113 83a53 53 0 0 1 90 2" stroke="#ffc785" stroke-dasharray="4 5" fill="none"/>',
     '<rect x="57" y="31" width="207" height="133" rx="33" fill="#3d7057" fill-opacity=".36" stroke="#9ad588" stroke-width="3"/><ellipse cx="164" cy="101" rx="62" ry="42" fill="#38a1a3" fill-opacity=".30" stroke="#80d9cd"/><circle cx="183" cy="76" r="24" fill="#bd9ee9"/><circle cx="187" cy="75" r="8" fill="#efcafa"/><ellipse cx="98" cy="80" rx="23" ry="12" fill="#97d289" transform="rotate(-24 98 80)"/><ellipse cx="220" cy="126" rx="26" ry="12" fill="#ffbc77" transform="rotate(17 220 126)"/><path d="M204 126q5-12 10 0t10 0t10 0" fill="none" stroke="#a45f42" stroke-width="2"/>'
   ];
-  const modes = [['notes', 'ชีทสรุป & PDF'], ['lab', 'ห้องทดลอง (Lab)'], ['questions', 'ฝึกโจทย์คู่กับ Lab']];
+  const modes = [['questions', 'ฝึกโจทย์คู่กับ Lab'], ['lab', 'ห้องทดลอง (Lab)'], ['notes', 'ชีทสรุป & PDF']];
   function graphic(path, box='0 0 24 24') {
     const svg=document.createElementNS('http://www.w3.org/2000/svg','svg');
     svg.setAttribute('viewBox',box);
@@ -29,7 +29,7 @@
     return svg;
   }
   const icon = i => graphic('<g fill="none" stroke="currentColor" stroke-width="1.6" stroke-linecap="round" stroke-linejoin="round">'+icons[i]+'</g>');
-  const sections = ['chapters', 'notes', 'lab', 'questions'];
+  const sections = ['chapter', 'chapters', 'notes', 'lab', 'questions'];
   let graph;
   let graphRequest;
   let graphFailed = false;
@@ -55,10 +55,10 @@
     showLocation();
   }
 
-  function showLocation() {
+  async function showLocation() {
     if (!state.taxonomy) return;
     const params = new URLSearchParams(location.search);
-    const view = sections.includes(params.get('view')) ? params.get('view') : 'overview';
+    let view = sections.includes(params.get('view')) ? params.get('view') : 'overview';
     const target = {};
     const subject = state.taxonomy.subjects.find(item => item.id === params.get('subject_id'));
     const chapter = subject?.chapters.find(item => item.id === params.get('chapter_id'));
@@ -68,6 +68,16 @@
     if (topic) target.subtopic_id = topic.id;
     const filters = Object.fromEntries(['q', 'subview', 'question_id', 'collection_id', 'lab_id', 'has_lab', 'source', 'difficulty', 'diffMin', 'diffMax']
       .map(key => [key, params.get(key) || '']));
+    if (view === 'chapter' || (chapter && (view==='chapters' || !params.has('view')))) {
+      const href=location.href;
+      if (topic?.question_count ?? chapter?.question_count) view='questions';
+      else if (window.StemStarterLabs?.forChapter(chapter?.id).length) view='lab';
+      else if (chapter) {
+        const hub=await api('/chapters/'+encodeURIComponent(chapter.id)+'/hub').catch(()=>null);
+        if (location.href!==href) return;
+        view=hub?.diagrams?.length ? 'lab' : 'notes';
+      } else view='chapters';
+    }
     choose(target, filters, view, { fromLocation: true });
   }
 
@@ -161,7 +171,7 @@
       const subject = available.find(item => item.id === id);
       const measure = metrics.find(item => item.id === id);
       const starterCount = window.StemStarterLabs?.forSubject(id).length || 0;
-      const labs = starterCount + Number(measure?.ready_labs || 0);
+      const labs = starterCount + Number(measure?.diagrams ?? subject?.diagram_count ?? 0);
       const total = (measure?.chapters || []).reduce((sum, item) => sum + Number(item.questions || 0), 0);
       const solved = Number(measure?.solved || 0);
       const card = bindLink('', 'chapters', { subject_id: id }, {}, 'study-subject');
@@ -191,7 +201,7 @@
     const lab = window.StemStarterLabs?.LABS.find(item => item.id === id);
     if (!lab) return;
     remember({ kind: 'lab', id, label: labNames[id] || lab.spec.title, subject_id: lab.subject_id, chapter_id: lab.chapter_id, view: 'lab' });
-    window.StemDiagrams.openFullscreenLab(lab.renderer, { ...lab.spec, title: labNames[id] || lab.spec.title });
+    window.StemDiagrams.openFullscreenLab(lab.renderer, { ...lab.spec, title: labNames[id] || lab.spec.title }, labContext(lab,lab));
   }
 
   function renderHome(container) {
@@ -239,14 +249,6 @@
   }
 
   function renderChapters(container) {
-    const subjectList = node('nav', '', 'study-subject-strip');
-    subjectList.setAttribute('aria-label', 'เลือกวิชา');
-    for (const subject of state.taxonomy.subjects) {
-      const link = bindLink(subject.name_th, 'chapters', { subject_id: subject.id }, {}, 'button');
-      if (subject.id === state.target.subject_id) link.setAttribute('aria-current', 'page');
-      subjectList.append(link);
-    }
-    container.append(subjectList);
     const selected = state.taxonomy.subjects.find(item => item.id === state.target.subject_id);
     if (!selected) {
       const grid = node('div', '', 'study-course-grid');
@@ -255,6 +257,7 @@
       loadGraph().then(() => { if (grid.isConnected) renderSubjects(grid); });
       return;
     }
+    container.append(bindLink('ทุกวิชา','chapters',{}, {},'button'));
     const toggle = button(mapMode ? 'ดูเป็นรายการ' : 'แผนผังบทเรียน', () => {
       mapMode = !mapMode;
       reload();
@@ -272,7 +275,7 @@
         selectedChapter = chapter.id;
         const measured = graph?.subjects?.find(item => item.id === selected.id)?.chapters?.find(item => item.id === chapter.id);
         const count = measured?.questions ?? chapter.question_count ?? 0;
-        const labs = (window.StemStarterLabs?.forChapter(chapter.id).length || 0) + (measured?.ready_labs || 0);
+        const labs = (window.StemStarterLabs?.forChapter(chapter.id).length || 0) + (measured?.diagrams ?? chapter.diagram_count ?? 0);
         const target = { subject_id: selected.id, chapter_id: chapter.id };
         preview.replaceChildren(node('h3', chapter.name_th), node('p', count + ' ข้อ · ' + labs + ' Lab'));
         const links = node('div', '', 'study-picks');
@@ -305,12 +308,14 @@
         const target={subject_id:selected.id,chapter_id:chapter.id};
         const local=window.StemStarterLabs?.forChapter(chapter.id).length||0;
         const labels=[
-          ['notes','อ่านชีทสรุป',counts?.notes==null?'เปิดรายการชีท':counts.notes+' โน้ต · '+counts.pdfs+' PDF'],
-          ['lab','เปิด Lab',local+(detail?.ready_labs||0)+' Lab'],
-          ['questions','ฝึกโจทย์พร้อม Lab',(detail?.lab_questions||0)+' ข้อมี Lab · '+(detail?.questions??chapter.question_count??0)+' ข้อ']
+          ['questions','ฝึกโจทย์',(detail?.lab_questions||0)+' ข้อมี Lab · '+(detail?.questions??chapter.question_count??0)+' ข้อ'],
+          ['lab','เปิด Lab ('+(local+Number(detail?.diagrams ?? chapter.diagram_count ?? 0))+')','ทดลองในบทนี้'],
+          ['notes','ชีทสรุป',counts?.notes==null?'เปิดรายการชีท':counts.notes+' โน้ต · '+counts.pdfs+' PDF']
         ];
         const card=node('article','','study-chapter-card tone-'+selected.id);
-        card.append(node('h2',chapter.name_th));
+        const heading=node('h2');
+        heading.append(bindLink(chapter.name_th,'chapter',target));
+        card.append(heading);
         const actions=node('div','','study-chapter-actions');
         for (const [view,label,metric] of labels) {
           const link=bindLink('',view,target,{},'study-chapter-action');
@@ -330,9 +335,22 @@
     const onChapter = Boolean(state.target.chapter_id) && modes.some(([view]) => state.tab === view);
     nav.hidden = !onChapter;
     if (!onChapter) return;
-    nav.append(bindLink('เลือกบท','chapters',{subject_id:state.target.subject_id},{},'study-return'));
+    const {subject,chapter,topic}=selectedPath();
+    const crumbs=$('breadcrumb');
+    crumbs.replaceChildren(bindLink('← บทเรียน & Lab','chapters'),node('span','/'),
+      bindLink(subject.name_th,'chapters',{subject_id:subject.id}),node('span','/'));
+    const current=node('strong',topic?.name_th||chapter.name_th);
+    current.setAttribute('aria-current','page');
+    crumbs.append(current);
+    const measured = graph?.subjects.find(entry => entry.id === subject.id)?.chapters.find(entry => entry.id === chapter.id);
+    const labCount = (window.StemStarterLabs?.forChapter(chapter.id).length || 0) +
+      Number(measured?.diagrams ?? chapter.diagram_count ?? 0);
+    const number = value => Number(value||0).toLocaleString('th-TH');
+
     for (const [view, label] of modes) {
+      const count=view==='questions' ? number(topic?.question_count ?? chapter.question_count) : number(labCount);
       const link = bindLink(label, view, state.target, {}, 'button');
+      if(view!=='notes') link.append(node('span',' ('+count+')','study-tab-count'));
       if (view === state.tab) link.setAttribute('aria-current', 'page');
       nav.append(link);
     }
@@ -376,5 +394,10 @@
   document.addEventListener('DOMContentLoaded',()=>{
     document.querySelectorAll('#study-manage-panel button').forEach((item,i)=>item.prepend(icon(i%4)));
   },{once:true});
-  window.StemStudyHome = { url, navigate, showLocation, renderHome, renderChapters, paintChapterNavigation, refreshBadge, remember, toast };
+  window.StemStudyHome = { focusedLabContext: (item,question,runner) => {
+    if(!question?.stem_chapter_id || item.visibility==='solution_only') return null;
+    const context=labContext(item,{chapter_id:question.stem_chapter_id},question);
+    if(!context)return null;
+    return {...context, practice:async()=>()=>{}, back:()=>{runner.close();context.back();}};
+  }, url, navigate, showLocation, renderHome, renderChapters, paintChapterNavigation, refreshBadge, remember, toast };
 })();

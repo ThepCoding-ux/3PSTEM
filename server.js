@@ -23,7 +23,7 @@ const isBinaryUpload = (method, target) => method === 'POST' && (
 const isBookletPdfUpload = (method, target) => method === 'POST' && new RegExp('^/booklets/' + UUID + '/upload$', 'i').test(target);
 
 const HUB_READ = new RegExp(
-  '^/(?:hub/(?:dashboard|graph)|collections|chapters/[a-z0-9._-]+/(?:hub|uncategorized|sheets)|papers(?:/' + UUID + '(?:/sessions/' + UUID + ')?)?|chat/threads(?:/' + UUID + ')?|archive/(?:stats|search|pull-status)|booklets(?:/' + UUID + '(?:/pdf/(?:problem|solution))?)?|sets/recommended|lab-queue)$',
+  '^/(?:hub/(?:dashboard|graph)|collections|chapters/[a-z0-9._-]+/(?:hub|uncategorized|sheets)|papers(?:/' + UUID + '(?:/sessions/' + UUID + ')?)?|chat/threads(?:/' + UUID + ')?|archive/(?:stats|search|pull-status)|booklets(?:/' + UUID + '(?:/pdf/(?:problem|solution))?)?|sets/recommended|lab-queue|diagrams/unassigned)$',
   'i'
 );
 const HUB_WRITE = new RegExp(
@@ -130,10 +130,11 @@ function createApp({ env = process.env, fetchImpl = fetch, katexDir, threeDir } 
         "default-src 'self'",
         `script-src 'self' ${portalOrigins}`,
         `style-src 'self' 'unsafe-inline' ${portalOrigins} https://fonts.googleapis.com`,
-        `img-src 'self' data: blob: ${portalOrigins}`,
+        `img-src 'self' data: blob: https: ${portalOrigins}`,
         "font-src 'self' data: https://fonts.gstatic.com",
         `connect-src 'self' ${portalOrigins}`,
-        "frame-src 'self' https://phet.colorado.edu https://www.geogebra.org https://www.desmos.com",
+        "media-src 'self' https://net-link.tpwork.site",
+        "frame-src 'self' https://net-link.tpwork.site https://phet.colorado.edu https://www.geogebra.org https://www.desmos.com",
         "frame-ancestors 'none'",
         "object-src 'none'",
         "base-uri 'none'"

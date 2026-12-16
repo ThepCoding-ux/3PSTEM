@@ -229,7 +229,7 @@
     return null;
   }
 
-  function openFullscreenLab(renderer, spec) {
+  function openFullscreenLab(renderer, spec, context) {
     const dialog = document.createElement('dialog');
     dialog.className = 'hub-dialog is-fullscreen';
     const head = document.createElement('div');
@@ -241,7 +241,35 @@
     closeBtn.className = 'btn-quiet';
     closeBtn.innerHTML = `${icon('x', 15)}<span>ปิด</span>`;
     closeBtn.addEventListener('click', () => dialog.close());
-    head.append(h2, closeBtn);
+    if (context) {
+      head.classList.add('lab-context-bar');
+      const identity = document.createElement('div');
+      identity.className='lab-context-identity';
+      const back = document.createElement('button');
+      back.type='button';back.textContent='← กลับหน้าบท';
+      back.addEventListener('click',()=>{dialog.close();context.back();});
+      h2.textContent=[context.subject,context.chapter,h2.textContent].join(' · ');
+      identity.append(back,h2);
+      const actions=document.createElement('div');
+      actions.className='lab-context-actions';
+      const practice=document.createElement('button');
+      practice.type='button';practice.className='primary';practice.textContent='ฝึกโจทย์คู่กับ Lab นี้';
+      const pdf=document.createElement('button');
+      pdf.type='button';pdf.textContent='เปิดชีท / PDF คู่ขนาน';
+      const status=document.createElement('p');
+      status.className='lab-context-status';status.setAttribute('role','status');status.hidden=true;
+      practice.addEventListener('click',async()=>{
+        practice.disabled=true;status.hidden=false;status.textContent='กำลังหาโจทย์ของบทนี้…';
+        try {
+          const launch=await context.practice();
+          if(dialog.open){dialog.close();await launch();}
+        } catch(error) { if(dialog.open)status.textContent=error.message; }
+        finally { practice.disabled=false; }
+      });
+      pdf.addEventListener('click',()=>{dialog.close();context.pdf();});
+      actions.append(practice,pdf,closeBtn);
+      head.append(identity,actions,status);
+    } else head.append(h2, closeBtn);
     const body = document.createElement('div');
     body.className = 'fullscreen-lab-body';
     dialog.append(head, body);
@@ -269,7 +297,7 @@
     let disposed = false;
     const mount = (target, nextOptions) => {
       if (disposed) return;
-      instance = mountRenderer(target, renderer, spec, nextOptions);
+      instance = mountRenderer(target, renderer, spec, renderer === 'interactive_html' ? {...nextOptions, inline: true} : nextOptions);
     };
     frame.dispose = () => {
       if (disposed) return;
@@ -348,16 +376,25 @@
         }
       });
       actions.append(visSelect, delBtn);
+      if (options.onManageScope) {
+        for (const [mode, label] of [['chapter', 'โปรโมตเป็น Lab ประจำบท'], ['template', 'ผูกเพิ่มกับข้อคล้ายกัน']]) {
+          const manage = document.createElement('button');
+          manage.type = 'button';
+          manage.textContent = label;
+          manage.addEventListener('click', () => options.onManageScope(item, mode));
+          actions.append(manage);
+        }
+      }
     }
 
-    if (['threejs', '3d', 'surface_3d', 'graph_2d', 'optics_wave', 'pathway_canvas', 'circuit_sim'].includes(renderer)) {
+    if (['threejs', '3d', 'surface_3d', 'graph_2d', 'optics_wave', 'pathway_canvas', 'circuit_sim', 'jsxgraph', 'function_plot', 'interactive_html'].includes(renderer)) {
       const fsBtn = document.createElement('button');
       fsBtn.type = 'button';
       fsBtn.className = 'btn-quiet';
       fsBtn.innerHTML = `${icon('maximize', 14)}<span>เต็มจอ</span>`;
       fsBtn.addEventListener('click', () => {
         options.onOpen?.();
-        openFullscreenLab(renderer, spec);
+        openFullscreenLab(renderer, spec, options.fullscreenContext);
       });
       actions.append(fsBtn);
     }

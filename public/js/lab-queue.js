@@ -81,6 +81,12 @@
     importBtn.type = 'button';
     importBtn.addEventListener('click', () => openImport?.({ kind: 'diagram' }));
     batchBar.append(batchBtn, importBtn);
+    if (typeof openUnassignedLabs === 'function') {
+      const unassigned = el('button', 'chip-btn', 'Lab ที่ยังไม่จัดบท');
+      unassigned.type = 'button';
+      unassigned.addEventListener('click', () => openUnassignedLabs());
+      batchBar.append(unassigned);
+    }
 
     filterForm.append(qInput, chapSel, colSel, findBtn);
 
@@ -321,6 +327,19 @@
         });
 
         actRow.append(aiBtn, pBtn, impBtn, launchBtn);
+        if (item.diagrams?.length && typeof openLabScope === 'function') {
+          const select = el('select', 'compact-select');
+          select.setAttribute('aria-label', 'เลือก Lab ที่จะจัดขอบเขต');
+          for (const diagram of item.diagrams) select.add(new Option(diagram.spec.title || diagram.renderer, diagram.id));
+          const current = () => item.diagrams.find(diagram => String(diagram.id) === select.value);
+          const promote = el('button', '', 'โปรโมตเป็น Lab ประจำบท');
+          promote.type = 'button';
+          promote.addEventListener('click', () => openLabScope(current(), 'chapter', () => loadList()));
+          const link = el('button', '', 'ผูกเพิ่มกับข้อคล้ายกัน');
+          link.type = 'button';
+          link.addEventListener('click', () => openLabScope(current(), 'template', () => loadList()));
+          actRow.append(select, promote, link);
+        }
 
         if (state.tab === 'recommended') {
           const qBtn = el('button', 'btn-quiet', '+ ใส่คิว');

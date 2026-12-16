@@ -302,10 +302,6 @@ async function loadChapterPanel(container, generation, tab) {
   if (generation !== state.generation) return data;
   if (tab !== 'notes') container.replaceChildren();
 
-  if (tab === 'notes') {
-    if (data.diagrams.length) container.append(button('เปิดแผนภาพและ Lab ของบท (' + data.diagrams.length + ')', () => switchHubTab('lab')));
-  }
-
   if (tab === 'lab') {
     const head = node('div', '', 'tools');
     head.append(node('h2', 'Lab และโมเดลประจำบท'), button('อ่าน PDF คู่กับ Lab', () => openChapterPdfPair(target.chapter_id)));
@@ -329,6 +325,7 @@ async function loadChapterPanel(container, generation, tab) {
       const tile = node('article', '', 'chapter-card');
       if (diagram.question_title) tile.append(node('p', diagram.question_title, 'hint'));
       StemDiagrams.append(tile, diagram, {
+        fullscreenContext: labContext(diagram,target),
         canManage: !diagram.starter && Boolean(engineInfo?.is_admin),
         viewport: diagram !== imported,
         eager: diagram === imported,
@@ -581,9 +578,88 @@ function normalizeExternalImport(input, { diagramMode = false, title = '', quest
   return { ...target, kind: 'diagram', source: JSON.stringify(diagram) };
 }
 
+function openLabScope(item, mode, onSave) {
+  const { body, dialog } = drawer(mode === 'template' ? 'ผูก Lab กับข้อที่คล้ายกัน' : 'จัด Lab ประจำบท');
+  const status = node('p', '', 'hint');
+  status.setAttribute('role', 'status');
+  let payload;
+  if (mode === 'template') {
+    const ids = field(body, 'รหัสโจทย์ที่จะใช้ Lab นี้ (คั่นด้วยช่องว่างหรือจุลภาค)', input('text'));
+    payload = () => {
+      const question_ids = ids.value.trim().split(/[\s,]+/).filter(Boolean).map(Number);
+      if (!question_ids.length || question_ids.some(id => !Number.isSafeInteger(id) || id < 1)) {
+        throw new Error('ใส่รหัสโจทย์ที่ต้องการผูก');
+      }
+      return { scope: 'template_reusable', question_ids };
+    };
+  } else {
+    const chapter = state.taxonomy.subjects.find(subject => subject.chapters.some(entry => entry.id === item.chapter_id));
+    const picker = targetPicker(body, { subject_id: chapter?.id, chapter_id: item.chapter_id });
+    payload = () => {
+      if (!picker.chapter.value) throw new Error('เลือกบทที่จะเผยแพร่ Lab');
+      return { scope: 'chapter_shared', chapter_id: picker.chapter.value };
+    };
+    if (!item.question_id && !item.chapter_id) {
+      body.append(button('ช่วยจัดหมวดจากชื่อ Lab', el => save(el, () => ({ scope: 'chapter_shared', auto_classify: true }))));
+    }
+  }
+  async function save(el, fields) {
+    el.disabled = true;
+    try {
+      const result = await api('/diagrams/' + item.id, requestOptions('PATCH', fields()));
+      dialog.close();
+      onSave?.(result.item);
+      refreshDashboard().catch(() => {});
+    } catch (error) {
+      status.textContent = error.message === 'LAB_CHAPTER_MATCH_REQUIRED'
+        ? 'ยังระบุบทจากชื่อ Lab ไม่ได้ ลองเลือกบทด้านบน' : message(error);
+      el.disabled = false;
+    }
+  }
+  body.append(button('บันทึก', el => save(el, payload), 'primary'), status);
+}
+
+async function openUnassignedLabs(selectedId) {
+  const { body, dialog } = drawer('Lab ที่ยังไม่จัดบท');
+  const list = node('div', '', 'diagram-list');
+  body.append(list);
+  async function load(before) {
+    try {
+      const params = before ? '?before=' + before : '';
+      const { items, next_before } = await api('/diagrams/unassigned' + params);
+      if (!dialog.open) return;
+      list.querySelector('button[data-more]')?.remove();
+      if (!items.length && !before) list.append(node('p', 'ไม่มี Lab ที่ยังไม่จัดบท', 'hint'));
+      items.sort((a,b) => Number(b.id === selectedId) - Number(a.id === selectedId));
+      for (const item of items) {
+        const card = node('article', '', 'chapter-card');
+        const stage = StemDiagrams.append(card, item, { revealed: true, viewport: true });
+        card.append(button('จัดเข้าบทเรียน', () => openLabScope(item, 'chapter', () => {
+          stage?.dispose?.();
+          card.remove();
+        })), button('ผูกกับข้อที่คล้ายกัน', () => openLabScope(item, 'template')));
+        list.append(card);
+      }
+      if (next_before) {
+        const more = button('ดูเพิ่มเติม', () => load(next_before));
+        more.dataset.more = '';
+        list.append(more);
+      }
+    } catch (error) {
+      if (dialog.open) list.append(node('p', message(error), 'hint'));
+    }
+  }
+  await load();
+}
+
 function openImport(init = {}) {
   const { body, dialog } = drawer('นำเข้าโมเดล / โจทย์ / ตำราจาก AI ภายนอก');
-  const target = targetPicker(body);
+  const initialChapter = init.chapter_id
+    ? state.taxonomy.subjects.find(subject => subject.chapters.some(chapter => chapter.id === init.chapter_id))
+    : null;
+  const target = targetPicker(body, init.question_id ? {} : initialChapter
+    ? { subject_id: initialChapter.id, chapter_id: init.chapter_id } : state.target);
+  body.append(node('p', 'เว้นบทไว้เพื่อบันทึกในกลุ่มยังไม่จัดบท Lab ที่ผูกโจทย์จะใช้บทของโจทย์โดยอัตโนมัติ', 'hint'));
   const topOpts = node('div', '', 'upload-controls');
   const kindSelect = field(topOpts, 'ชนิดข้อมูลที่นำเข้า', dropdown([
     ['auto', 'ตรวจชนิดอัตโนมัติ (HTML, JSON หรือ Markdown)'],
@@ -645,7 +721,6 @@ function openImport(init = {}) {
     try {
       const payload = buildPayload(), snapshot = JSON.stringify(payload);
       if (action === 'commit' && snapshot !== reviewed) throw new Error('ตรวจตัวอย่างอีกครั้งหลังปรับข้อมูล');
-      if (!payload.chapter_id) throw new Error('เลือกบทเรียนก่อนนำเข้า');
       if (!payload.source.trim()) throw new Error('วางโค้ดหรือเลือกไฟล์ก่อนนำเข้า');
       if (action === 'preview') {
         requestId = crypto.randomUUID();
@@ -653,7 +728,7 @@ function openImport(init = {}) {
         commit.disabled = true;
       }
       const pendingId = requestId;
-      status.textContent = action === 'preview' ? 'กำลังตรวจข้อมูล…' : 'กำลังบันทึกเข้าบท…';
+      status.textContent = action === 'preview' ? 'กำลังตรวจข้อมูล…' : 'กำลังบันทึก…';
       const result = await api('/hub/import/' + action, requestOptions('POST', { ...payload, request_id: pendingId }));
       if (!dialog.open || requestId !== pendingId || JSON.stringify(buildPayload()) !== snapshot) return;
       results.replaceChildren(...result.rows.map(row => {
@@ -682,20 +757,37 @@ function openImport(init = {}) {
           results.append(button('เปิดฉบับร่าง', async () => { await openNote(result.ids[0]); dialog.close(); }));
         }
         if (result.ids.length && ['diagram', 'questions'].includes(kind)) {
-          const attachedQuestion = payload.question_id;
+          const importedDiagram = result.diagrams?.[0];
+          const attachedQuestion = importedDiagram?.question_id || payload.question_id;
           results.append(button(kind === 'diagram' ? 'เปิดสื่อที่นำเข้า' : 'เปิดโจทย์ที่นำเข้า', () => {
             const next = {
               subject_id: payload.subject_id, chapter_id: payload.chapter_id, subtopic_id: payload.subtopic_id
             };
             dialog.close();
             if (kind === 'questions' || attachedQuestion) {
-              choose(next, { question_id: String(attachedQuestion || result.ids[0]), subview: 'bank' }, 'questions');
+              choose(attachedQuestion ? {} : next, { question_id: String(attachedQuestion || result.ids[0]), subview: 'bank' }, 'questions');
+            } else if (!importedDiagram?.chapter_id && !payload.chapter_id) {
+              openUnassignedLabs(result.ids[0]);
             } else {
               state.labSubView = 'tools';
               state.importedDiagramId = result.ids[0];
               choose(next, {}, 'lab');
             }
           }, 'primary'));
+        }
+        if (kind === 'questions' && !payload.chapter_id && result.ids.length) {
+          results.append(button('ช่วยจัดหมวดโจทย์ที่นำเข้า', async el => {
+            el.disabled = true;
+            try {
+              const synced = await api('/taxonomy/auto-sync', requestOptions('POST', {
+                question_ids: result.ids, create_missing: false
+              }));
+              status.textContent = synced.synced
+                ? 'จัดบทแล้ว ' + synced.synced + ' ข้อ' : 'ยังไม่พบบทจากข้อมูลโจทย์ที่นำเข้า';
+              refreshDashboard().catch(() => {});
+            } catch (error) { status.textContent = message(error); }
+            finally { el.disabled = false; }
+          }));
         }
         refreshDashboard().catch(() => {});
         if (state.target.chapter_id === payload.chapter_id) reload().catch(() => {});
@@ -708,7 +800,7 @@ function openImport(init = {}) {
     }
   }
 
-  const commit = button('บันทึกเข้าบท / โจทย์', el => run('commit', el), 'primary');
+  const commit = button('บันทึกข้อมูล', el => run('commit', el), 'primary');
   commit.disabled = true;
   actions.append(button('ตรวจตัวอย่าง & พรีวิว', el => run('preview', el)), commit);
   source.addEventListener('input', reset);

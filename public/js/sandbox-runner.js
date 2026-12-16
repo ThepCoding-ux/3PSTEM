@@ -60,6 +60,14 @@
 
     const stage = document.createElement('div');
     stage.className = 'sandbox-stage';
+    stage.tabIndex = 0;
+    stage.setAttribute('aria-label', 'พื้นที่เลื่อนดู Lab');
+    const viewport = document.createElement('div');
+    viewport.className = 'sandbox-viewport';
+    const layout = document.createElement('div');
+    layout.className = 'sandbox-layout';
+    viewport.append(layout);
+    stage.append(viewport);
 
     const codeDrawer = document.createElement('pre');
     codeDrawer.className = 'sandbox-code';
@@ -70,7 +78,21 @@
 
     let { frame, pushRender } = buildFrame(spec, token, 420);
     let ready = false;
-
+    let contentHeight = parseInt(frame.style.height, 10) || 420;
+    function fitFrame() {
+      const available = stage.clientWidth;
+      if (!available) return;
+      // Give authored widgets space for their controls and graph labels before scaling the frame.
+      const layoutWidth = Math.max(720, available);
+      const scale = Math.max(.75, available / layoutWidth);
+      layout.style.width = layoutWidth + 'px';
+      layout.style.height = contentHeight + 'px';
+      layout.style.transform = 'scale(' + scale + ')';
+      frame.style.height = contentHeight + 'px';
+      viewport.style.width = Math.ceil(layoutWidth * scale) + 'px';
+      viewport.style.height = Math.ceil(contentHeight * scale) + 'px';
+    }
+    const stageSize = new ResizeObserver(fitFrame);
     const ac = new AbortController();
     const attachListener = target => {
       target.addEventListener('load', () => {
@@ -91,7 +113,8 @@
       } else if (event.data.type === '3pstem:sandbox:height' && event.data.token === token) {
         const h = Number(event.data.height);
         if (Number.isFinite(h) && h >= 200 && h <= 920) {
-          frame.style.height = h + 'px';
+          contentHeight = h;
+          fitFrame();
         }
       }
     }, { signal: ac.signal });
@@ -113,7 +136,8 @@
       frame = next.frame;
       pushRender = next.pushRender;
       attachListener(frame);
-      stage.replaceChildren(frame);
+      layout.replaceChildren(frame);
+      fitFrame();
     });
 
     const codeBtn = makeButton('code', 'ดูโค้ด HTML', () => {
@@ -147,7 +171,7 @@
     actions.append(reloadBtn, codeBtn);
     if (!options.inline) actions.append(expandBtn);
     bar.append(libsMeta, actions);
-    stage.append(frame);
+    layout.append(frame);
 
     wrap.append(bar, stage, codeDrawer);
     if (spec.summary) {
@@ -157,9 +181,11 @@
       wrap.append(cap);
     }
     container.replaceChildren(wrap);
+    stageSize.observe(stage);
+    fitFrame();
 
     return {
-      destroy() { ac.abort(); },
+      destroy() { stageSize.disconnect(); ac.abort(); },
       reload: pushRender
     };
   }

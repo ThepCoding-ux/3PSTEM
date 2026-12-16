@@ -979,8 +979,14 @@ progress {
   gap: 6px;
   flex-wrap: wrap;
 }
+.sandbox-runner, .fr-vs-interactive-box, .fr-visual-stage { min-width: 0; }
+.sandbox-stage { max-width: 100%; overflow: auto; border-radius: var(--radius-md); }
+.sandbox-viewport { position: relative; overflow: hidden; }
+.sandbox-layout { position: absolute; inset: 0 auto auto 0; transform-origin: top left; }
 .sandbox-frame {
+  display: block;
   width: 100%;
+  max-width: none;
   min-height: 220px;
   border: 1px solid var(--border);
   border-radius: var(--radius-md);
@@ -2140,8 +2146,10 @@ body[data-focus-runner="1"] #nexus-noggon-root {
 
 .fr-vs-mount {
   overflow-y: auto;
+  overflow-x: hidden;
   padding: 14px;
   display: grid;
+  grid-template-columns: minmax(0, 1fr);
   gap: 12px;
   align-content: start;
 }
@@ -2923,3 +2931,64 @@ body.is-overview main { max-width: 1250px; padding-bottom: 112px; }
 .study-markdown :is(th,td) { padding: .35rem .65rem; border: 1px solid var(--border); }
 .study-markdown th { background: var(--study-high); text-align: left; }
 .study-markdown blockquote { border-inline-start: 2px solid var(--accent); padding-inline-start: .8rem; margin-inline: 0; }
+
+/* Chapter entry and the fullscreen lab share the same compact controls. */
+.breadcrumb { display:flex; flex-wrap:wrap; gap:.5rem; align-items:center; }
+.breadcrumb strong { color:var(--text); }
+.study-header-actions, .lab-context-actions, .lab-context-identity {
+  display:flex; flex-wrap:wrap; gap:.45rem; align-items:center;
+}
+.study-header-actions button, .lab-context-actions button, .lab-context-identity button { min-height:36px; }
+.study-chapter-nav { display:flex; flex-wrap:nowrap; overflow-x:auto; }
+.study-chapter-nav a { white-space:nowrap; }
+.study-tab-count { color:var(--secondary); font-variant-numeric:tabular-nums; }
+.study-chapter-card h2 a { color:var(--text); }
+.study-note-search { display:flex; gap:.5rem; max-width:35rem; align-items:center; }
+.study-note-search input { flex:1; min-width:0; }
+.lab-context-bar { position:sticky; top:0; z-index:3; background:var(--surface); flex-wrap:wrap; border-bottom:1px solid var(--border); padding-bottom:.55rem; }
+.lab-context-identity { flex:1; }
+.lab-context-identity h2 { font-size:.95rem; }
+.lab-context-status { flex-basis:100%; margin:0; color:var(--secondary); }
+.fullscreen-lab-body, .fr-vs-mount, .fr-stage, .study-pdf-split > div, body:has(#study-chapter-nav:not([hidden])) main {
+  padding-bottom:calc(110px + env(safe-area-inset-bottom, 0px));
+}
+@media (max-width: 680px) { .lab-context-identity, .lab-context-actions { flex-basis:100%; } }
+
+.study-callout, .study-qa, .study-exam-trap, .study-linked-notes, .study-enrichment:not(:empty) {
+  margin-block: .8rem;
+  padding: .6rem .85rem;
+  border: 1px solid var(--border-strong);
+  border-radius: var(--radius-md);
+  background: var(--raised);
+}
+.study-callout { border-inline-start: 3px solid var(--accent); }
+.study-callout.is-info { border-inline-start-color: var(--cyan); }
+.study-callout.is-warning, .study-exam-trap { border-inline-start: 3px solid var(--warning); }
+.study-callout.is-tip { border-inline-start-color: var(--positive); }
+.study-callout summary { cursor: pointer; font-weight: 650; }
+.study-callout-body { padding-block-start: .45rem; }
+.study-qa p { display: flex; gap: .65rem; margin-block: .25rem; }
+.study-qa strong, .study-exam-trap strong { color: var(--accent); }
+.study-exam-trap strong { color: var(--warning); margin-inline-end: .65rem; }
+.study-markdown .study-display-math { margin-block: 1rem; overflow-x: auto; }
+.study-media-card {
+  display: inline-flex;
+  align-items: center;
+  flex-wrap: wrap;
+  gap: .5rem;
+  max-width: 100%;
+  margin-block: .2rem;
+  padding: .25rem .5rem;
+  border: 1px solid var(--border-strong);
+  border-radius: var(--radius-md);
+}
+.study-media-card a { overflow-wrap: anywhere; }
+.study-media-dialog { width: min(900px, 94vw); }
+.study-media-stage :is(img,video,iframe) {
+  display: block;
+  max-width: 100%;
+  max-height: 67vh;
+  margin-inline: auto;
+}
+.study-media-stage iframe { width: 100%; height: 67vh; border: 0; }
+.study-enrichment article + article { margin-top: .7rem; }

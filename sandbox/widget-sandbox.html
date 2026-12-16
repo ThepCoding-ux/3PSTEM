@@ -43,7 +43,7 @@
       background: var(--bg);
       color: var(--text);
       font: 400 14px/1.6 system-ui, -apple-system, "IBM Plex Sans Thai", sans-serif;
-      overflow-x: hidden;
+      overflow-x: auto;
     }
     #root { padding: 12px; min-height: 180px; }
     #sandbox-error {
@@ -104,7 +104,7 @@
 
       function postHeight() {
         if (!activeToken) return;
-        const measured = Math.max(root.scrollHeight, document.documentElement.scrollHeight, 220);
+        const measured = Math.max(root.scrollHeight, root.offsetHeight) + (errBox.classList.contains('is-visible') ? errBox.offsetHeight + 24 : 0);
         const height = Math.max(200, Math.min(900, Math.ceil(measured + 8)));
         window.parent.postMessage({ type: '3pstem:sandbox:height', token: activeToken, height }, '*');
       }

@@ -13,13 +13,101 @@
     return button;
   };
 
+  function asWebUrl(value) {
+    try {
+      const url = new URL(value);
+      return ['http:', 'https:'].includes(url.protocol) && !url.username && !url.password ? url : null;
+    } catch { return null; }
+  }
+
+  function webLink(target, title, url) {
+    const link = add(target, 'a', title);
+    link.href = url.href;
+    link.target = '_blank';
+    link.rel = 'noopener noreferrer';
+    return link;
+  }
+
+  function mediaPreview(url, title, mediaKind) {
+    const dialog = add(document.body, 'dialog', '', 'hub-dialog study-media-dialog');
+    dialog.setAttribute('aria-label', title);
+    const header = add(dialog, 'header', '', 'dialog-title');
+    add(header, 'h2', title);
+    action(header, 'ปิด', () => dialog.close());
+    const stage = add(dialog, 'div', '', 'study-media-stage');
+    const status = add(dialog, 'p', '', 'hint');
+    status.setAttribute('role', 'status');
+    webLink(dialog, 'เปิดไฟล์ต้นฉบับ', url);
+    function show(kind) {
+      stage.replaceChildren();
+      const media = add(stage, kind);
+      if (kind === 'img') {
+        media.alt = title;
+        media.referrerPolicy = 'no-referrer';
+      }
+      if (kind === 'iframe') media.title = title;
+      if (kind === 'video' || kind === 'audio') {
+        media.controls = true;
+        media.preload = 'metadata';
+      }
+      media.addEventListener('error', () => {
+        if (mediaKind === 'stream' && kind === 'video') show('img');
+        else status.textContent = 'พรีวิวไม่ได้ ลองเปิดไฟล์ต้นฉบับ';
+      }, {once:true});
+      media.src = url.href;
+    }
+    const release = () => {
+      const media = stage.firstElementChild;
+      if (media instanceof HTMLMediaElement) media.pause();
+      dialog.remove();
+    };
+    dialog.addEventListener('close', release, {once:true});
+    show(mediaKind === 'stream' ? 'video' : mediaKind);
+    dialog.showModal();
+  }
+
+  function renderLink(target, label, raw, embed) {
+    const url = asWebUrl(raw);
+    if (!url) {
+      target.append(label);
+      return;
+    }
+    const netlink = url.origin === 'https://net-link.tpwork.site' && /^\/api\/stream(?:\/|$)/.test(url.pathname);
+    const extension = (url.searchParams.get('filename') || url.pathname).split('.').at(-1).toLowerCase();
+    let kind;
+    if (embed || /^(jpe?g|png|webp|gif|avif)$/.test(extension)) kind = 'img';
+    else if (netlink) {
+      if (/^(mp3|wav|ogg|m4a)$/.test(extension)) kind = 'audio';
+      else if (extension === 'pdf' || /\bPDF\b/i.test(label)) kind = 'iframe';
+      else if (/\b(?:image|photo)\b/i.test(label)) kind = 'img';
+      else kind = 'stream';
+    }
+    if (!kind) return webLink(target,label,url);
+    const card = add(target,'span','','study-media-card');
+    webLink(card,label,url);
+    action(card,'พรีวิว',()=>mediaPreview(url,label,kind));
+  }
+
+  const callouts = {note:'โน้ต',info:'ข้อมูล',warning:'ข้อควรระวัง',tip:'เทคนิค'};
+
   function markdown(source, target) {
     const lines = String(source).replace(/^---\r?\n[\s\S]*?\r?\n---\r?\n/, '').split(/\r?\n/);
-    let list, code, equation;
+    let list, code, equation, qa;
     function inline(element, text) {
-      element.innerHTML = window.StemMath.render(text, safe=>safe
-        .replace(/\*\*([^*]+)\*\*/g,'<strong>$1</strong>')
-        .replace(/\[\[([^\]]+)\]\]/g,'<strong>$1</strong>'));
+      const format = segment => {
+        element.insertAdjacentHTML('beforeend', window.StemMath.render(segment, safe=>safe
+          .replace(/\*\*([^*]+)\*\*/g,'<strong>$1</strong>')
+          .replace(/\*([^*]+)\*/g,'<em>$1</em>')
+          .replace(/\[\[([^\]|]+)(?:\|([^\]]+))?\]\]/g, (_,name,alias)=>'<strong>'+(alias||name)+'</strong>')));
+      };
+      let offset = 0;
+      for (const match of text.matchAll(/(`[^`]+`|!?\[(?!\[)([^\]]+)\]\(<?(https?:\/\/[^\s>]+?(?:\([^\s)]*\)[^\s>]*?)?)>?(?:\s+"[^"]*")?\))/g)) {
+        format(text.slice(offset,match.index));
+        if (match[2]) renderLink(element,match[2],match[3],match[0].startsWith('!'));
+        else format(match[0]);
+        offset = match.index + match[0].length;
+      }
+      format(text.slice(offset));
     }
     const cells = line => line.trim().replace(/^\||\|$/g,'').split('|').map(value=>value.trim());
     for (let index=0;index<lines.length;index++) {
@@ -31,12 +119,41 @@
       if (code) { code.append(line+'\n'); continue; }
       if (line.trim()==='$$'){
         if (equation) {
-          inline(add(target,'div'),'$$\n'+equation.join('\n')+'\n$$');
+          inline(add(qa || target,'div','','study-display-math'),'$$\n'+equation.join('\n')+'\n$$');
           equation=null;
         } else equation=[];
         continue;
       }
       if (equation) { equation.push(line); continue; }
+      const callout = /^>\s*\[!(note|info|warning|tip)\]([+-]?)\s*(.*)$/i.exec(line);
+      if (callout) {
+        qa = list = null;
+        const type = callout[1].toLowerCase();
+        const details = add(target,'details','','study-callout is-'+type);
+        details.open = callout[2] !== '-';
+        inline(add(details,'summary'),callout[3] || callouts[type]);
+        const body = [];
+        while (/^>/.test(lines[index+1] || '')) body.push(lines[++index].replace(/^>\s?/,''));
+        markdown(body.join('\n'),add(details,'div','','study-callout-body'));
+        continue;
+      }
+      const prompt = /^(?:[-*] +)?\*{0,2}(Q|A):\*{0,2}\s*(.*)$/i.exec(line.trim());
+      if (prompt) {
+        list = null;
+        if (!qa || prompt[1].toUpperCase() === 'Q') qa = add(target,'div','','study-qa');
+        const row = add(qa,'p');
+        add(row,'strong',prompt[1].toUpperCase() === 'Q' ? 'ถาม' : 'ตอบ');
+        inline(add(row,'span'),prompt[2]);
+        continue;
+      }
+      const trap = /^(?:[-*] +)?\*{0,2}Exam Trap:\*{0,2}\s*(.*)$/i.exec(line.trim());
+      if (trap) {
+        qa = list = null;
+        const row = add(target,'p','','study-exam-trap');
+        add(row,'strong','Exam Trap');
+        inline(add(row,'span'),trap[1]);
+        continue;
+      }
       if(line.includes('|') && /^\s*\|?\s*:?-{3,}:?\s*(?:\|\s*:?-{3,}:?\s*)+\|?\s*$/.test(lines[index+1]||'')){
         const table=add(target,'table');
         const head=add(add(table,'thead'),'tr');
@@ -60,6 +177,11 @@
         continue;
       }
       list=null;
+      if (line.trim()) qa = null;
+      if (/^\s*\$\$.*\$\$\s*$/.test(line)) {
+        inline(add(target,'div','','study-display-math'),line);
+        continue;
+      }
       const heading=/^(#{1,5})\s+(.+)$/.exec(line);
       if(heading)inline(add(target,'h'+Math.min(6,heading[1].length+2)),heading[2]);
       else if(line.trim())inline(add(target,'p'),line);
@@ -67,42 +189,139 @@
     if(equation)add(target,'pre',equation.join('\n'));
   }
 
-  function notes(target, chapter, api, signal) {
+  function notes(target, chapter, api, signal, subtopic) {
     const section = add(target,'section','','study-note-panel');
     add(section,'h2','ชีทสรุปจาก Obsidian');
+    const search=add(section,'form','','study-note-search');
+    const input=add(search,'input');
+    input.type='search';input.placeholder='ค้นหาโน้ตใน Obsidian';
+    input.setAttribute('aria-label','ค้นหาโน้ตใน Obsidian');
+    input.maxLength=120;
+    add(search,'button','ค้นหา').type='submit';
     const body=add(section,'div','กำลังค้นหาชีท…');
     const route='/chapters/'+encodeURIComponent(chapter)+'/sheets';
-    async function load() {
+    const paramsFor = fields => new URLSearchParams({ ...(subtopic ? { subtopic_id:subtopic } : {}), ...fields });
+    function showNote(target, item) {
+      const article=add(target,'article','','study-markdown');
+      add(article,'h3',item.title);
+      markdown(item.markdown,article);
+    }
+    async function readNote(target, id) {
+      target.replaceChildren(add(document.createDocumentFragment(),'p','กำลังโหลดโน้ต…'));
       try {
-        const data=await api(route, {signal});
-        if(signal?.aborted)return;
-        body.replaceChildren();
-        for(const item of data.notes || []){
-          const article=add(body,'article','','study-markdown');
-          add(article,'h3',item.title);
-          markdown(item.markdown,article);
+        const data = await api(route+'?'+paramsFor({note_id:id}),{signal});
+        if (signal?.aborted) return;
+        target.replaceChildren();
+        data.notes.forEach(item=>showNote(target,item));
+      } catch (error) {
+        if (!signal?.aborted) target.textContent = 'เปิดโน้ตไม่ได้ ลองใหม่อีกครั้ง';
+      }
+    }
+    function linkedNotes(parent, items) {
+      const links = add(parent,'section','','study-linked-notes');
+      add(links,'h3','โน้ตที่เชื่อมโยงกันในคลัง');
+      if (!items.length) add(links,'p','ยังไม่พบโน้ตที่เชื่อมโยงในคลัง','hint');
+      const preview = document.createElement('div');
+      const reasons = {wikilink:'ลิงก์ในโน้ต',tag:'แท็กร่วม',chapter:'บทเดียวกัน'};
+      for (const item of items) {
+        const row = add(links,'div','','study-note-suggestion');
+        action(row,item.title,()=>readNote(preview,item.id));
+        add(row,'span',reasons[item.reason] || reasons.chapter,'hint');
+      }
+      links.append(preview);
+    }
+    function showEnrichment(parent, data) {
+      parent.replaceChildren();
+      const {sources,exercises,errors} = data;
+      if (!sources.length && !exercises.length && !errors.length) {
+        add(parent,'p','ยังไม่มีข้อมูลในคลังพอสำหรับขยายความ','hint');
+        return;
+      }
+      if (sources.length) add(parent,'h3','แนวคิดและสูตรจากคลัง');
+      for (const source of sources) {
+        const article = add(parent,'article','','study-markdown');
+        const note = document.createElement('div');
+        action(article,source.title,()=>readNote(note,source.id));
+        let lastHeading;
+        for (const entry of source.excerpts) {
+          if (entry.heading && entry.heading !== lastHeading) add(article,'h4',entry.heading);
+          lastHeading = entry.heading;
+          markdown(entry.text,article);
         }
-        if(!data.notes?.length){
-          add(body,'p','ยังไม่มีชีทที่ผูกไว้');
-          for(const suggestion of data.suggestions || []){
-            const row=add(body,'div','','study-note-suggestion');
-            add(row,'span',suggestion.title);
-            const button=action(row,'ผูกชีทกับบทนี้',async()=>{
-              button.disabled=true;
-              try {
-                await api(route,{method:'POST',headers:{'Content-Type':'application/json'},
-                  body:JSON.stringify({topic_id:suggestion.id})});
-                load();
-              } catch (error) { add(row,'p',error.message==='NETLINK_ALREADY_BOUND'?'ชีทนี้ผูกกับบทอื่นแล้ว':'ผูกชีทไม่สำเร็จ'); button.disabled=false; }
-            });
-          }
+        article.append(note);
+      }
+      function questionRef(parent, item) {
+        const link = add(parent,'a',item.title);
+        link.href = '/?view=questions&question_id='+encodeURIComponent(item.id);
+      }
+      if (exercises.length) add(parent,'h3','วิธีทำจากโจทย์บทเดียวกัน');
+      for (const exercise of exercises) {
+        const card = add(parent,'article','','study-markdown');
+        questionRef(card,exercise);
+        markdown(exercise.explanation,card);
+      }
+      if (errors.length) add(parent,'h3','จุดที่ควรทบทวนจาก Error Log');
+      for (const error of errors) {
+        const card = add(parent,'article','','study-markdown');
+        questionRef(card,error);
+        add(card,'p','พบซ้ำ '+error.repeat_count+' ครั้ง','hint');
+        markdown(error.root_cause || 'ยังไม่มีคำอธิบายสาเหตุ',card);
+      }
+    }
+    let request=0;
+    search.addEventListener('submit',event=>{event.preventDefault();load(input.value.trim());});
+    async function load(query='') {
+      const sequence=++request;
+      body.replaceChildren(add(document.createDocumentFragment(),'p','กำลังค้นหาชีท…'));
+      const params=new URLSearchParams();
+      if(subtopic)params.set('subtopic_id',subtopic);
+      if(query)params.set('q',query);
+      try {
+        const data=await api(route+(params.size?'?'+params:''), {signal});
+        if(signal?.aborted || sequence!==request)return;
+        body.replaceChildren();
+        for(const item of data.notes || []) showNote(body,item);
+        if(query && !data.suggestions?.length) add(body,'p','ไม่พบโน้ตจากคำค้นนี้');
+        else if(!query && !data.notes?.length) add(body,'p',data.suggestions?.length
+          ? 'ชีทที่เกี่ยวข้องกับบทนี้' : 'ยังไม่มีชีทที่ตรงกับบทนี้ ลองค้นหาด้วยชื่อโน้ต');
+        for(const suggestion of data.suggestions || []){
+          const row=add(body,'div','','study-note-suggestion');
+          add(row,'span',suggestion.title);
+          const button=action(row,'ผูกชีทกับบทนี้',async()=>{
+            button.disabled=true;
+            try {
+              await api(route,{method:'POST',headers:{'Content-Type':'application/json'},
+                body:JSON.stringify({topic_id:suggestion.id,subtopic_id:subtopic})});
+              if(sequence!==request || signal?.aborted)return;
+              input.value='';
+              load();
+            } catch (error) {
+              add(row,'p',error.message==='NETLINK_ALREADY_BOUND'?'ชีทนี้ผูกกับบทอื่นแล้ว':'ผูกชีทไม่สำเร็จ');
+              button.disabled=false;
+            }
+          });
+        }
+        if (!query) {
+          linkedNotes(body,data.linked_notes || []);
+          const result=add(body,'section','','study-enrichment');
+          const enrich=action(body,'จัดระเบียบ & ขยายความจากคลังภายใน',async()=>{
+            enrich.disabled=true;
+            result.textContent='กำลังรวบรวมข้อมูลจากคลัง…';
+            try {
+              const data=await api(route+'?'+paramsFor({enrich:'1'}),{signal});
+              if (!signal?.aborted && sequence===request) showEnrichment(result,data.enrichment);
+            } catch (error) {
+              if (!signal?.aborted) result.textContent='รวบรวมข้อมูลจากคลังไม่สำเร็จ';
+            } finally { enrich.disabled=false; }
+          });
+          body.append(result);
         }
       } catch(error) {
-        if(signal?.aborted)return;
+        if(signal?.aborted || sequence!==request)return;
         body.replaceChildren();
         add(body,'p',['NETLINK_LOGIN_REQUIRED','LOGIN_REQUIRED'].includes(error.message)
           ? 'ต้องเข้าสู่ระบบใหม่' : 'NET-LINK ติดต่อไม่ได้');
-        action(body,'ลองใหม่',load);
+        action(body,'ลองใหม่',()=>load(query));
       }
     }
     load();

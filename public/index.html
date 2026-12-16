@@ -8,36 +8,36 @@
   <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
   <link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=IBM+Plex+Sans+Thai:wght@400;500;600&family=JetBrains+Mono:wght@400;500&family=Plus+Jakarta+Sans:wght@400;500;600&display=swap">
   <link rel="stylesheet" href="/assets/katex/katex.min.css">
-  <link rel="stylesheet" href="/app.css?v=phase3-2">
+  <link rel="stylesheet" href="/app.css?v=phase3-3">
   <script defer src="/assets/katex/katex.min.js"></script>
   <script defer src="/assets/katex/contrib/mhchem.min.js"></script>
-  <script defer src="/assets/math.js?v=phase3-2"></script>
-  <script defer src="/js/icons.js?v=phase3-2"></script>
-  <script defer src="/js/loader.js?v=phase3-2"></script>
-  <script defer src="/js/math-eval.js?v=phase3-2"></script>
-  <script defer src="/js/starter-labs.js?v=phase3-2"></script>
-  <script defer src="/js/sandbox-runner.js?v=phase3-2"></script>
-  <script defer src="/js/labs-3d.js?v=phase3-2"></script>
-  <script defer src="/js/labs-2d.js?v=phase3-2"></script>
-  <script defer src="/js/circuit-mna.js?v=phase3-2"></script>
-  <script defer src="/js/circuit-sim.js?v=phase3-2"></script>
-  <script defer src="/js/galaxy.js?v=phase3-2"></script>
-  <script defer src="/js/learning-path.js?v=phase3-2"></script>
-  <script defer src="/js/exam-arena.js?v=phase3-2"></script>
-  <script defer src="/js/copilot.js?v=phase3-2"></script>
-  <script defer src="/canvas.js?v=phase3-2"></script>
-  <script defer src="/js/spatial-lab.js?v=phase3-2"></script>
-  <script defer src="/js/study-sheets.js?v=phase3-2"></script>
-  <script defer src="/diagrams.js?v=phase3-2"></script>
-  <script defer src="/js/mock-paper.js?v=phase3-2"></script>
-  <script defer src="/js/import-center.js?v=phase3-2"></script>
-  <script defer src="/js/auto-lab.js?v=phase3-2"></script>
-  <script defer src="/js/lab-queue.js?v=phase3-2"></script>
-  <script defer src="/js/focus-runner.js?v=phase3-2"></script>
-  <script defer src="/js/study-home.js?v=phase3-2"></script>
-  <script defer src="/app.js?v=phase3-2"></script>
-  <script defer src="/workbench.js?v=phase3-2"></script>
-  <script defer src="/hub.js?v=phase3-2"></script>
+  <script defer src="/assets/math.js?v=phase3-3"></script>
+  <script defer src="/js/icons.js?v=phase3-3"></script>
+  <script defer src="/js/loader.js?v=phase3-3"></script>
+  <script defer src="/js/math-eval.js?v=phase3-3"></script>
+  <script defer src="/js/starter-labs.js?v=phase3-3"></script>
+  <script defer src="/js/sandbox-runner.js?v=phase3-3"></script>
+  <script defer src="/js/labs-3d.js?v=phase3-3"></script>
+  <script defer src="/js/labs-2d.js?v=phase3-3"></script>
+  <script defer src="/js/circuit-mna.js?v=phase3-3"></script>
+  <script defer src="/js/circuit-sim.js?v=phase3-3"></script>
+  <script defer src="/js/galaxy.js?v=phase3-3"></script>
+  <script defer src="/js/learning-path.js?v=phase3-3"></script>
+  <script defer src="/js/exam-arena.js?v=phase3-3"></script>
+  <script defer src="/js/copilot.js?v=phase3-3"></script>
+  <script defer src="/canvas.js?v=phase3-3"></script>
+  <script defer src="/js/spatial-lab.js?v=phase3-3"></script>
+  <script defer src="/js/study-sheets.js?v=phase3-3"></script>
+  <script defer src="/diagrams.js?v=phase3-3"></script>
+  <script defer src="/js/mock-paper.js?v=phase3-3"></script>
+  <script defer src="/js/import-center.js?v=phase3-3"></script>
+  <script defer src="/js/auto-lab.js?v=phase3-3"></script>
+  <script defer src="/js/lab-queue.js?v=phase3-3"></script>
+  <script defer src="/js/focus-runner.js?v=phase3-3"></script>
+  <script defer src="/js/study-home.js?v=phase3-3"></script>
+  <script defer src="/app.js?v=phase3-3"></script>
+  <script defer src="/workbench.js?v=phase3-3"></script>
+  <script defer src="/hub.js?v=phase3-3"></script>
   <script defer src="https://tpwork.site/public/nexus-noggon.js?v=20261215-phase1"></script>
 </head>
 <body>
@@ -117,17 +117,21 @@
     <main id="main">
       <header class="chapter-head">
         <div class="chapter-title-wrap">
-          <p id="breadcrumb" class="breadcrumb">วิทยาศาสตร์และคณิตศาสตร์</p>
+          <nav id="breadcrumb" class="breadcrumb" aria-label="ตำแหน่งบทเรียน">วิทยาศาสตร์และคณิตศาสตร์</nav>
           <h1 id="chapter">หน้าหลัก</h1>
         </div>
-        <button id="hub-practice-now" class="primary" type="button" hidden>เริ่มทำโจทย์</button>
+        <div id="study-chapter-actions" class="study-header-actions" hidden>
+          <button id="hub-practice-now" class="primary" type="button">เริ่มทำโจทย์บทนี้</button>
+          <button id="chapter-scratch" type="button">กระดานทด</button>
+          <button id="chapter-ai" type="button">ผู้ช่วย AI</button>
+        </div>
       </header>
 
       <div id="study-quick-actions" class="study-quick-actions" aria-label="เครื่องมือสำหรับเรียน" hidden>
-        <button id="study-sets" type="button">เริ่มชุดฝึก</button>
+        <button id="study-sets" type="button">จัดชุดฝึกเอง</button>
         <button id="hub-sandbox" type="button">กระดานทด</button>
-        <button id="copilot-toggle" type="button">ถามผู้ช่วย AI</button>
-        <button id="study-papers" type="button">ชุดข้อสอบที่บันทึกไว้</button>
+        <button id="copilot-toggle" type="button">ผู้ช่วย AI</button>
+        <button id="study-papers" type="button">ชุดที่บันทึกไว้</button>
       </div>
       <p id="status" role="status"></p>
       <div id="study-toast" class="study-toast" role="status" hidden></div>

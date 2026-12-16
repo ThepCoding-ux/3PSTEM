@@ -53,7 +53,7 @@
 
   function launchSet({
     set = {}, questions = [], api, requestOptions, message,
-    onDone, onNextSet, forceSplit = false, openPrompt, openImport
+    onDone, onNextSet, forceSplit = false, practiceLab, openPrompt, openImport
   }) {
     if (!Array.isArray(questions) || !questions.length) {
       return;
@@ -246,7 +246,7 @@
         }
         q.hidden_solution_diagrams = Number(res?.hidden_solution_diagrams || 0);
         if (questions[idx]?.id === q.id && !finished && !disposed) {
-          if (q.diagrams?.length && (hasCustomAlwaysLab(q) || set.include_solution_diagrams)) {
+          if (q.diagrams?.length && !['pdf','canvas'].includes(leftModes.get(q.id)) && (hasCustomAlwaysLab(q) || set.include_solution_diagrams)) {
             leftModes.set(q.id, 'custom');
             setSplitState(true, 'custom');
           } else if (splitOpen) {
@@ -346,7 +346,7 @@
 
       const unlocked = results.has(q.id);
       const resDiagrams = unlocked ? (results.get(q.id)?.solution_diagrams || []) : [];
-      const qDiagrams = [...(q.diagrams || []), ...resDiagrams];
+      const qDiagrams = practiceLab ? [practiceLab, ...(q.diagrams || []).filter(d=>d.id!==practiceLab.id), ...resDiagrams] : [...(q.diagrams || []), ...resDiagrams];
       const fmt = questionFormat(q);
 
       let mode = leftModes.get(q.id);
@@ -422,7 +422,7 @@
           const wrap = el('div', 'diagram-list fr-vs-diagrams');
           vsMount.append(wrap);
           for (const d of qDiagrams) {
-            host.StemDiagrams.append(wrap, d, { revealed: d.visibility !== 'hint', eager: true, viewport: false });
+            host.StemDiagrams.append(wrap, d, { fullscreenContext:runnerMode==='exam' ? null : host.StemStudyHome?.focusedLabContext(d,q,dialog), revealed: d.visibility !== 'hint', eager: true, viewport: false });
           }
         } else if (mode === 'canvas') {
           if (fmt === 'circuit_sim' && host.StemCircuitSim) {
@@ -1588,7 +1588,7 @@
       );
       // Adaptive split-screen: auto-expand when question has custom Lab, drawn format, or forceSplit
       const wantSplit = Boolean(forceSplit || hasVisibleCustom || isDrawn(q));
-      const prefMode = hasVisibleCustom ? 'custom' : (isDrawn(q) ? 'canvas' : 'auto');
+      const prefMode = (practiceLab || hasVisibleCustom) ? 'custom' : (isDrawn(q) ? 'canvas' : 'auto');
       setSplitState(wantSplit, prefMode);
       if (runnerMode === 'practice' && String(q.id) !== lastRecordedQuestion) {
         lastRecordedQuestion = String(q.id);
@@ -1614,7 +1614,7 @@
     labSplitBtn.addEventListener('click', () => {
       const curQ = questions[idx];
       const curMode = leftModes.get(curQ?.id) || 'auto';
-      const hasAnyCustom = Boolean(Array.isArray(curQ?.diagrams) && curQ.diagrams.length > 0);
+      const hasAnyCustom = Boolean(practiceLab || Array.isArray(curQ?.diagrams) && curQ.diagrams.length > 0);
       if (splitOpen && curMode !== 'canvas' && curMode !== 'pdf') setSplitState(false);
       else setSplitState(true, hasAnyCustom ? 'custom' : 'auto');
     });
