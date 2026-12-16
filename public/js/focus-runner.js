@@ -79,6 +79,8 @@
     const flagged = new Set();
     const widgets = new Map();
     const scratches = new Map();
+    const activeLabIds = new Map();
+    const deletedLabIds = new Set();
     const leftModes = new Map(); // q.id -> 'custom' | 'auto' | 'canvas'
     const rightTabs = new Map(); // q.id -> 'solve' | 'notes' | 'lab'
     const langModes = new Map(); // q.id -> 'th' | 'en'
@@ -346,7 +348,14 @@
 
       const unlocked = results.has(q.id);
       const resDiagrams = unlocked ? (results.get(q.id)?.solution_diagrams || []) : [];
-      const qDiagrams = practiceLab ? [practiceLab, ...(q.diagrams || []).filter(d=>d.id!==practiceLab.id), ...resDiagrams] : [...(q.diagrams || []), ...resDiagrams];
+      const diagrams = [...(practiceLab ? [practiceLab] : []), ...(q.diagrams || []), ...resDiagrams];
+      const seen = new Set(deletedLabIds);
+      const qDiagrams = diagrams.filter(diagram=>{
+        const id = String(diagram.id);
+        if (seen.has(id)) return false;
+        seen.add(id);
+        return true;
+      });
       const fmt = questionFormat(q);
 
       let mode = leftModes.get(q.id);
@@ -421,9 +430,60 @@
         } else if (mode === 'custom' && qDiagrams.length && host.StemDiagrams) {
           const wrap = el('div', 'diagram-list fr-vs-diagrams');
           vsMount.append(wrap);
-          for (const d of qDiagrams) {
-            host.StemDiagrams.append(wrap, d, { fullscreenContext:runnerMode==='exam' ? null : host.StemStudyHome?.focusedLabContext(d,q,dialog), revealed: d.visibility !== 'hint', eager: true, viewport: false });
+          const selectedId = activeLabIds.get(q.id);
+          const current = qDiagrams.find(item=>String(item.id)===selectedId) || qDiagrams[0];
+          activeLabIds.set(q.id,String(current.id));
+          const switcher = el('nav','lab-switcher-bar fr-lab-switcher');
+          switcher.setAttribute('aria-label','สลับ Lab ประจำข้อ');
+          if (qDiagrams.length > 1) {
+            qDiagrams.forEach((item,index)=>{
+              const tab = el('button','chip-btn',item.lab_code || item.spec?.title || 'Lab '+(index+1));
+              tab.type = 'button';
+              tab.title = item.spec?.title || item.renderer;
+              tab.setAttribute('aria-pressed',String(item===current));
+              tab.addEventListener('click',()=>{
+                if (item===current) return;
+                activeLabIds.set(q.id,String(item.id));
+                renderVisualStage(q);
+                vsMount.querySelector('.fr-lab-switcher [aria-pressed="true"]')?.focus();
+              });
+              switcher.append(tab);
+            });
+            wrap.append(switcher);
           }
+          const canManage = current.can_manage ?? (typeof engineInfo !== 'undefined' && engineInfo?.is_admin);
+          if (runnerMode!=='exam' && canManage && Number.isSafeInteger(Number(current.id)) && !current.starter && host.StemLabManager) {
+            const actions = el('div','tools fr-lab-tools');
+            const remove = el('button','btn-quiet is-danger','ลบ Lab นี้');
+            remove.type = 'button';
+            const status = el('span','hint');
+            status.setAttribute('role','status');
+            actions.append(remove,status);
+            wrap.append(actions);
+            remove.addEventListener('click',async()=>{
+              remove.disabled = true;
+              try {
+                if (!await host.StemLabManager.confirmDelete([current])) return;
+                await api('/diagrams/'+current.id,{method:'DELETE'});
+                const id = String(current.id);
+                deletedLabIds.add(id);
+                for (const entry of questions) {
+                  if (Array.isArray(entry.diagrams)) entry.diagrams=entry.diagrams.filter(item=>String(item.id)!==id);
+                  const result=results.get(entry.id);
+                  if (Array.isArray(result?.solution_diagrams)) result.solution_diagrams=result.solution_diagrams.filter(item=>String(item.id)!==id);
+                  widgets.get(entry.id)?.refreshLabControlsPane();
+                }
+                host.StemLabManager.notifyChange();
+                if (!disposed && questions[idx]?.id===q.id && splitOpen) renderVisualStage(q);
+              } catch (error) { status.textContent=message ? message(error) : error.message; }
+              finally { remove.disabled=false; }
+            });
+          }
+          host.StemDiagrams.append(wrap,current,{
+            questionId:q.id,
+            fullscreenContext:runnerMode==='exam' ? null : host.StemStudyHome?.focusedLabContext(current,q,dialog),
+            revealed:current.visibility!=='hint', eager:true, viewport:false
+          });
         } else if (mode === 'canvas') {
           if (fmt === 'circuit_sim' && host.StemCircuitSim) {
             const initSpec = (q.canvas_config && typeof q.canvas_config === 'object')
@@ -488,6 +548,8 @@
 
       const meta = el('div', 'fr-card-meta');
       const mLeft = el('div', 'question-meta');
+      const reference = host.StemLabManager?.questionRef(q.id);
+      if (reference) mLeft.append(reference);
       mLeft.append(el('span', 'pill-tag', FORMAT_LABELS[fmt] || fmt));
       const dBadge = host.StemExamArena?.renderDifficultyBadge?.(q.difficulty_score);
       if (dBadge) mLeft.append(dBadge);
@@ -961,6 +1023,7 @@
             const res = await api(`/lab-queue/${q.id}/generate`, requestOptions('POST', { visibility: 'always' }));
             if (res.diagram) {
               q.diagrams = [res.diagram, ...(q.diagrams || [])];
+              activeLabIds.set(q.id,String(res.diagram.id));
               q._queuedLab = true;
               setSplitState(true, 'custom');
               refreshLabControlsPane();
@@ -1017,7 +1080,7 @@
         q, card, fmt, qTimerEl, feedbackBox,
         get readValue() { return readValue; },
         get selectMcqByIndex() { return selectMcqByIndex; },
-        lockedInputs, renderAnswerWidget, switchRightTab,
+        lockedInputs, renderAnswerWidget, switchRightTab, refreshLabControlsPane,
         get isDrawn() { return isDrawn(q); }
       };
       widgets.set(q.id, entry);

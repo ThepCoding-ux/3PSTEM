@@ -157,12 +157,14 @@ function selectedPath() {
 }
 
 function syncTabs() {
-  const active = state.tab === 'overview' ? 'overview'
+  const active = state.tab === 'lab-manager' ? '' : state.tab === 'overview' ? 'overview'
     : (state.target.chapter_id || ['chapters', 'notes', 'lab'].includes(state.tab)) ? 'chapters' : 'questions';
   for (const link of $('sections').querySelectorAll('[data-view]')) {
     if (link.dataset.view === active) link.setAttribute('aria-current', 'page');
     else link.removeAttribute('aria-current');
   }
+  if (state.tab === 'lab-manager') $('study-utility').setAttribute('aria-current','page');
+  else $('study-utility').removeAttribute('aria-current');
   window.StemStudyHome.paintChapterNavigation();
 }
 
@@ -231,7 +233,7 @@ function choose(target, filters = {}, nextTab = null, { fromLocation = false } =
   $('chapter').textContent = activeCollection
     ? activeCollection.title
     : (topic?.name_th || chapter?.name_th || subject?.name_th || ({
-      overview: 'หน้าหลัก', chapters: 'บทเรียน & Lab', notes: 'ชีทสรุป', lab: state.labSubView === 'queue' ? 'คิวสร้าง Lab' : 'ห้องทดลอง',
+      overview: 'หน้าหลัก', chapters: 'บทเรียน & Lab', notes: 'ชีทสรุป', 'lab-manager': 'จัดการ Lab', lab: state.labSubView === 'queue' ? 'คิวสร้าง Lab' : 'ห้องทดลอง',
       questions: ({ arena: 'นำเข้าโจทย์จาก PDF', papers: 'ชุดข้อสอบที่บันทึกไว้', sets: 'เริ่มชุดฝึก', bank: 'จัดการโจทย์รายข้อ' })[state.questionSubView] || 'คลังโจทย์'
     })[state.tab]);
   $('add').disabled = false;
@@ -248,7 +250,7 @@ function choose(target, filters = {}, nextTab = null, { fromLocation = false } =
   $('study-chapter-actions').hidden = !chapter;
   $('workspace').classList.remove('is-drawer-open');
   const studyView = Boolean(chapter) && ['notes','lab','questions'].includes(state.tab);
-  if (studyView || ['lab','chapters'].includes(state.tab)) collapseStudyShelf();
+  if (studyView || ['lab','chapters','lab-manager'].includes(state.tab)) collapseStudyShelf();
   else {
     $('workspace').classList.remove('study-shelf-auto');
     $('sidebar-toggle').setAttribute('aria-expanded', String(
@@ -996,6 +998,8 @@ async function reload() {
       window.StemStudyHome.renderHome(content);
     } else if (state.tab === 'chapters') {
       window.StemStudyHome.renderChapters(content);
+    } else if (state.tab === 'lab-manager') {
+      window.StemLabManager.render(content,signal);
     } else if (state.tab === 'notes') {
       refreshUploads().catch(() => {});
       const sheetHost = node('div');
@@ -1299,7 +1303,7 @@ document.addEventListener('keydown', event => {
 });
 managementPanel.addEventListener('click', event => { if (event.target.closest('button')) manage(false); });
 for (const [id, view, subview] of [
-  ['study-lab-queue', 'lab', 'queue'], ['study-pdf-import', 'questions', 'arena'],
+  ['study-lab-manager', 'lab-manager', ''], ['study-lab-queue', 'lab', 'queue'], ['study-pdf-import', 'questions', 'arena'],
   ['study-papers', 'questions', 'papers'], ['study-sets', 'questions', 'sets'], ['study-bank', 'questions', 'bank']
 ]) {
   $(id).addEventListener('click', () => {

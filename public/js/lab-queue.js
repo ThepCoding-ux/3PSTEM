@@ -81,6 +81,12 @@
     importBtn.type = 'button';
     importBtn.addEventListener('click', () => openImport?.({ kind: 'diagram' }));
     batchBar.append(batchBtn, importBtn);
+    if (window.StemLabManager) {
+      const manager = el('button','chip-btn','เปิดหน้าจัดการ Lab');
+      manager.type = 'button';
+      manager.addEventListener('click',()=>window.StemStudyHome.navigate('lab-manager'));
+      batchBar.append(manager);
+    }
     if (typeof openUnassignedLabs === 'function') {
       const unassigned = el('button', 'chip-btn', 'Lab ที่ยังไม่จัดบท');
       unassigned.type = 'button';
@@ -234,6 +240,8 @@
         const scoreBadge = el('span', 'pill-tag lq-score-badge tabular-num', `Potential ${item.potential_score}/100`);
         const renBadge = el('span', 'pill-tag is-subtle', RENDERER_NAMES[item.suggested_renderer] || item.suggested_renderer);
         leftMeta.append(cb, scoreBadge, renBadge);
+        const qRef = window.StemLabManager?.questionRef(item.id);
+        if (qRef) leftMeta.append(qRef);
         if (item.collection_title) leftMeta.append(el('span', 'pill-tag', item.collection_title));
         if (item.contest_name) leftMeta.append(el('span', 'pill-tag is-subtle', item.contest_name));
         if (item.stem_chapter_id) leftMeta.append(el('span', 'pill-tag is-subtle', item.stem_chapter_id));
@@ -330,7 +338,7 @@
         if (item.diagrams?.length && typeof openLabScope === 'function') {
           const select = el('select', 'compact-select');
           select.setAttribute('aria-label', 'เลือก Lab ที่จะจัดขอบเขต');
-          for (const diagram of item.diagrams) select.add(new Option(diagram.spec.title || diagram.renderer, diagram.id));
+          for (const diagram of item.diagrams) select.add(new Option([diagram.lab_code,diagram.spec.title || diagram.renderer].filter(Boolean).join(' · '), diagram.id));
           const current = () => item.diagrams.find(diagram => String(diagram.id) === select.value);
           const promote = el('button', '', 'โปรโมตเป็น Lab ประจำบท');
           promote.type = 'button';
@@ -338,7 +346,31 @@
           const link = el('button', '', 'ผูกเพิ่มกับข้อคล้ายกัน');
           link.type = 'button';
           link.addEventListener('click', () => openLabScope(current(), 'template', () => loadList()));
-          actRow.append(select, promote, link);
+          const codeHost = el('span','lab-queue-code');
+          const remove = el('button','btn-quiet is-danger','ลบ Lab');
+          remove.type = 'button';
+          const status = el('span','hint');
+          status.setAttribute('role','status');
+          const paintCode = () => {
+            const diagram = current();
+            const code = window.StemLabManager?.reference(diagram?.lab_code);
+            codeHost.replaceChildren(...(code ? [code] : []));
+            remove.disabled = promote.disabled = link.disabled = !diagram?.can_manage;
+          };
+          select.addEventListener('change',paintCode);
+          remove.addEventListener('click',async()=>{
+            const diagram = current();
+            remove.disabled = true;
+            try {
+              if (!await window.StemLabManager.confirmDelete([diagram])) return;
+              await api('/diagrams/'+diagram.id,{method:'DELETE'});
+              window.StemLabManager.notifyChange();
+              await loadList();
+            } catch (error) { status.textContent = message ? message(error) : error.message; }
+            finally { paintCode(); }
+          });
+          paintCode();
+          actRow.append(select,codeHost,promote,link,remove,status);
         }
 
         if (state.tab === 'recommended') {

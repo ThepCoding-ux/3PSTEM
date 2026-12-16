@@ -80,12 +80,13 @@ function dropdown(values, initial = '') {
   return control;
 }
 
-function targetPicker(parent, init = state.target) {
+function targetPicker(parent, init = state.target, {chapterOnly=false} = {}) {
   const row = node('div', '', 'upload-controls');
+  const metadata = chapterOnly ? document.createDocumentFragment() : row;
   const subject = field(row, 'วิชา', dropdown([['', 'เลือกวิชา'], ...state.taxonomy.subjects.map(s => [s.id, s.name_th])], init.subject_id));
   const chapter = field(row, 'บทเรียน', dropdown([['', 'เลือกบทเรียน']]));
-  const topic = field(row, 'หัวข้อย่อย', dropdown([['', 'ทั้งบท']]));
-  const difficulty = field(row, 'ความยาก', dropdown([['', 'ทุกระดับ'], ...state.taxonomy.difficulties.map(d => [d.id, d.name_th])]));
+  const topic = field(metadata, 'หัวข้อย่อย', dropdown([['', 'ทั้งบท']]));
+  const difficulty = field(metadata, 'ความยาก', dropdown([['', 'ทุกระดับ'], ...state.taxonomy.difficulties.map(d => [d.id, d.name_th])]));
   const chapters = () => state.taxonomy.subjects.find(item => item.id === subject.value)?.chapters || [];
   function updateTopics(selected) {
     const value = chapters().find(item => item.id === chapter.value);
@@ -305,6 +306,7 @@ async function loadChapterPanel(container, generation, tab) {
   if (tab === 'lab') {
     const head = node('div', '', 'tools');
     head.append(node('h2', 'Lab และโมเดลประจำบท'), button('อ่าน PDF คู่กับ Lab', () => openChapterPdfPair(target.chapter_id)));
+    head.append(button('+ สร้างพรอมต์ Lab ประจำบท', () => window.StemLabManager.openPromptBuilder(target,()=>reload())));
     if (typeof openImport === 'function') {
       head.append(button('+ นำเข้า Lab จากไฟล์ HTML', () => openImport({ kind: 'diagram' })));
     }

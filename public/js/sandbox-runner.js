@@ -130,7 +130,20 @@
       } catch {}
     }, { signal: ac.signal });
 
+    function releaseWidget() {
+      try { frame.contentWindow?.postMessage({type:'3pstem:sandbox:dispose',token},'*'); } catch {}
+    }
+    let disposed = false;
+    function dispose() {
+      if (disposed) return;
+      disposed = true;
+      releaseWidget();
+      stageSize.disconnect();
+      ac.abort();
+    }
+
     const reloadBtn = makeButton('rotateCcw', 'โหลดใหม่', () => {
+      releaseWidget();
       ready = false;
       const next = buildFrame(spec, token, parseInt(frame.style.height, 10) || 420);
       frame = next.frame;
@@ -161,10 +174,10 @@
       head.append(heading, closeBtn);
       const modalBody = document.createElement('div');
       modalBody.className = 'sandbox-modal-body';
-      mount(modalBody, { ...spec, height: 680 }, { inline: true });
+      const instance = mount(modalBody, { ...spec, height: 680 }, { inline: true });
       dialog.append(head, modalBody);
       document.body.append(dialog);
-      dialog.addEventListener('close', () => dialog.remove(), { once: true });
+      dialog.addEventListener('close', () => { instance.dispose(); dialog.remove(); }, { once: true });
       dialog.showModal();
     });
 
@@ -185,8 +198,8 @@
     fitFrame();
 
     return {
-      destroy() { stageSize.disconnect(); ac.abort(); },
-      reload: pushRender
+      dispose, destroy: dispose,
+      reload: () => { if (!disposed) pushRender(); }
     };
   }
 

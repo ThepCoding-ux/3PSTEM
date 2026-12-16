@@ -153,7 +153,16 @@
         return typeof url === 'string' && url.startsWith('/sandbox-libs/');
       }
 
+      let widgetActive = false;
+      function disposeWidget() {
+        if (!widgetActive) return;
+        widgetActive = false;
+        window.dispatchEvent(new Event('3pstem:dispose'));
+      }
+      window.addEventListener('pagehide',disposeWidget);
+
       async function renderWidget(payload) {
+        disposeWidget();
         activeToken = String(payload.token || '');
         document.documentElement.dataset.theme = payload.theme === 'cream' ? 'cream' : 'dark';
         clearError();
@@ -195,6 +204,7 @@
           fragment.appendChild(document.importNode(child, true));
         }
         root.appendChild(fragment);
+        widgetActive = true;
 
         for (const oldScript of scripts) {
           const type = (oldScript.getAttribute('type') || '').trim();
@@ -220,6 +230,10 @@
 
       window.addEventListener('message', event => {
         if (event.source !== window.parent || !event.data || typeof event.data !== 'object') return;
+        if (event.data.type === '3pstem:sandbox:dispose' && activeToken && event.data.token===activeToken) {
+          disposeWidget();
+          return;
+        }
         if (event.data.type === '3pstem:sandbox:theme') {
           document.documentElement.dataset.theme = event.data.theme === 'cream' ? 'cream' : 'dark';
           return;

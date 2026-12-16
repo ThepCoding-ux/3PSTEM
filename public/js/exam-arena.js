@@ -447,6 +447,8 @@
           for (const q of questions) {
             const li = el('li', '');
             const meta = el('div', 'question-meta');
+            const reference = window.StemLabManager?.questionRef(q.id);
+            if (reference) meta.append(reference);
             const badge = renderDifficultyBadge(q.difficulty_score);
             if (badge) meta.append(badge);
             if (q.stem_chapter_id) meta.append(el('span', 'pill-tag is-subtle', q.stem_chapter_id));
@@ -835,7 +837,8 @@
         const actions = el('div', 'tools');
         let promBtn = null;
         if (item.promoted_question_id) {
-          actions.append(el('span', 'pill-tag', `อยู่ในคลังแล้ว (#${item.promoted_question_id})`));
+          const reference = window.StemLabManager?.questionRef(item.promoted_question_id);
+          if (reference) actions.append(reference);
         } else {
           promBtn = el('button', '', 'นำเข้าคลังฝึก');
           promBtn.type = 'button';

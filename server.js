@@ -23,11 +23,11 @@ const isBinaryUpload = (method, target) => method === 'POST' && (
 const isBookletPdfUpload = (method, target) => method === 'POST' && new RegExp('^/booklets/' + UUID + '/upload$', 'i').test(target);
 
 const HUB_READ = new RegExp(
-  '^/(?:hub/(?:dashboard|graph)|collections|chapters/[a-z0-9._-]+/(?:hub|uncategorized|sheets)|papers(?:/' + UUID + '(?:/sessions/' + UUID + ')?)?|chat/threads(?:/' + UUID + ')?|archive/(?:stats|search|pull-status)|booklets(?:/' + UUID + '(?:/pdf/(?:problem|solution))?)?|sets/recommended|lab-queue|diagrams/unassigned)$',
+  '^/(?:hub/(?:dashboard|graph)|collections|chapters/[a-z0-9._-]+/(?:hub|uncategorized|sheets)|papers(?:/' + UUID + '(?:/sessions/' + UUID + ')?)?|chat/threads(?:/' + UUID + ')?|archive/(?:stats|search|pull-status)|booklets(?:/' + UUID + '(?:/pdf/(?:problem|solution))?)?|sets/recommended|lab-queue|diagrams/(?:unassigned|manage))$',
   'i'
 );
 const HUB_WRITE = new RegExp(
-  '^/(?:hub/(?:prompt|import/(?:preview|commit)|questions|graph/links)|taxonomy/(?:subjects|chapters|subtopics|auto-sync)|bulk-import|chapters/[a-z0-9._-]+/(?:bind-tutor|bind-question|sheets)|papers(?:/' + UUID + '/sessions(?:/' + UUID + '/submit)?)?|chat/message|archive/(?:promote|promote-proofs|pull-hf)|booklets(?:/' + UUID + '/(?:upload|extract))?|sets/generate|lab-queue(?:/(?:batch-prompt|\\d+/generate))?)$',
+  '^/(?:hub/(?:prompt|import/(?:preview|commit)|questions|graph/links)|taxonomy/(?:subjects|chapters|subtopics|auto-sync)|bulk-import|diagrams/(?:bulk-delete|chapter-prompt)|chapters/[a-z0-9._-]+/(?:bind-tutor|bind-question|sheets)|papers(?:/' + UUID + '/sessions(?:/' + UUID + '/submit)?)?|chat/message|archive/(?:promote|promote-proofs|pull-hf)|booklets(?:/' + UUID + '/(?:upload|extract))?|sets/generate|lab-queue(?:/(?:batch-prompt|\\d+/generate))?)$',
   'i'
 );
 const EDIT_ROUTE = new RegExp('^/(?:notes/' + UUID + '|questions/\\d+/rubric|diagrams/\\d+|taxonomy/(?:subjects|chapters|subtopics)/[a-z0-9._-]+)$', 'i');

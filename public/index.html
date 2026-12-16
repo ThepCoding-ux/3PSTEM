@@ -8,36 +8,37 @@
   <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
   <link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=IBM+Plex+Sans+Thai:wght@400;500;600&family=JetBrains+Mono:wght@400;500&family=Plus+Jakarta+Sans:wght@400;500;600&display=swap">
   <link rel="stylesheet" href="/assets/katex/katex.min.css">
-  <link rel="stylesheet" href="/app.css?v=phase3-3">
+  <link rel="stylesheet" href="/app.css?v=phase3-4">
   <script defer src="/assets/katex/katex.min.js"></script>
   <script defer src="/assets/katex/contrib/mhchem.min.js"></script>
-  <script defer src="/assets/math.js?v=phase3-3"></script>
-  <script defer src="/js/icons.js?v=phase3-3"></script>
-  <script defer src="/js/loader.js?v=phase3-3"></script>
-  <script defer src="/js/math-eval.js?v=phase3-3"></script>
-  <script defer src="/js/starter-labs.js?v=phase3-3"></script>
-  <script defer src="/js/sandbox-runner.js?v=phase3-3"></script>
-  <script defer src="/js/labs-3d.js?v=phase3-3"></script>
-  <script defer src="/js/labs-2d.js?v=phase3-3"></script>
-  <script defer src="/js/circuit-mna.js?v=phase3-3"></script>
-  <script defer src="/js/circuit-sim.js?v=phase3-3"></script>
-  <script defer src="/js/galaxy.js?v=phase3-3"></script>
-  <script defer src="/js/learning-path.js?v=phase3-3"></script>
-  <script defer src="/js/exam-arena.js?v=phase3-3"></script>
-  <script defer src="/js/copilot.js?v=phase3-3"></script>
-  <script defer src="/canvas.js?v=phase3-3"></script>
-  <script defer src="/js/spatial-lab.js?v=phase3-3"></script>
-  <script defer src="/js/study-sheets.js?v=phase3-3"></script>
-  <script defer src="/diagrams.js?v=phase3-3"></script>
-  <script defer src="/js/mock-paper.js?v=phase3-3"></script>
-  <script defer src="/js/import-center.js?v=phase3-3"></script>
-  <script defer src="/js/auto-lab.js?v=phase3-3"></script>
-  <script defer src="/js/lab-queue.js?v=phase3-3"></script>
-  <script defer src="/js/focus-runner.js?v=phase3-3"></script>
-  <script defer src="/js/study-home.js?v=phase3-3"></script>
-  <script defer src="/app.js?v=phase3-3"></script>
-  <script defer src="/workbench.js?v=phase3-3"></script>
-  <script defer src="/hub.js?v=phase3-3"></script>
+  <script defer src="/assets/math.js?v=phase3-4"></script>
+  <script defer src="/js/icons.js?v=phase3-4"></script>
+  <script defer src="/js/loader.js?v=phase3-4"></script>
+  <script defer src="/js/math-eval.js?v=phase3-4"></script>
+  <script defer src="/js/starter-labs.js?v=phase3-4"></script>
+  <script defer src="/js/sandbox-runner.js?v=phase3-4"></script>
+  <script defer src="/js/labs-3d.js?v=phase3-4"></script>
+  <script defer src="/js/labs-2d.js?v=phase3-4"></script>
+  <script defer src="/js/circuit-mna.js?v=phase3-4"></script>
+  <script defer src="/js/circuit-sim.js?v=phase3-4"></script>
+  <script defer src="/js/galaxy.js?v=phase3-4"></script>
+  <script defer src="/js/learning-path.js?v=phase3-4"></script>
+  <script defer src="/js/exam-arena.js?v=phase3-4"></script>
+  <script defer src="/js/copilot.js?v=phase3-4"></script>
+  <script defer src="/canvas.js?v=phase3-4"></script>
+  <script defer src="/js/spatial-lab.js?v=phase3-4"></script>
+  <script defer src="/js/study-sheets.js?v=phase3-4"></script>
+  <script defer src="/diagrams.js?v=phase3-4"></script>
+  <script defer src="/js/mock-paper.js?v=phase3-4"></script>
+  <script defer src="/js/import-center.js?v=phase3-4"></script>
+  <script defer src="/js/auto-lab.js?v=phase3-4"></script>
+  <script defer src="/js/lab-manager.js?v=phase3-4"></script>
+  <script defer src="/js/lab-queue.js?v=phase3-4"></script>
+  <script defer src="/js/focus-runner.js?v=phase3-4"></script>
+  <script defer src="/js/study-home.js?v=phase3-4"></script>
+  <script defer src="/app.js?v=phase3-4"></script>
+  <script defer src="/workbench.js?v=phase3-4"></script>
+  <script defer src="/hub.js?v=phase3-4"></script>
   <script defer src="https://tpwork.site/public/nexus-noggon.js?v=20261215-phase1"></script>
 </head>
 <body>
@@ -78,6 +79,7 @@
     </div>
     <div id="study-manage-panel" class="study-manage-panel" hidden aria-label="เครื่องมือจัดการ">
       <section><h2>สื่อและห้องทดลอง</h2>
+        <button id="study-lab-manager" type="button">จัดการ Lab</button>
         <button id="study-lab-queue" type="button">คิวสร้าง Lab</button>
         <button id="hub-prompt" type="button">สร้าง Lab ด้วย AI</button>
         <button id="add" type="button">อัปโหลดชีทเรียน</button>

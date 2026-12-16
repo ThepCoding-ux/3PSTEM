@@ -323,7 +323,12 @@
 
     const h3 = document.createElement('h3');
     h3.textContent = spec.title || 'Interactive Visual';
-    titleWrap.append(modeTag, visTag, h3);
+    titleWrap.append(modeTag, visTag);
+    const labRef = host.StemLabManager?.reference(item.lab_code);
+    const questionRef = host.StemLabManager?.questionRef(options.questionId || item.question_id);
+    if (labRef) titleWrap.append(labRef);
+    if (questionRef) titleWrap.append(questionRef);
+    titleWrap.append(h3);
 
     const actions = document.createElement('div');
     actions.className = 'diagram-frame-actions';

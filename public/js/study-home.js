@@ -29,7 +29,7 @@
     return svg;
   }
   const icon = i => graphic('<g fill="none" stroke="currentColor" stroke-width="1.6" stroke-linecap="round" stroke-linejoin="round">'+icons[i]+'</g>');
-  const sections = ['chapter', 'chapters', 'notes', 'lab', 'questions'];
+  const sections = ['chapter', 'chapters', 'notes', 'lab', 'questions', 'lab-manager'];
   let graph;
   let graphRequest;
   let graphFailed = false;
