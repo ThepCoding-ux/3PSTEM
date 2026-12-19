@@ -3054,3 +3054,28 @@ body.is-overview main { max-width: 1250px; padding-bottom: 112px; }
 .lab-delete-dialog .danger, .lab-manager-item .is-danger, .fr-lab-tools .is-danger {
   color: var(--negative);
 }
+
+/* Authored solution bundle */
+.bundle-panel { display:grid; gap:12px; min-width:0; }
+.bundle-vault,.bundle-glossary .tools { display:flex; gap:6px; flex-wrap:wrap; }
+.bundle-vault a { text-decoration:none; white-space:normal; }
+.bundle-steps { display:grid; gap:8px; }
+.bundle-step { border:1px solid var(--border); border-radius:8px; padding:10px; min-width:0; }
+.bundle-step.is-active { border-color:var(--accent); }
+.bundle-step > button { text-align:left; white-space:normal; }
+.bundle-step > div { padding-top:8px; overflow-wrap:anywhere; }
+.bundle-panel .sandbox-frame { display:block; min-width:0; }
+
+.bundle-export { align-items:center; gap:8px; border-bottom:1px solid var(--border); padding-bottom:10px; }
+.bundle-export strong { flex:1 1 auto; }
+.bundle-export-status { min-width:0; flex:1 1 100%; overflow-wrap:anywhere; }
+.bundle-export-status:empty { display:none; }
+.bundle-export-status[data-state="success"] { color:var(--accent); }
+.bundle-export-status[data-state="error"] { color:var(--danger, #f87171); }
+.bundle-export a[hidden] { display:none; }
+
+.problems-sync-setup { display:grid; gap:1rem; }
+.problems-sync-setup label { display:grid; gap:.4rem; }
+.problems-sync-setup input { max-width:100%; }
+.problems-sync-devices { margin:0; padding-inline-start:1.5rem; overflow-wrap:anywhere; }
+.problems-sync-dialog button { white-space:normal; }

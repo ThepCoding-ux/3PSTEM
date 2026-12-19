@@ -244,7 +244,8 @@
         const incSol = set.include_solution_diagrams ? '?include_solution=1' : '';
         const res = await api('/questions/' + encodeURIComponent(q.id) + '/diagrams' + incSol);
         if (Array.isArray(res?.items)) {
-          q.diagrams = res.items;
+          const primary=q._bundle?.revealed?q._bundle.primary_lab:q._bundle?.always_lab;
+          q.diagrams = primary?[...res.items.filter(item=>item.spec_version!==2),primary]:res.items;
         }
         q.hidden_solution_diagrams = Number(res?.hidden_solution_diagrams || 0);
         if (questions[idx]?.id === q.id && !finished && !disposed) {
@@ -346,7 +347,7 @@
       activeLeftInstance = null;
       host.StemDiagrams?.disposeWithin?.(vsMount);
 
-      const unlocked = results.has(q.id);
+      const unlocked = results.has(q.id) || Boolean(q._bundle?.revealed);
       const resDiagrams = unlocked ? (results.get(q.id)?.solution_diagrams || []) : [];
       const diagrams = [...(practiceLab ? [practiceLab] : []), ...(q.diagrams || []), ...resDiagrams];
       const seen = new Set(deletedLabIds);
@@ -479,11 +480,15 @@
               finally { remove.disabled=false; }
             });
           }
-          host.StemDiagrams.append(wrap,current,{
+          const labFrame=host.StemDiagrams.append(wrap,current,{
             questionId:q.id,
             fullscreenContext:runnerMode==='exam' ? null : host.StemStudyHome?.focusedLabContext(current,q,dialog),
             revealed:current.visibility!=='hint', eager:true, viewport:false
           });
+          if(q._bundle?.revealed && String(q._bundle.primary_lab?.diagram_id)===String(current.id) && q._bundleSteps){
+            labFrame.labReset?.();
+            for(const step of q._bundleSteps)labFrame.labStep?.(step.step_id,step.lab_action);
+          }
         } else if (mode === 'canvas') {
           if (fmt === 'circuit_sim' && host.StemCircuitSim) {
             const initSpec = (q.canvas_config && typeof q.canvas_config === 'object')
@@ -609,6 +614,7 @@
         : 'แปลไทย (ข้อนี้)');
       trQuestionBtn.type = 'button';
 
+      const glossaryHost=el('div','bundle-glossary');
       const trStatus = el('span', 'hint');
       solveTopBar.append(trQuestionBtn, trStatus);
 
@@ -843,7 +849,47 @@
 
       renderStemText();
       renderAnswerWidget();
-      paneSolve.append(solveTopBar, stemDiv, answerBox, feedbackBox);
+      paneSolve.append(solveTopBar, glossaryHost, stemDiv, answerBox, feedbackBox);
+      async function refreshBundle(){
+        // Timed exams retain their existing solution lock.
+        if(runnerMode==='exam'&&!finished)return null;
+        if(q.has_solution_bundle===false)return null;
+        try{
+          const bundle=await api('/questions/'+q.id+'/bundle');
+          if(!bundle.has_bundle||disposed)return null;
+          q._bundle=bundle;
+          if(bundle.localization?.thai_statement){
+            const hadThai=Boolean(q.translation?.content_th);
+            q.translation={...q.translation,content_th:bundle.localization.thai_statement,choices_th:bundle.localization.choices_th||[],glossary:bundle.localization.glossary};
+            if(!hadThai)langModes.set(q.id,'th');
+            trQuestionBtn.textContent=langModes.get(q.id)==='th'?'แสดงต้นฉบับ (Original)':'แปลไทย (Thai)';
+            // Avoid destroying an in-progress answer when the existing localization is unchanged.
+            if(!hadThai){renderStemText();renderAnswerWidget();}
+            else renderStemText();
+            glossaryHost.replaceChildren();host.StemBundle.glossary(glossaryHost,bundle.localization);
+          }
+          const lab=bundle.revealed?bundle.primary_lab:bundle.always_lab;
+          if(lab){
+            q.diagrams=[...(q.diagrams||[]).filter(item=>item.spec_version!==2),lab];
+            if(!disposed&&questions[idx]?.id===q.id&&!splitOpen&&lab.visibility==='always')setSplitState(true,'custom');
+            else if(!disposed&&questions[idx]?.id===q.id&&splitOpen&&leftModes.get(q.id)==='custom'&&!vsMount.querySelector('.diagram-frame'))renderVisualStage(q);
+          }
+          return bundle;
+        }catch{return null;}
+      }
+      function activateBundleSteps(steps){
+        const lab=q._bundle?.primary_lab;
+        if(!lab)return;
+        q._bundleSteps=steps;
+        if(!splitOpen||leftModes.get(q.id)!=='custom'||activeLabIds.get(q.id)!==String(lab.id)||!vsMount.querySelector('.diagram-frame')){
+          activeLabIds.set(q.id,String(lab.id));setSplitState(true,'custom');
+          return;
+        }
+        const frame=vsMount.querySelector('.diagram-frame');
+        frame?.labReset?.();
+        for(const step of steps)frame?.labStep?.(step.step_id,step.lab_action);
+      }
+
 
       // ---- TAB 2: NOTES & SOLUTION (Lazy Chapter Hub + Stage-2 Solution Translation) ----
       async function refreshNotesAndSolutionPane() {
@@ -852,6 +898,26 @@
 
         if (runnerMode === 'exam' && !finished) {
           paneNotes.append(el('div', 'callout', 'โหมดสอบจับเวลาจริง — เฉลยและเนื้อหาประกอบจะปลดล็อกหลังส่งกระดาษคำตอบ'));
+          return;
+        }
+
+        const bundle=await refreshBundle();
+        if(bundle?.has_bundle){
+          if(rightTabs.get(q.id)!=='notes')return;
+          const box=el('section','fr-sol-panel bundle-panel');
+          paneNotes.replaceChildren(box);
+          if(bundle.revealed){
+            host.StemBundle.renderSteps(box,bundle,{render:renderRichBody,activate:activateBundleSteps,reset:()=>activateBundleSteps([]),
+              exportProblem:id=>api('/questions/'+id+'/export-problem',requestOptions('POST',{})),message});
+            if(bundle.primary_lab)activateBundleSteps(bundle.solution_steps?.slice(0,1)||[]);
+          }else{
+            const reveal=el('button','primary','เปิดเฉลยทีละขั้น');
+            reveal.type='button';reveal.onclick=async()=>{reveal.disabled=true;try{
+              await api('/questions/'+q.id+'/reveal',requestOptions('POST',{}));
+              await refreshNotesAndSolutionPane();
+            }catch(error){box.append(el('p','hint',message?message(error):error.message));}finally{reveal.disabled=false;}};
+            box.append(reveal);
+          }
           return;
         }
 
@@ -1080,7 +1146,7 @@
         q, card, fmt, qTimerEl, feedbackBox,
         get readValue() { return readValue; },
         get selectMcqByIndex() { return selectMcqByIndex; },
-        lockedInputs, renderAnswerWidget, switchRightTab, refreshLabControlsPane,
+        lockedInputs, renderAnswerWidget, switchRightTab, refreshLabControlsPane, refreshBundle,
         get isDrawn() { return isDrawn(q); }
       };
       widgets.set(q.id, entry);
@@ -1427,6 +1493,8 @@
           paintQuestionFeedback(q, results.get(q.id));
           onDone?.();
         }
+        const bundle=await w.refreshBundle?.();
+        if(bundle?.revealed&&questions[idx]?.id===q.id)w.switchRightTab('notes');
         renderPalette();
         syncBottomActions();
       } catch (err) {
@@ -1449,6 +1517,9 @@
         solution_diagrams: res.solution_diagrams
       });
       paintQuestionFeedback(q, results.get(q.id));
+      const w=widgets.get(q.id);
+      const bundle=await w?.refreshBundle?.();
+      if(bundle?.revealed&&questions[idx]?.id===q.id)w.switchRightTab('notes');
       renderPalette();
       syncBottomActions();
       onDone?.();
@@ -1644,6 +1715,7 @@
       counterPill.textContent = `ข้อ ${idx + 1} / ${questions.length}`;
       const w = buildQuestionCard(q, idx);
       cardHost.replaceChildren(w.card);
+      w.refreshBundle?.();
       if (results.has(q.id)) paintQuestionFeedback(q, results.get(q.id));
 
       const hasVisibleCustom = Boolean(

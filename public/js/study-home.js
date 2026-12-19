@@ -68,7 +68,9 @@
     if (topic) target.subtopic_id = topic.id;
     const filters = Object.fromEntries(['q', 'subview', 'question_id', 'collection_id', 'lab_id', 'has_lab', 'source', 'difficulty', 'diffMin', 'diffMax']
       .map(key => [key, params.get(key) || '']));
-    if (view === 'chapter' || (chapter && (view==='chapters' || !params.has('view')))) {
+    // An exported note may use the short /?question_id=… form as well as the canonical questions/bank URL.
+    if (!sections.includes(params.get('view')) && /^\d+$/.test(filters.question_id) && Number.isSafeInteger(Number(filters.question_id)) && Number(filters.question_id)>0) view='questions';
+    if (view === 'chapter' || (chapter && view!=='questions' && (view==='chapters' || !params.has('view')))) {
       const href=location.href;
       if (topic?.question_count ?? chapter?.question_count) view='questions';
       else if (window.StemStarterLabs?.forChapter(chapter?.id).length) view='lab';

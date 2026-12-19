@@ -14,6 +14,10 @@
     circuit_sim: 'Circuit Board',
     interactive_html: 'AI Sandbox Widget',
     jsxgraph: 'Geometry JSX',
+    jsxgraph_v2: 'Geometry Lab',
+    cytoscape_pathway: 'Pathway Lab',
+    mol3d_asset: 'Molecule Lab',
+    anatomy_glb: 'Anatomy Lab',
     function_plot: 'Plot',
     mermaid: 'Flowchart',
     svg: 'Vector SVG',
@@ -190,6 +194,7 @@
   }
 
   function mountRenderer(target, renderer, spec, options = {}) {
+    if (host.StemSandbox?.v2Renderers?.includes(renderer)) return host.StemSandbox.mountV2(target,renderer,spec,options);
     if (['threejs', '3d'].includes(renderer) && host.StemSpatialLab) return host.StemSpatialLab.mount(target, spec);
     if (renderer === 'surface_3d' && host.StemLab3D) return host.StemLab3D.mount(target, spec);
     if (renderer === 'graph_2d' && host.StemLab2D) return host.StemLab2D.mountGraph2D(target, spec);
@@ -299,6 +304,8 @@
       if (disposed) return;
       instance = mountRenderer(target, renderer, spec, renderer === 'interactive_html' ? {...nextOptions, inline: true} : nextOptions);
     };
+    frame.labStep = (id,action) => instance?.step?.(id,action);
+    frame.labReset = () => instance?.reset?.();
     frame.dispose = () => {
       if (disposed) return;
       disposed = true;

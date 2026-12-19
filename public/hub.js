@@ -1,4 +1,5 @@
 const hubPresets = {
+  solution_bundle_v2: 'Schema v2 · เฉลยทีละขั้น + Lab',
   lesson: 'Deep Interactive Lesson',
   parallel: 'Generate Parallel Hard Problems',
   diagnose: 'Diagnose Chapter Weaknesses',
@@ -427,7 +428,12 @@ function openPrompt(question, defaultPreset = '') {
   const target = targetPicker(body, initTarget);
   const controls = node('div', '', 'upload-controls');
   const preset = field(controls, 'รูปแบบ', dropdown(Object.entries(hubPresets), defaultPreset || (question ? 'interactive_model' : 'lesson')));
+  const groundingScope = field(controls,'Vault Grounding',dropdown([['personal_vault','Personal Vault'],['shared','Shared']], 'personal_vault'));
+  groundingScope.parentElement.hidden=preset.value!=='solution_bundle_v2';
+  preset.addEventListener('change',()=>{groundingScope.parentElement.hidden=preset.value!=='solution_bundle_v2';});
   const count = field(controls, 'จำนวนโจทย์', input('number', '5')); count.min = '1'; count.max = '20';
+  const syncCount=()=>{count.max=preset.value==='solution_bundle_v2'?'5':'20';if(Number(count.value)>Number(count.max))count.value=count.max;};
+  preset.addEventListener('change',syncCount);syncCount();
   const textbook = field(controls, 'ตำราที่จะส่ง', dropdown([['', 'ไม่ส่งตำรา']]));
   body.append(controls);
   const assets = node('div', '', 'tools');
@@ -485,7 +491,7 @@ function openPrompt(question, defaultPreset = '') {
     try {
       const checked = [...blocks.querySelectorAll('input:checked')].map(input => Number(input.value));
       const result = await api('/hub/prompt', requestOptions('POST', {
-        ...scope, preset: preset.value, count: Number(count.value) || 5,
+        ...scope, preset: preset.value, ...(preset.value==='solution_bundle_v2'?{schema_version:2,visibility_scope:groundingScope.value}:{}), count: Number(count.value) || 5,
         question_id: question?.id, include_tricks: tricks.checked, include_errors: errors.checked,
         note_id: textbook.value || undefined, blocks: checked
       }, promptAbort ? { signal: promptAbort.signal } : {}));
@@ -680,6 +686,7 @@ function openImport(init = {}) {
   source.rows = 11;
   source.className = 'mono-input';
   source.spellcheck = false;
+  source.value = init.source || '';
   field(body, 'วางโค้ด JSON / Markdown / Interactive HTML', source);
   const file = field(body, 'หรืออัปโหลดไฟล์ .json / .md / .html', input('file'));
   file.accept = '.json,.md,.txt,.html,.htm';
@@ -712,8 +719,14 @@ function openImport(init = {}) {
   });
 
   let reviewed = '', reviewedKind = '', requestId = '';
+  let runtimeGate=null, previews=[];
+  function disposePreviews(){for(const preview of previews)preview.dispose();previews=[];runtimeGate=null;}
+  dialog.addEventListener('close',disposePreviews,{once:true});
+  function copyRepair(label,text){
+    if(text)results.append(button(label,()=>navigator.clipboard.writeText(text),'primary'));
+  }
   const reset = () => {
-    reviewed = ''; reviewedKind = ''; requestId = ''; commit.disabled = true;
+    disposePreviews(); reviewed = ''; reviewedKind = ''; requestId = ''; commit.disabled = true;
     results.replaceChildren(); previewHost.replaceChildren();
     status.textContent = source.value.trim() ? 'รับข้อมูลแล้ว กดตรวจตัวอย่างเพื่อพรีวิว' : '';
   };
@@ -722,9 +735,10 @@ function openImport(init = {}) {
     el.disabled = true;
     try {
       const payload = buildPayload(), snapshot = JSON.stringify(payload);
-      if (action === 'commit' && snapshot !== reviewed) throw new Error('ตรวจตัวอย่างอีกครั้งหลังปรับข้อมูล');
+      if (action === 'commit' && (snapshot !== reviewed || (runtimeGate && !runtimeGate.allowed))) throw new Error('ตรวจตัวอย่างอีกครั้งหลังปรับข้อมูล');
       if (!payload.source.trim()) throw new Error('วางโค้ดหรือเลือกไฟล์ก่อนนำเข้า');
       if (action === 'preview') {
+        disposePreviews();
         requestId = crypto.randomUUID();
         reviewed = '';
         commit.disabled = true;
@@ -741,6 +755,41 @@ function openImport(init = {}) {
       }));
       if (action === 'preview') {
         reviewed = snapshot;
+        if(result.schema_version===2){
+          const rows=result.rows||[], sourceItems=StemBundle.items(payload.source);
+          runtimeGate=StemBundle.gate(rows);
+          const currentGate=runtimeGate;
+          reviewedKind=result.kind;
+          commit.disabled=!result.ok||!currentGate.allowed;
+          status.textContent='Schema v2 · ตรวจรูปแบบ '+result.valid_count+' / '+rows.length+' แถว';
+          previewHost.replaceChildren();
+          copyRepair('คัดลอก Repair Prompt ส่งให้ AI แก้',result.repair_prompt);
+          for(const error of result.errors||[])results.append(node('p',error.path+' · '+error.code+' · '+error.message,'callout is-warning'));
+          for(const row of rows){
+            const authored=sourceItems[row.row-1];
+            const panel=node('section','','callout');
+            panel.append(node('h3','Q#'+(authored?.question_id||'?')+' · '+(row.title||'Solution Bundle')));
+            panel.append(node('p',(authored?.localization?.thai_statement?'แปลไทย · ':'')+
+              (authored?.vault_grounding?.length||0)+' Vault citations · '+(authored?.solution_steps?.length||0)+' ขั้น · '+(row.lab?.renderer||'ไม่มี Lab'),'hint'));
+            previewHost.append(panel);
+            if(currentGate.states.get(row.row)!=='pending')continue;
+            const mount=node('div'); const stateLine=node('p','กำลังตรวจ Runtime…','hint');
+            panel.append(stateLine,mount);
+            const update=(state,error)=>{
+              if(!dialog.open||requestId!==pendingId||runtimeGate!==currentGate)return;
+              currentGate.update(row.row,state);
+              stateLine.textContent=state==='verified'?'Runtime verified':error.message;
+              stateLine.dataset.state=state;
+              if(error)panel.append(button('คัดลอก Runtime Repair Prompt',()=>navigator.clipboard.writeText(StemBundle.repair(authored,row.lab,error))));
+              commit.disabled=!result.ok||!currentGate.allowed||JSON.stringify(buildPayload())!==reviewed;
+            };
+            const instance=StemSandbox.mountV2(mount,row.lab.renderer,row.lab.spec,{
+              onRendered:msg=>{update('verified');if(msg.fallback_schematic&&stateLine.dataset.state==='verified')stateLine.textContent='Runtime verified · schematic (GLB not installed)';},onError:error=>update('runtime_error',error)
+            });
+            previews.push(instance);
+          }
+          return;
+        }
         reviewedKind = result.kind;
         commit.disabled = result.rows.some(row => row.status === 'invalid') || !result.rows.some(row => row.status === 'valid');
         status.textContent = 'ตรวจแล้ว ' + result.rows.length + ' แถว';
@@ -754,7 +803,11 @@ function openImport(init = {}) {
       } else {
         status.textContent = 'บันทึก ' + result.ids.length + ' รายการเรียบร้อย';
         const kind = result.kind || reviewedKind;
+        disposePreviews();
         reviewed = '';
+        if(kind==='solution_bundle' && result.bundles?.length){
+          results.append(button('เปิดโจทย์ที่บันทึก',()=>{const id=result.bundles[0].question_id;dialog.close();choose({}, {question_id:String(id),subview:'bank'},'questions');},'primary'));
+        }
         if (result.ids.length && kind === 'notes') {
           results.append(button('เปิดฉบับร่าง', async () => { await openNote(result.ids[0]); dialog.close(); }));
         }
@@ -796,7 +849,8 @@ function openImport(init = {}) {
       }
     } catch (error) {
       status.textContent = message(error);
-      if (action === 'commit') commit.disabled = JSON.stringify(buildPayload()) !== reviewed;
+      if(error.data?.repair_prompt)copyRepair('คัดลอก Repair Prompt ส่งให้ AI แก้',error.data.repair_prompt);
+      if (action === 'commit') commit.disabled = JSON.stringify(buildPayload()) !== reviewed || (runtimeGate && !runtimeGate.allowed);
     } finally {
       if (action === 'preview') el.disabled = false;
     }
@@ -804,7 +858,8 @@ function openImport(init = {}) {
 
   const commit = button('บันทึกข้อมูล', el => run('commit', el), 'primary');
   commit.disabled = true;
-  actions.append(button('ตรวจตัวอย่าง & พรีวิว', el => run('preview', el)), commit);
+  const previewButton=button('ตรวจตัวอย่าง & พรีวิว', el => run('preview',el));
+  actions.append(previewButton, commit);
   source.addEventListener('input', reset);
   target.row.addEventListener('change', reset);
   topOpts.addEventListener('input', reset);
@@ -822,6 +877,7 @@ function openImport(init = {}) {
     }
   });
   body.append(actions, status, results, previewHost);
+  if(init.source)queueMicrotask(()=>{if(dialog.open)run('preview',previewButton);});
 }
 
 // =========================================================================

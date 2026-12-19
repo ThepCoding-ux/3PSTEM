@@ -6,12 +6,12 @@ const { installSSO } = require('./sso');
 
 const UUID = '[a-f0-9-]{36}';
 const READ_ROUTES = new RegExp(
-  '^/(?:resume|taxonomy|presets|overview|ai(?:/models)?|questions(?:/\\d+/(?:figure|diagrams|translation))?|error-logs|freehand/' + UUID +
+  '^/(?:resume|problems-sync/config|problems-vault/status|sci-assets|anatomy-assets(?:/[a-z][a-z0-9_-]{1,48}/file)?|taxonomy|presets|overview|ai(?:/models)?|questions(?:/\\d+/(?:figure|diagrams|translation|bundle))?|error-logs|freehand/' + UUID +
   '|resources(?:/' + UUID + '(?:/(?:original|trace|pdf))?)?|notes(?:/' + UUID + '(?:/export/(?:tex|md)|/diagrams)?)?)$',
   'i'
 );
 const WRITE_ROUTES = new RegExp(
-  '^/(?:resume|ai/(?:config|ping|estimate)|diagrams|questions/\\d+/(?:check|freehand|interactive-submit|self-grade|translate)|freehand/' + UUID +
+  '^/(?:resume|problems-sync/token/rotate|problems-vault/export-batch|ai/(?:config|ping|estimate)|diagrams|questions/\\d+/(?:check|freehand|interactive-submit|self-grade|translate|reveal|export-problem)|freehand/' + UUID +
   '/retry|resources(?:/' + UUID + '/retry)?|notes/' + UUID + '/(?:synthesize|export-obsidian))$',
   'i'
 );
@@ -30,7 +30,7 @@ const HUB_WRITE = new RegExp(
   '^/(?:hub/(?:prompt|import/(?:preview|commit)|questions|graph/links)|taxonomy/(?:subjects|chapters|subtopics|auto-sync)|bulk-import|diagrams/(?:bulk-delete|chapter-prompt)|chapters/[a-z0-9._-]+/(?:bind-tutor|bind-question|sheets)|papers(?:/' + UUID + '/sessions(?:/' + UUID + '/submit)?)?|chat/message|archive/(?:promote|promote-proofs|pull-hf)|booklets(?:/' + UUID + '/(?:upload|extract))?|sets/generate|lab-queue(?:/(?:batch-prompt|\\d+/generate))?)$',
   'i'
 );
-const EDIT_ROUTE = new RegExp('^/(?:notes/' + UUID + '|questions/\\d+/rubric|diagrams/\\d+|taxonomy/(?:subjects|chapters|subtopics)/[a-z0-9._-]+)$', 'i');
+const EDIT_ROUTE = new RegExp('^/(?:problems-sync/config|notes/' + UUID + '|questions/\\d+/rubric|diagrams/\\d+|taxonomy/(?:subjects|chapters|subtopics)/[a-z0-9._-]+)$', 'i');
 const DELETE_ROUTE = new RegExp('^/(?:diagrams/\\d+|resources/' + UUID + '|booklets/' + UUID + '|taxonomy/(?:subjects|chapters|subtopics)/[a-z0-9._-]+|hub/graph/links/\\d+|lab-queue/\\d+)$', 'i');
 
 function createApp({ env = process.env, fetchImpl = fetch, katexDir, threeDir } = {}) {
@@ -85,9 +85,21 @@ function createApp({ env = process.env, fetchImpl = fetch, katexDir, threeDir } 
   if (resolvedThreeDir) {
     app.use('/sandbox-libs/three', express.static(resolvedThreeDir, { index: false, setHeaders: sandboxHeaders }));
   }
+  // Three addons import the existing local three module through the sandbox importmap.
+  const addons = path.join(__dirname,'node_modules','three','examples','jsm');
+  app.use('/sandbox-libs/three/addons', express.static(addons,{index:false,setHeaders:sandboxHeaders}));
   if (resolvedJsxDir) {
     app.use('/sandbox-libs/jsxgraph', express.static(resolvedJsxDir, { index: false, setHeaders: sandboxHeaders }));
   }
+
+  // Only installed browser distribution files are exposed to the isolated iframe.
+  for (const [name, folder] of [['cytoscape','dist'], ['3dmol','build']]) {
+    app.use('/sandbox-libs/' + name, express.static(path.join(__dirname, 'node_modules', name, folder), {
+      index: false, setHeaders: sandboxHeaders
+    }));
+  }
+  app.get('/sandbox-libs/v2-runners.js', (_req,res) => res.sendFile(path.join(__dirname,'sandbox/v2-runners.js')));
+  app.get('/sandbox-libs/math-eval.js', (_req,res) => res.sendFile(path.join(__dirname,'public/js/math-eval.js')));
 
   let publicOrigin = 'https://stem.tpwork.site';
   try {
@@ -141,6 +153,37 @@ function createApp({ env = process.env, fetchImpl = fetch, katexDir, threeDir } 
       ].join('; ')
     });
     next();
+  });
+
+  // The native Obsidian client has no Portal session. This narrow proxy is
+  // registered before SSO; the backend independently authenticates the scoped token.
+  const syncBody=express.json({limit:'26mb',strict:true});
+  app.use('/api/problems-sync',(req,res,next)=>{
+    res.set('Cache-Control','private, no-store');
+    const route=req.path;
+    const allowed=(req.method==='GET'&&/^(?:\/manifest|\/file|\/plugin\/(?:manifest\.json|main\.js|styles\.css))$/.test(route))||(req.method==='POST'&&route==='/push');
+    if(!allowed)return res.status(403).json({ok:false,code:'SYNC_ROUTE_NOT_ALLOWED'});
+    const token=req.get('x-problems-sync-token');
+    if(!/^[a-f0-9]{64}$/.test(token||'')||req.get('authorization')||req.get('x-agent-key')||/(?:^|;\s*)sso_token=/.test(req.get('cookie')||''))return res.status(401).json({ok:false,code:'SYNC_TOKEN_REQUIRED'});
+    const forward=async()=>{
+      const headers={'x-problems-sync-token':token};
+      for(const name of ['x-device-id','x-device-name','x-platform','x-vault-name','x-plugin-version']){
+        const value=req.get(name);if(value)headers[name]=value;
+      }
+      if(req.method==='POST')headers['content-type']='application/json';
+      try{
+        const url=new URL('/api/v1/stem/problems-sync'+route,mock);
+        if(route==='/file'&&typeof req.query.path==='string')url.searchParams.set('path',req.query.path);
+        const upstream=await fetchImpl(url,{method:req.method,headers,body:req.method==='POST'?JSON.stringify(req.body||{}):undefined,
+          signal:AbortSignal.timeout(25000),redirect:'error'});
+        const ct=upstream.headers.get('content-type');
+        if(ct)res.set('content-type',ct);
+        res.status(upstream.status);
+        if(upstream.body)await pipeline(Readable.fromWeb(upstream.body),res);else res.end();
+      }catch(error){if(res.headersSent)return next(error);res.status(502).json({ok:false,code:'MOCK_UNAVAILABLE'});}
+    };
+    if(req.method==='POST')return syncBody(req,res,error=>error?res.status(error.status===413?413:400).json({ok:false,code:'INVALID_SYNC_BODY'}):forward());
+    return forward();
   });
 
   installSSO(app, {
@@ -298,8 +341,9 @@ function createApp({ env = process.env, fetchImpl = fetch, katexDir, threeDir } 
           upstream_status: upstream.status
         });
       }
-      res.status(upstream.status).set('Cache-Control', 'private, no-store');
-      for (const header of ['content-type', 'content-disposition', ...(pdf ? ['accept-ranges', 'content-range', 'content-length'] : [])]) {
+      const anatomyBinary = method === 'GET' && /^\/anatomy-assets\/[a-z][a-z0-9_-]{1,48}\/file$/.test(target) && upstream.ok && ct.split(';')[0] === 'model/gltf-binary';
+      res.status(upstream.status).set('Cache-Control', anatomyBinary ? 'private, max-age=3600' : 'private, no-store');
+      for (const header of ['content-type', 'content-disposition', ...(pdf ? ['accept-ranges', 'content-range', 'content-length'] : anatomyBinary ? ['content-length'] : [])]) {
         const value = upstream.headers.get(header);
         if (value) res.set(header, value);
       }

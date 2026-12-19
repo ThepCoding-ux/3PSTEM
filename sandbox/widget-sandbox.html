@@ -4,7 +4,9 @@
   <meta charset="utf-8">
   <meta name="viewport" content="width=device-width, initial-scale=1">
   <title>3PSTEM Widget Sandbox</title>
-  <script type="importmap">{"imports":{"three":"/sandbox-libs/three/three.module.min.js"}}</script>
+  <script src="/sandbox-libs/math-eval.js"></script>
+  <script src="/sandbox-libs/v2-runners.js"></script>
+  <script type="importmap">{"imports":{"three":"/sandbox-libs/three/three.module.min.js","three/addons/":"/sandbox-libs/three/addons/"}}</script>
   <style id="sandbox-base-style">
     :root, :root[data-theme="dark"] {
       color-scheme: dark;
@@ -81,6 +83,16 @@
       const loadedScripts = new Map();
       const loadedStyles = new Set();
       let activeToken = '';
+      let v2 = null, v2Active = false, v2Failed = false, generation = 0;
+      let operations = Promise.resolve();
+      function failV2(error) {
+        if (!v2Active) return;
+        v2Failed = true;
+        const message = String(error?.message || error || 'Runtime failure').slice(0, 1500);
+        window.parent.postMessage({type:'3pstem:sandbox:error',token:activeToken,code:'V2_RUNTIME_ERROR',message,detail:message},'*');
+      }
+      window.addEventListener('3pstem:v2-runtime-error', event=>{showError(event.detail?.message);failV2(event.detail);});
+
 
       function showError(msg) {
         if (!msg) return;
@@ -96,10 +108,12 @@
 
       window.addEventListener('error', event => {
         showError('Widget Error: ' + (event.message || 'Unknown error'));
+        failV2(event.error || event.message);
       });
       window.addEventListener('unhandledrejection', event => {
         const reason = event.reason && event.reason.message ? event.reason.message : event.reason;
         showError('Widget Async Error: ' + String(reason || 'Unhandled promise rejection'));
+        failV2(reason);
       });
 
       function postHeight() {
@@ -155,6 +169,10 @@
 
       let widgetActive = false;
       function disposeWidget() {
+        generation++;
+        v2?.dispose?.();
+        v2 = null; v2Active = false;
+
         if (!widgetActive) return;
         widgetActive = false;
         window.dispatchEvent(new Event('3pstem:dispose'));
@@ -228,14 +246,55 @@
         postHeight();
       }
 
+      async function renderV2(payload) {
+        disposeWidget();
+        const epoch=generation;
+        activeToken=String(payload.token||'');
+        v2Active=true; v2Failed=false;
+        document.documentElement.dataset.theme=payload.theme==='cream'?'cream':'dark';
+        clearError();root.replaceChildren();
+        try {
+          if(payload.renderer==='jsxgraph_v2')await ensureLibs(['jsxgraph']);
+          else if(payload.renderer==='cytoscape_pathway')await loadScript('/sandbox-libs/cytoscape/cytoscape.min.js');
+          else if(payload.renderer==='mol3d_asset')await loadScript('/sandbox-libs/3dmol/3Dmol-min.js');
+          else if(payload.renderer==='anatomy_glb' && payload.assetData?.installed){
+            const [THREE,loader,controls]=await Promise.all([import('three'),import('three/addons/loaders/GLTFLoader.js'),import('three/addons/controls/OrbitControls.js')]);
+            window.StemAnatomyThree={THREE,GLTFLoader:loader.GLTFLoader,OrbitControls:controls.OrbitControls};
+          }
+          if(epoch!==generation)return;
+          const runner=await window.StemV2Runners.mount(root,payload.renderer,payload.spec,payload.assetData);
+          if(epoch!==generation){runner.dispose();return;}
+          v2=runner;
+          await new Promise(resolve=>requestAnimationFrame(()=>requestAnimationFrame(resolve)));
+          if(epoch!==generation||v2Failed)return;
+          postHeight();
+          window.parent.postMessage({type:'3pstem:sandbox:rendered',token:activeToken,ok:true,renderer:payload.renderer,
+            objectCount:runner.count,...(runner.fallback_schematic?{fallback_schematic:true}:{}),height:Math.max(200,Math.min(900,root.scrollHeight+8))},'*');
+        } catch(error){if(epoch===generation){showError(error.message);failV2(error);}}
+      }
+
       window.addEventListener('message', event => {
         if (event.source !== window.parent || !event.data || typeof event.data !== 'object') return;
         if (event.data.type === '3pstem:sandbox:dispose' && activeToken && event.data.token===activeToken) {
           disposeWidget();
           return;
         }
+        if(event.data.type==='3pstem:sandbox:render_v2'){
+          renderV2(event.data);return;
+        }
+        if (v2Active && event.data.token===activeToken && ['3pstem:sandbox:step','3pstem:sandbox:reset'].includes(event.data.type)){
+          const epoch=generation;
+          operations=operations.catch(()=>{}).then(async()=>{
+            if(epoch!==generation||!v2)return;
+            if(event.data.type.endsWith(':reset'))await v2.reset();
+            else await v2.step(event.data.lab_action||{});
+            postHeight();
+          }).catch(error=>{if(epoch===generation){showError(error.message);failV2(error);}});
+          return;
+        }
         if (event.data.type === '3pstem:sandbox:theme') {
           document.documentElement.dataset.theme = event.data.theme === 'cream' ? 'cream' : 'dark';
+          Promise.resolve().then(()=>v2?.theme?.()).catch(failV2);
           return;
         }
         if (event.data.type === '3pstem:sandbox:render') {

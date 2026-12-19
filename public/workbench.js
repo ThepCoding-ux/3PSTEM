@@ -431,7 +431,7 @@ async function addDiagrams(parent, url, target, opts = {}) {
   try {
     const canManage = Boolean(target.note_id || engineInfo?.is_admin || opts.canManage);
     const data = await api(url);
-    data.items.forEach(item => StemDiagrams.append(region, item, {
+    data.items.filter(item=>!opts.excludeDiagramId||String(item.id)!==String(opts.excludeDiagramId)).forEach(item => StemDiagrams.append(region, item, {
       canManage,
       onManageScope: target.question_id && typeof openLabScope === 'function' ? (diagram, mode) => {
         openLabScope(diagram, mode, updated => Object.assign(diagram, updated));
@@ -496,7 +496,50 @@ async function showTrace(job, wrapper) {
 // Practice UI: Multi-Format (mcq, short, true_false, matching, freehand/drawn)
 // + Automatic solution_only Diagram Unlocking
 // =========================================================================
-function addPractice(q, row) {
+function addPractice(q, row, questionBody) {
+  const bundlePanel=node('section','','bundle-panel');
+  let activeBundle=null, labFrame=null, shownLabId=null;
+  async function refreshBundle(){
+    if(q.has_solution_bundle===false)return false;
+    try {
+      const bundle=await api('/questions/'+q.id+'/bundle');
+      if(!bundle.has_bundle||!row.isConnected)return false;
+      activeBundle=bundle;
+      if(questionBody&&!questionBody.dataset.bundleLocalized&&bundle.localization?.thai_statement){
+        questionBody.dataset.bundleLocalized='true';
+        const original=questionBody.innerHTML;
+        const content=node('div');
+        const controls=node('div');questionBody.replaceChildren(controls,content);
+        StemBundle.localization(controls,q,bundle,(statement,choices)=>{
+          if(statement===q.content){content.innerHTML=original;return;}
+          content.innerHTML='<h3>'+render(q.title)+'</h3>'+
+            (q.group_context?'<div>'+render(q.group_context)+'</div>':'')+'<div>'+render(statement)+'</div>'+
+            (q.table_markdown&&!String(statement).includes(q.table_markdown)?'<div>'+render(q.table_markdown)+'</div>':'')+
+            (q.has_figure?'<figure><img src="/bff/questions/'+Number(q.id)+'/figure" alt="รูปโจทย์"></figure>':'')+
+            (choices?.length?'<ol type="A">'+choices.map(choice=>'<li>'+render(choice)+'</li>').join('')+'</ol>':'');
+        });
+      }
+      const lab=bundle.revealed?bundle.primary_lab:bundle.always_lab;
+      const stepsHost=node('div');
+      const labHost=node('div');
+      if(lab&&shownLabId===lab.diagram_id&&labFrame?.isConnected){
+        labHost.append(labFrame);
+      }else{
+        labFrame?.dispose?.();labFrame=null;
+        if(lab){labFrame=StemDiagrams.append(labHost,lab,{revealed:true,eager:true,viewport:false});shownLabId=lab.diagram_id;}
+      }
+      bundlePanel.replaceChildren(stepsHost,labHost);
+      if(bundle.revealed){const nav=StemBundle.renderSteps(stepsHost,bundle,{render,
+        activate:steps=>{labFrame?.labReset?.();for(const step of steps)labFrame?.labStep?.(step.step_id,step.lab_action);},
+        reset:()=>labFrame?.labReset?.(),exportProblem:id=>api('/questions/'+id+'/export-problem',requestOptions('POST',{})),message});nav?.select(0);}
+      else stepsHost.append(button('เปิดเฉลยทีละขั้น',async el=>{
+        el.disabled=true;try{await api('/questions/'+q.id+'/reveal',requestOptions('POST',{}));await refreshBundle();}
+        catch(error){stepsHost.append(node('p',message(error),'hint'));}finally{el.disabled=false;}
+      },'primary'));
+      return true;
+    }catch{return false;}
+  }
+
   const group = node('section', '', 'practice');
   row.append(group);
 
@@ -509,7 +552,7 @@ function addPractice(q, row) {
       const pTag = node('span', 'กระดาน: ' + q.canvas_preset, 'pill-tag is-subtle');
       tools.append(pTag);
     }
-    tools.append(button('เปิดกระดานคำตอบ', () => { group.replaceChildren(); canvasForm(q, group); }));
+    tools.append(button('เปิดกระดานคำตอบ', () => { group.replaceChildren(); canvasForm(q, group, refreshBundle); }));
     group.append(tools);
   } else {
     const form = document.createElement('form');
@@ -572,7 +615,8 @@ function addPractice(q, row) {
           (result.explanation ? '<div>' + render(result.explanation) + '</div>' : '') + '</div>';
 
         unlockedArea.replaceChildren();
-        if (Array.isArray(result.solution_diagrams) && result.solution_diagrams.length) {
+        const hasBundle=await refreshBundle();
+        if (!hasBundle && Array.isArray(result.solution_diagrams) && result.solution_diagrams.length) {
           unlockedArea.append(node('h4', 'โมเดลและแผนภาพเฉลยที่ปลดล็อกแล้ว'));
           for (const d of result.solution_diagrams) {
             StemDiagrams.append(unlockedArea, d, { highlightSolution: true, revealed: true });
@@ -590,10 +634,11 @@ function addPractice(q, row) {
   diagrams.addEventListener('toggle', () => {
     if (diagrams.open && !diagrams.dataset.loaded) {
       diagrams.dataset.loaded = 'true';
-      addDiagrams(diagrams, '/questions/' + q.id + '/diagrams?include_solution=1', { question_id: q.id });
+      addDiagrams(diagrams, '/questions/' + q.id + '/diagrams?include_solution=1', { question_id: q.id }, {excludeDiagramId:shownLabId});
     }
   });
-  row.append(diagrams);
+  row.append(diagrams,bundlePanel);
+  requestAnimationFrame(()=>refreshBundle());
 
   if (engineInfo?.is_admin) {
     group.append(button('ตั้ง rubric สำหรับ freehand', () => {
@@ -624,7 +669,7 @@ const WORKBENCH_CANVAS_PRESETS = [
   ['diagram_overlay', 'วาดทับรูปโจทย์']
 ];
 
-async function canvasForm(q, group) {
+async function canvasForm(q, group, refreshBundle = async()=>false) {
   const isCircuitFormat = q.stem_format === 'circuit_sim' || q.canvas_preset === 'circuit_sim';
   let circuitMode = Boolean(isCircuitFormat && window.StemCircuitSim);
 
@@ -780,6 +825,7 @@ async function canvasForm(q, group) {
 
       activeRequest = null;
       await showGrading(receipt.submission.id, result);
+      await refreshBundle();
       const diagramsDetails = group.parentElement?.querySelector('details');
       if (diagramsDetails && !diagramsDetails.dataset.unlockedAfterFreehand) {
         diagramsDetails.dataset.unlockedAfterFreehand = '1';

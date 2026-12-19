@@ -96,6 +96,13 @@
 
     filterForm.append(qInput, chapSel, colSel, findBtn);
 
+    const version=el('select','compact-select');
+    version.append(new Option('Schema v1','1'),new Option('Schema v2 · Step-linked','2'));
+    const scope=el('select','compact-select');
+    scope.append(new Option('Personal Vault','personal_vault'),new Option('Shared','shared'));
+    scope.hidden=true;version.onchange=()=>{scope.hidden=version.value!=='2';};
+    batchBar.append(version,scope);
+    const v2Options=()=>version.value==='2'?{schema_version:2,visibility_scope:scope.value}:{};
     const statusLine = el('p', 'hint', '');
     const listWrap = el('div', 'lq-list');
     const pagerWrap = el('div', 'tools');
@@ -114,7 +121,7 @@
       batchBtn.disabled = true;
       statusLine.textContent = 'กำลังสร้าง Prompt ชุดสำหรับ AI ขนาดใหญ่...';
       try {
-        const data = await api('/lab-queue/batch-prompt', requestOptions('POST', { question_ids: ids }));
+        const data = await api('/lab-queue/batch-prompt', requestOptions('POST', { question_ids: ids, ...v2Options() }));
         statusLine.textContent = '';
         const dlg = document.createElement('dialog');
         dlg.className = 'hub-dialog';
@@ -140,7 +147,7 @@
         impB.type = 'button';
         impB.addEventListener('click', () => {
           dlg.close();
-          openImport?.({ kind: 'diagram', chapter_id: data.chapter_id });
+          openImport?.({ kind: data.schema_version===2?'solution_bundle':'diagram', chapter_id: data.chapter_id });
         });
         dTools.append(copyB, impB, dMsg);
         dlg.append(dHead, ta, dTools);
@@ -296,7 +303,11 @@
           aiBtn.disabled = true;
           aiBtn.textContent = 'กำลังสร้าง Lab...';
           try {
-            const genRes = await api(`/lab-queue/${item.id}/generate`, requestOptions('POST', { renderer: item.suggested_renderer, visibility: 'always' }));
+            const genRes = await api(`/lab-queue/${item.id}/generate`, requestOptions('POST', version.value==='2'?v2Options():{ renderer: item.suggested_renderer, visibility: 'always' }));
+            if(genRes.schema_version===2){
+              openImport?.({source:genRes.source,kind:'solution_bundle',question_id:item.id});
+              aiBtn.textContent='สร้าง Lab (4-Key AI)';aiBtn.disabled=false;return;
+            }
             item.diagram_count = (item.diagram_count || 0) + 1;
             item.queue_status = 'ready';
             if (genRes.diagram) {
@@ -306,6 +317,7 @@
             onRefresh?.();
             await loadList(false);
           } catch (err) {
+            if(err.data?.schema_version===2&&err.data.source)openImport?.({source:err.data.source,kind:'solution_bundle',question_id:item.id});
             aiBtn.textContent = 'สร้าง Lab (4-Key AI)';
             aiBtn.disabled = false;
             statusLine.textContent = message ? message(err) : err.message;
@@ -314,7 +326,7 @@
 
         const pBtn = el('button', '', 'สร้าง Lab ด้วย AI');
         pBtn.type = 'button';
-        pBtn.addEventListener('click', () => openPrompt?.(item, 'interactive_model'));
+        pBtn.addEventListener('click', () => openPrompt?.(item, version.value==='2'?'solution_bundle_v2':'interactive_model'));
 
         const impBtn = el('button', '', 'วางโค้ด Lab');
         impBtn.type = 'button';

@@ -100,7 +100,7 @@ async function api(route, options) {
       if (!res.ok) {
         const data = await res.json().catch(() => ({}));
         throw Object.assign(new Error(data.error || 'HTTP_' + res.status), {
-          httpStatus: res.status,
+          httpStatus: res.status, data,
           ...(data.latency_ms ? { latency: data.latency_ms } : {})
         });
       }
@@ -944,7 +944,7 @@ async function displayQuestions(container, generation, before = '', signal = und
       (q.source_name ? '<small class="source">' + esc(q.source_name) + (q.source_page ? ' · หน้า ' + esc(q.source_page) : '') + '</small>' : '');
     row.append(body);
 
-    addPractice(q, row);
+    addPractice(q, row, body);
 
     const rowTools = node('div', '', 'tools');
     rowTools.append(button(q.has_lab ? 'เปิดคู่กับ Lab' : 'ฝึกข้อนี้', () => launchSingleQuestion(q, { forceSplit: Boolean(q.has_lab) })));

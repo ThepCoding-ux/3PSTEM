@@ -34,7 +34,7 @@
     sign: [1, 1, x => Math.sign(x)]
   });
 
-  function tokenize(expr) {
+  function tokenize(expr, extraVariables = []) {
     if (typeof expr !== 'string') throw new Error('Expression must be a string');
     const trimmed = expr.trim();
     if (!trimmed || trimmed.length > MAX_LEN) throw new Error('Expression length out of bounds');
@@ -57,7 +57,7 @@
       if (/[A-Za-z_]/.test(ch)) {
         const match = /^[A-Za-z_][A-Za-z0-9_]*/.exec(trimmed.slice(i));
         const name = match[0];
-        if (!Object.hasOwn(CONSTANTS, name) && !VAR_NAMES.has(name) && !Object.hasOwn(FUNCTIONS, name)) {
+        if (!Object.hasOwn(CONSTANTS, name) && !VAR_NAMES.has(name) && !extraVariables.includes(name) && !Object.hasOwn(FUNCTIONS, name)) {
           throw new Error('Unknown identifier: ' + name);
         }
         tokens.push({ type: 'id', value: name });
@@ -209,8 +209,8 @@
     }
   }
 
-  function compile(expr) {
-    const ast = parseAst(tokenize(expr));
+  function compile(expr, extraVariables = []) {
+    const ast = parseAst(tokenize(expr, extraVariables));
     return function evaluate(vars = {}) {
       const value = evalAst(ast, vars);
       return Number.isFinite(value) ? value : NaN;
