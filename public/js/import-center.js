@@ -347,7 +347,7 @@
           syncAllBtn.disabled = true;
           outStatus.textContent = 'กำลังจัดหมวดหมู่และสร้างบทอัตโนมัติ…';
           try {
-            const out = await api('/taxonomy/auto-sync', requestOptions('POST', { collection_ids: ids, create_missing: true }));
+            const out = await api('/taxonomy/auto-sync', requestOptions('POST', { collection_ids: ids, create_missing: true, prefer_canonical: true }));
             outStatus.textContent = `ซิงก์สำเร็จ ${out.synced} ข้อ · สร้างวิชาใหม่ ${out.created_subjects} · สร้างบทใหม่ ${out.created_chapters}`;
             if (out.taxonomy) onImported(out.taxonomy);
           } catch (err) {
