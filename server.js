@@ -27,10 +27,10 @@ const HUB_READ = new RegExp(
   'i'
 );
 const HUB_WRITE = new RegExp(
-  '^/(?:hub/(?:prompt|import/(?:preview|commit)|questions|graph/links)|taxonomy/(?:subjects|chapters|subtopics|auto-sync)|bulk-import|diagrams/(?:bulk-delete|chapter-prompt)|chapters/[a-z0-9._-]+/(?:bind-tutor|bind-question|sheets)|papers(?:/' + UUID + '/sessions(?:/' + UUID + '/submit)?)?|chat/message|archive/(?:promote|promote-proofs|pull-hf)|booklets(?:/' + UUID + '/(?:upload|extract))?|sets/generate|lab-queue(?:/(?:batch-prompt|\\d+/generate))?)$',
+  '^/(?:hub/(?:prompt|import/(?:preview|commit)|questions|graph/links)|taxonomy/(?:subjects|chapters|subtopics|auto-sync)|question-taxonomy/batch|bulk-import|diagrams/(?:bulk-delete|chapter-prompt)|chapters/[a-z0-9._-]+/(?:bind-tutor|bind-question|sheets)|papers(?:/' + UUID + '/sessions(?:/' + UUID + '/submit)?)?|chat/message|archive/(?:promote|promote-proofs|pull-hf)|booklets(?:/' + UUID + '/(?:upload|extract))?|sets/generate|lab-queue(?:/(?:batch-prompt|\\d+/generate))?)$',
   'i'
 );
-const EDIT_ROUTE = new RegExp('^/(?:notes/' + UUID + '|questions/\\d+/rubric|diagrams/\\d+|taxonomy/(?:subjects|chapters|subtopics)/[a-z0-9._-]+)$', 'i');
+const EDIT_ROUTE = new RegExp('^/(?:notes/' + UUID + '|questions/\\d+/(?:rubric|taxonomy)|diagrams/\\d+|taxonomy/(?:subjects|chapters|subtopics)/[a-z0-9._-]+)$', 'i');
 const DELETE_ROUTE = new RegExp('^/(?:diagrams/\\d+|resources/' + UUID + '|booklets/' + UUID + '|taxonomy/(?:subjects|chapters|subtopics)/[a-z0-9._-]+|hub/graph/links/\\d+|lab-queue/\\d+)$', 'i');
 
 function createApp({ env = process.env, fetchImpl = fetch, katexDir, threeDir } = {}) {
@@ -249,6 +249,7 @@ function createApp({ env = process.env, fetchImpl = fetch, katexDir, threeDir } 
       (method === 'GET' && (READ_ROUTES.test(target) || isHubRead)) ||
       (method === 'POST' && (WRITE_ROUTES.test(target) || HUB_WRITE.test(target))) ||
       (method === 'PATCH' && EDIT_ROUTE.test(target)) ||
+      (method === 'PUT' && target === '/taxonomy/bindings') ||
       (method === 'DELETE' && DELETE_ROUTE.test(target));
 
     if (!allowed) return res.status(403).json({ ok: false, error: 'BFF_ROUTE_NOT_ALLOWED' });
@@ -271,14 +272,17 @@ function createApp({ env = process.env, fetchImpl = fetch, katexDir, threeDir } 
       if (req.get('content-length')) headers['content-length'] = req.get('content-length');
       if (req.get('x-stem-request-id')) headers['x-stem-request-id'] = req.get('x-stem-request-id');
       body = req;
-    } else if (method === 'PATCH' || method === 'POST') {
+    } else if (method === 'PATCH' || method === 'POST' || method === 'PUT') {
       headers['content-type'] = 'application/json';
       body = JSON.stringify(req.body || {});
     }
 
     const longRunning = binary || target === '/chat/message' || /\/submit$/.test(target) || /\/check$/.test(target) || /\/extract$/.test(target) || target === '/archive/pull-hf' || /\/translate$/.test(target) || /\/generate$/.test(target);
     try {
-      const url = new URL('/api/v1/stem' + target, mock);
+      // New collection and figure contracts live on the root 3PMock API.
+      const rootApi = /^\/questions\/\d+\/figure$/.test(target) ||
+        (target === '/collections' && (req.query.target_app || req.query.collection_only || req.query.include_bulk || req.query.canonical_subject));
+      const url = new URL((rootApi ? '/api' : '/api/v1/stem') + target, mock);
       const searchAt = req.originalUrl.indexOf('?');
       if (searchAt >= 0) url.search = req.originalUrl.slice(searchAt);
       const upstream = await fetchImpl(url, {
@@ -299,7 +303,7 @@ function createApp({ env = process.env, fetchImpl = fetch, katexDir, threeDir } 
         });
       }
       res.status(upstream.status).set('Cache-Control', 'private, no-store');
-      for (const header of ['content-type', 'content-disposition', ...(pdf ? ['accept-ranges', 'content-range', 'content-length'] : [])]) {
+      for (const header of ['content-type', 'content-disposition', 'x-content-type-options', ...(pdf ? ['accept-ranges', 'content-range', 'content-length'] : [])]) {
         const value = upstream.headers.get(header);
         if (value) res.set(header, value);
       }
