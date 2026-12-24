@@ -489,6 +489,14 @@
             labFrame.labReset?.();
             for(const step of q._bundleSteps)labFrame.labStep?.(step.step_id,step.lab_action);
           }
+          fetch('/bff/learning-handoffs').then(r=>r.ok?r.json():null).then(data=>{
+            if(!wrap.isConnected)return;
+            const linked=data?.data?.find(x=>Number(x.question_id)===Number(q.id));
+            if(!linked)return;
+            const refs=el('div','tools');
+            for(const c of linked.citations||[]){if(c.deep_link_url!=='https://tpwork.site/learning/citations/'+c.citation_id)continue;const a=el('a','pill-tag',c.source_title+' · '+(c.printed_page_number||c.page_number||'')+' · '+(c.item_number||''));a.href=c.deep_link_url;a.target='_blank';a.rel='noopener';refs.append(a);}
+            wrap.append(refs);
+          }).catch(()=>{});
         } else if (mode === 'canvas') {
           if (fmt === 'circuit_sim' && host.StemCircuitSim) {
             const initSpec = (q.canvas_config && typeof q.canvas_config === 'object')

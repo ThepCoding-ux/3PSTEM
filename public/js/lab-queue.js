@@ -46,6 +46,9 @@
       <p class="hint">จัดอันดับข้อสอบที่เหมาะทำแบบจำลอง 3 มิติ / เรขาคณิต / กราฟ จากทั้งคลัง 3PMock, สอวน./TMO และ Error Log เลือกส่ง Prompt ชุดไป AI ใหญ่ หรือกดให้ 4-Key AI สร้างเข้าข้อทันที</p>
     `;
 
+    const portalQueue=el('section','callout');
+    portalQueue.append(el('h3','จุดบอดรอสร้างภาพจำลองจาก Portal'));
+    head.after(portalQueue);
     const tabBar = el('div', 'lq-tabs tools');
     const filterForm = el('form', 'filters lq-filters');
     const qInput = el('input');
@@ -177,6 +180,19 @@
         offset: String(state.offset)
       }).filter(([, v]) => v !== ''));
       let data;
+      let handoffs=[];try{const r=await fetch('/bff/learning-handoffs');if(r.ok)handoffs=(await r.json()).data||[];}catch{}
+      head.after(portalQueue);portalQueue.replaceChildren(el('h3','จุดบอดรอสร้างภาพจำลองจาก Portal'));
+      if(!handoffs.length)portalQueue.append(el('p','ไม่มีรายการ หรือคิว Portal ยังไม่พร้อม'));
+      for(const entry of handoffs.filter(h=>h.status!=='skipped')){
+        const card=el('article','callout');card.append(el('strong',entry.content.recall_prompt),el('p',entry.content.own_summary));
+        for(const c of entry.citations||[]){if(c.deep_link_url!=='https://tpwork.site/learning/citations/'+c.citation_id)continue;const a=el('a','pill-tag',c.source_title+' · '+(c.printed_page_number||c.page_number||'')+' · '+(c.item_number||''));a.href=c.deep_link_url;a.target='_blank';a.rel='noopener';card.append(a);}
+        const b=el('button','primary',entry.status==='ready'?'เปิด Lab':'สร้าง Lab (4-Key AI)');b.type='button';b.onclick=async()=>{
+          b.disabled=true;try{
+            if(entry.status!=='ready'){await api('/lab-queue/'+entry.question_id+'/generate',requestOptions('POST',{visibility:'always'}));await fetch('/bff/learning-handoffs/'+entry.handoff_id,{method:'PATCH',headers:{'content-type':'application/json'},body:JSON.stringify({status:'ready'})});}
+            await onLaunchQuestion?.({id:entry.question_id});await loadList(false);
+          }catch(e){statusLine.textContent=message?message(e):e.message;}finally{b.disabled=false;}
+        };card.append(b);portalQueue.append(card);
+      }
       try {
         data = await api('/lab-queue?' + qs.toString());
       } catch (err) {
@@ -296,7 +312,13 @@
           }
         });
 
+        const linked=handoffs.find(h=>Number(h.question_id)===Number(item.id));
         const actRow = el('div', 'tools lq-actions');
+        if(linked){
+          const refs=el('div','tools');refs.append(el('span','pill-tag','Portal · จุดบอด'));
+          for(const c of linked.citations||[]){if(c.deep_link_url!=='https://tpwork.site/learning/citations/'+c.citation_id)continue;const a=el('a','pill-tag',c.source_title+' · '+(c.printed_page_number||c.page_number||'')+' · '+(c.item_number||''));a.href=c.deep_link_url;a.target='_blank';a.rel='noopener';refs.append(a);}
+          actRow.append(refs);
+        }
         const aiBtn = el('button', 'primary', 'สร้าง Lab (4-Key AI)');
         aiBtn.type = 'button';
         aiBtn.addEventListener('click', async () => {
@@ -310,6 +332,7 @@
             }
             item.diagram_count = (item.diagram_count || 0) + 1;
             item.queue_status = 'ready';
+            if(linked)await fetch('/bff/learning-handoffs/'+linked.handoff_id,{method:'PATCH',headers:{'content-type':'application/json'},body:JSON.stringify({status:'ready'})}).catch(()=>{});
             if (genRes.diagram) {
               item.diagrams = [genRes.diagram, ...(item.diagrams || [])];
             }

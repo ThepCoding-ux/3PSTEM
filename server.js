@@ -284,6 +284,18 @@ function createApp({ env = process.env, fetchImpl = fetch, katexDir, threeDir } 
     return forwardRootApi(req, res, `/api/v1/crystallization/${id}`);
   });
 
+  // Separate owner-bound worker bridge; token never enters the browser.
+  async function learningBridge(req,res){
+    if(String(req.user?.id)!==String(env.LEARNING_WORKER_OWNER_ID||'')||String(env.LEARNING_WORKER_TOKEN||'').length<32)return res.status(403).json({ok:false,error:'WORKER_OWNER_REQUIRED'});
+    const id=req.params.id;
+    if(id&&!/^[0-9a-f-]{36}$/i.test(id))return res.status(422).json({ok:false,error:'INVALID_HANDOFF_ID'});
+    try{
+      const response=await fetchImpl(mock.origin+'/api/learning/stem-handoffs'+(id?'/'+id:''),{method:req.method,redirect:'error',signal:AbortSignal.timeout(10000),headers:{'content-type':'application/json','x-learning-worker-token':env.LEARNING_WORKER_TOKEN},body:id?JSON.stringify({status:req.body?.status}):undefined});
+      res.status(response.status).json(await response.json());
+    }catch{res.status(502).json({ok:false,error:'LEARNING_QUEUE_UNAVAILABLE'});}
+  }
+  app.get('/bff/learning-handoffs',learningBridge);
+  app.patch('/bff/learning-handoffs/:id',learningBridge);
   app.use('/bff', async (req, res, next) => {
     const target = req.path;
     const method = req.method;

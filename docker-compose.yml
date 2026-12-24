@@ -11,6 +11,8 @@ services:
       - PUBLIC_BASE_URL=${PUBLIC_BASE_URL:-https://stem.tpwork.site}
       - CENTRAL_PORTAL_URL=${CENTRAL_PORTAL_URL:-https://tpwork.site}
       - CENTRAL_PORTAL_INTERNAL_URL=${CENTRAL_PORTAL_INTERNAL_URL:-http://192.168.1.50:3005}
+      - LEARNING_WORKER_TOKEN=${LEARNING_WORKER_TOKEN:-}
+      - LEARNING_WORKER_OWNER_ID=${LEARNING_WORKER_OWNER_ID:-}
       - MOCK_API_INTERNAL_URL=${MOCK_API_INTERNAL_URL:-http://192.168.1.50:3090}
       - PORTAL_WIDGET_URL=${PORTAL_WIDGET_URL:-https://tpwork.site/public/nexus-noggon.js}
     deploy:
