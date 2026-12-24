@@ -218,7 +218,7 @@ function choose(target, filters = {}, nextTab = null, { fromLocation = false } =
   const questionViews = ['archive', 'sets', 'bank', 'arena', 'papers'];
   state.questionSubView = state.questionId ? 'bank'
     : questionViews.includes(filters.subview) ? filters.subview
-    : state.target.chapter_id ? 'bank' : state.collectionId ? 'sets' : 'archive';
+    : state.target.chapter_id || filters.q || filters.has_lab ? 'bank' : 'sets';
   state.labSubView = filters.subview === 'queue' ? 'queue' : 'tools';
   state.requestedLabId = filters.lab_id || '';
   const { subject, chapter, topic } = selectedPath();
@@ -291,6 +291,7 @@ async function startQuickPractice(opts = {}) {
     subtopic_id: subId,
     collection_id: colId,
     contest_name: opts.contest_name || '',
+    source_pool: opts.source_pool || 'curated',
     mode: opts.mode || '',
     count,
     runner_mode: opts.runner_mode || 'practice',
@@ -911,7 +912,7 @@ async function displayQuestions(container, generation, before = '', signal = und
     container.append(sk);
   }
   const result = await api('/questions?' + params({
-    q: state.search, mode: state.mode, source_id: state.source,
+    q: state.search, mode: state.mode, source_pool: state.questionId ? 'all' : 'curated', has_lab: state.archiveLab ? '1' : '', source_id: state.source,
     difficulty_id: state.difficulty,
     diff_min: state.diffMin, diff_max: state.diffMax,
     collection_id: state.collectionId,
@@ -1039,6 +1040,18 @@ async function reload() {
         displayGlobalLab(content);
       }
     } else if (state.tab === 'questions') {
+      const tabs = node('nav', '', 'lab-switcher-bar');
+      tabs.setAttribute('aria-label', 'มุมมองคลังโจทย์');
+      for (const [view, label] of [
+        ['sets', 'ชุดข้อสอบ 3PMock'], ['bank', 'สำรวจโจทย์รายข้อ'],
+        ['papers', 'ชุดสอบที่บันทึกไว้'], ['arena', 'นำเข้า PDF สนามสอบ'],
+        ['archive', 'คลังโจทย์กลาง EN (816K)']
+      ]) {
+        const tab = button(label, () => window.StemStudyHome.navigate('questions', {}, { subview: view }), 'chip-btn');
+        tab.setAttribute('aria-pressed', String(state.questionSubView === view));
+        tabs.append(tab);
+      }
+      content.append(tabs);
       if (state.questionSubView === 'sets' && !state.questionId && !state.uncategorized && window.StemFocusRunner) {
         const setsHost = node('div', '', '');
         content.append(setsHost);
@@ -1073,7 +1086,7 @@ async function reload() {
           taxonomy: state.taxonomy,
           onPracticeQuestion: q => {
             state.questionSubView = 'bank';
-            choose(q.stem_chapter_id ? { subject_id: 'math', chapter_id: q.stem_chapter_id } : {}, { question_id: String(q.id), subview: 'bank' }, 'questions');
+            choose(q.stem_chapter_id ? { subject_id: q.canonical_subject || q.stem_subject_id || q.stem_chapter_id.split('.')[0], chapter_id: q.stem_chapter_id } : {}, { question_id: String(q.id), subview: 'bank' }, 'questions');
           },
           onRefresh: () => refreshDashboard().catch(() => {})
         });
@@ -1146,6 +1159,9 @@ async function reload() {
               const res = await api('/sets/generate', requestOptions('POST', {
                 ...state.target,
                 q: state.search,
+                source_pool: 'curated',
+                has_lab: state.archiveLab ? '1' : '',
+                collection_id: state.collectionId,
                 mode: state.mode,
                 source_id: state.source,
                 difficulty_id: state.difficulty,
@@ -1418,7 +1434,7 @@ async function bootTaxonomy() {
     window.StemStudyHome.showLocation();
     window.StemStudyHome.refreshBadge();
     window.StemLoader?.setTopLoading?.(false);
-    api('/taxonomy').then(fresh => {
+    api('/taxonomy?source_pool=curated').then(fresh => {
       if (!fresh) return;
       state.taxonomy = fresh;
       saveTaxonomyCache(fresh);
@@ -1433,7 +1449,7 @@ async function bootTaxonomy() {
     $('content').replaceChildren(window.StemLoader.skeletonCards(3, { hero: true, label: 'กำลังเชื่อมต่อคลัง 3PSTEM และจัดเตรียมบทเรียน…' }));
   }
   try {
-    const taxonomy = await api('/taxonomy');
+    const taxonomy = await api('/taxonomy?source_pool=curated');
     state.taxonomy = taxonomy;
     saveTaxonomyCache(taxonomy);
     buildTaxonomy();

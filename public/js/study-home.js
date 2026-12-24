@@ -156,7 +156,7 @@
 
   function loadGraph() {
     if (!graphRequest) {
-      graphRequest = api('/hub/graph?local=1').then(value => {
+      graphRequest = api('/hub/graph?local=1&source_pool=curated').then(value => {
         graph = value;
         graphFailed = false;
         return value;
@@ -165,17 +165,31 @@
     return graphRequest;
   }
 
+  function subjectCounts(id, taxonomy, hub) {
+    const key = item => item.canonical_subject || item.id || item.subject_id;
+    const graphData = hub?.graph || hub;
+    const measured = (graphData?.subjects || []).find(item => key(item) === id);
+    const tax = (taxonomy?.subjects || []).find(item => key(item) === id);
+    const count = item => item?.question_count ?? item?.total_questions ?? item?.questions ?? item?.total ?? item?.count;
+    const number = value => value != null && value !== '' && Number.isFinite(Number(value)) ? Number(value) : undefined;
+    const chapterCount = item => item?.chapters?.length && item.chapters.some(c => number(count(c)) !== undefined)
+      ? item.chapters.reduce((sum, c) => sum + (number(count(c)) || 0), 0) : undefined;
+    const total = number(count(measured)) ?? number(count(tax)) ?? chapterCount(measured) ?? chapterCount(tax);
+    const solved = number(graphData?.solvedBySub?.[id] ?? hub?.solvedBySub?.[id]) ?? number(taxonomy?.solvedBySub?.[id]) ??
+      number(measured?.solved) ?? number(tax?.solved) ?? 0;
+    return { total: total ?? 0, solved, known: total !== undefined };
+  }
+
   function renderSubjects(row) {
     const available = state.taxonomy?.subjects || [];
     const metrics = graph?.subjects || graph?.graph?.subjects || [];
     row.replaceChildren();
     subjects.forEach((id, i) => {
       const subject = available.find(item => item.id === id);
-      const measure = metrics.find(item => item.id === id);
+      const measure = metrics.find(item => (item.canonical_subject || item.id || item.subject_id) === id);
       const starterCount = window.StemStarterLabs?.forSubject(id).length || 0;
       const labs = starterCount + Number(measure?.diagrams ?? subject?.diagram_count ?? 0);
-      const total = (measure?.chapters || []).reduce((sum, item) => sum + Number(item.questions || 0), 0);
-      const solved = Number(measure?.solved || 0);
+      const { total, solved, known } = subjectCounts(id, state.taxonomy, graph);
       const card = bindLink('', 'chapters', { subject_id: id }, {}, 'study-subject');
       card.classList.add('tone-'+id);
       const progress=node('div','','study-progress');
@@ -186,10 +200,10 @@
       const fill=node('div');fill.style.width=percent+'%';progress.append(fill);
       const mark=node('span','','study-icon');mark.append(icon(i));
       card.append(mark,node('h3',names[i]),node('p',(subject?.chapters?.length||0)+' บท · '+labs+' Lab','study-metrics'));
-      if (measure) {
-        card.append(progress, node('small', total ? 'ตอบถูก ' + solved + ' จาก ' + total + ' ข้อ' : 'ยังไม่มีโจทย์ประจำบท'));
+      if (known) {
+        card.append(progress, node('small', total ? 'ตอบถูก ' + solved + ' จาก ' + total + ' ข้อ' : 'ยังไม่มีโจทย์ในคลัง 3PMock'));
       } else if (graph) {
-        card.append(node('small', 'ยังไม่มีโจทย์ประจำบท'));
+        card.append(node('small', 'ยังไม่ได้รับจำนวนโจทย์จากคลัง'));
       } else if (graphFailed) {
         card.append(node('small', 'โหลดความคืบหน้าไม่ได้'));
       } else {
@@ -226,7 +240,7 @@
     live.append(checkbox,node('span','เฉพาะข้อที่มี Lab'));
     form.addEventListener('submit', event => {
       event.preventDefault();
-      navigate('questions',{}, {q:input.value.trim(),has_lab:checkbox.checked?'1':''});
+      navigate('questions',{}, {subview:'bank',q:input.value.trim(),has_lab:checkbox.checked?'1':''});
     });
     discovery.append(form,live);
     top.append(resumeTile,discovery);
@@ -245,7 +259,28 @@
       info.append(node('h3',title),node('p',description),button('ทดลองเล่นเลย',()=>openStarter(id),'study-open-lab'));
       card.append(visual,info);gallery.append(card);
     });
-    container.append(top,course,labs);
+    const packs = node('section','','study-courses');
+    const packGrid = node('div','','rec-set-grid');
+    packs.append(node('h2','ชุดข้อสอบจากคลัง 3PMock พร้อมฝึก'), packGrid,
+      bindLink('ดูชุดข้อสอบทั้งหมด','questions',{}, {subview:'sets'},'button'));
+    packGrid.append(node('p','กำลังโหลดชุดข้อสอบ…','hint'));
+    api('/sets/recommended?source_pool=curated').then(rec => {
+      if (!packGrid.isConnected) return;
+      packGrid.replaceChildren();
+      const collections = (rec.collection_packs || []).filter(c => !c.is_bulk_archive && Number(c.total ?? c.question_count) > 0);
+      for (const pack of collections.slice(0,6)) {
+        const card = node('article','','rec-set-card');
+        card.append(node('h3',pack.title),node('p',Number(pack.total ?? pack.question_count).toLocaleString('th-TH')+' ข้อ','hint'),
+          button('เริ่มฝึก', async self => {
+            self.disabled = true;
+            try { await window.__startStemPractice({ subject_id:'', chapter_id:'', subtopic_id:'', collection_id:pack.collection_id ?? pack.id, title:pack.title, source_pool:'curated' }); }
+            finally { self.disabled = false; }
+          },'primary'));
+        packGrid.append(card);
+      }
+      if (!collections.length) packGrid.append(node('p','ยังไม่มีชุดข้อสอบพร้อมฝึก','hint'));
+    }).catch(() => { if (packGrid.isConnected) packGrid.replaceChildren(node('p','โหลดชุดข้อสอบไม่สำเร็จ · เปิดคลังเพื่อลองใหม่','hint')); });
+    container.append(top,course,packs,labs);
     loadGraph().then(() => { if (row.isConnected) renderSubjects(row); });
     initProfile();
   }
@@ -344,7 +379,7 @@
     const current=node('strong',topic?.name_th||chapter.name_th);
     current.setAttribute('aria-current','page');
     crumbs.append(current);
-    const measured = graph?.subjects.find(entry => entry.id === subject.id)?.chapters.find(entry => entry.id === chapter.id);
+    const measured = (graph?.subjects || graph?.graph?.subjects)?.find(entry => (entry.canonical_subject || entry.id) === subject.id)?.chapters?.find(entry => entry.id === chapter.id);
     const labCount = (window.StemStarterLabs?.forChapter(chapter.id).length || 0) +
       Number(measured?.diagrams ?? chapter.diagram_count ?? 0);
     const number = value => Number(value||0).toLocaleString('th-TH');
@@ -396,7 +431,7 @@
   document.addEventListener('DOMContentLoaded',()=>{
     document.querySelectorAll('#study-manage-panel button').forEach((item,i)=>item.prepend(icon(i%4)));
   },{once:true});
-  window.StemStudyHome = { focusedLabContext: (item,question,runner) => {
+  window.StemStudyHome = { subjectCounts, focusedLabContext: (item,question,runner) => {
     if(!question?.stem_chapter_id || item.visibility==='solution_only') return null;
     const context=labContext(item,{chapter_id:question.stem_chapter_id},question);
     if(!context)return null;
