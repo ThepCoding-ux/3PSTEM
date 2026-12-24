@@ -22,7 +22,7 @@ test('v3.2.0 UI fixes & Focus Runner: single galaxy HUD, nowrap inline-check, Fo
   assert.match(fr, /host\.StemFocusRunner\s*=\s*\{\s*launchSet,\s*renderSetsHub,\s*questionFormat\s*\}/);
 
   const appJs = fs.readFileSync(path.join(ROOT, 'public/app.js'), 'utf8');
-  assert.match(appJs, /state\.target\.chapter_id \? 'bank' : state\.collectionId \? 'sets' : 'archive'/);
+  assert.match(appJs, /state\.target\.chapter_id \|\| filters\.q \|\| filters\.has_lab \? 'bank' : 'sets'/);
   assert.match(appJs, /state\.questionSubView === 'sets'/);
   assert.match(appJs, /renderSetsHub/);
 });
