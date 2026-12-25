@@ -27,7 +27,7 @@ const HUB_READ = new RegExp(
   'i'
 );
 const HUB_WRITE = new RegExp(
-  '^/(?:hub/(?:prompt|import/(?:preview|commit)|questions|graph/links)|taxonomy/(?:subjects|chapters|subtopics|auto-sync)|question-taxonomy/batch|bulk-import|diagrams/(?:bulk-delete|chapter-prompt)|chapters/[a-z0-9._-]+/(?:bind-tutor|bind-question|sheets)|papers(?:/' + UUID + '/sessions(?:/' + UUID + '/submit)?)?|chat/message|archive/(?:promote|promote-proofs|pull-hf)|booklets(?:/' + UUID + '/(?:upload|extract))?|sets/generate|lab-queue(?:/(?:batch-prompt|\\d+/generate))?)$',
+  '^/(?:hub/(?:prompt|import/(?:preview|commit)|questions|graph/links)|taxonomy/(?:subjects|chapters|subtopics|auto-sync)|question-taxonomy/batch|bulk-import|diagrams/(?:bulk-delete|chapter-prompt)|chapters/[a-z0-9._-]+/(?:bind-tutor|bind-question|sheets)|papers(?:/' + UUID + '/sessions(?:/' + UUID + '/submit)?)?|chat/message|archive/(?:promote|promote-proofs|pull-hf)|booklets(?:/' + UUID + '/(?:upload|extract))?|sets/(?:generate|submit-batch)|lab-queue(?:/(?:batch-prompt|\\d+/generate))?)$',
   'i'
 );
 const EDIT_ROUTE = new RegExp('^/(?:notes/' + UUID + '|questions/\\d+/(?:rubric|taxonomy)|diagrams/\\d+|taxonomy/(?:subjects|chapters|subtopics)/[a-z0-9._-]+)$', 'i');
@@ -277,7 +277,8 @@ function createApp({ env = process.env, fetchImpl = fetch, katexDir, threeDir } 
       body = JSON.stringify(req.body || {});
     }
 
-    const longRunning = binary || target === '/chat/message' || /\/submit$/.test(target) || /\/check$/.test(target) || /\/extract$/.test(target) || target === '/archive/pull-hf' || /\/translate$/.test(target) || /\/generate$/.test(target);
+    const isBatchSubmit = target === '/sets/submit-batch';
+    const longRunning = binary || isBatchSubmit || target === '/chat/message' || /\/submit$/.test(target) || /\/check$/.test(target) || /\/extract$/.test(target) || target === '/archive/pull-hf' || /\/translate$/.test(target) || /\/generate$/.test(target);
     try {
       // New collection and figure contracts live on the root 3PMock API.
       const rootApi = /^\/questions\/\d+\/figure$/.test(target) ||
@@ -290,7 +291,7 @@ function createApp({ env = process.env, fetchImpl = fetch, katexDir, threeDir } 
         headers,
         body,
         ...(binary ? { duplex: 'half' } : {}),
-        signal: AbortSignal.timeout(longRunning ? 90000 : 25000),
+        signal: AbortSignal.timeout(isBatchSubmit ? 120000 : longRunning ? 90000 : 25000),
         redirect: 'error'
       });
       const ct = upstream.headers.get('content-type') || '';

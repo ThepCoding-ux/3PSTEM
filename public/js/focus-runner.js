@@ -133,7 +133,8 @@
     const langModes = new Map(); // q.id -> 'th' | 'en'
     const solLangModes = new Map(); // q.id -> 'th' | 'en'
     const chapterHubCache = new Map();
-    const uploadedProofs = new Map(); // q.id -> { file, dataUrl }
+    const uploadedProofs = new Map(); // q.id -> File
+    const writtenTexts = new Map(); // q.id -> string
     const crystallizedIds = new Set();
     let activeLeftInstance = null;
     let sheetViewer = null;
@@ -694,7 +695,39 @@
 
         if (isDrawn(q)) {
           const uploadWrap = el('div', 'fr-freehand-box');
-          uploadWrap.append(el('p', 'hint', 'เขียนแสดงวิธีทำบนกระดานฝั่งซ้าย หรือแนบภาพ/PDF ลายมือของข้อนี้:'));
+          uploadWrap.append(el('p', 'hint', 'พิมพ์คำตอบ/แสดงวิธีทำ หรือเขียนบนกระดานฝั่งซ้าย หรือแนบภาพ/PDF ลายมือของข้อนี้:'));
+
+          const textInput = document.createElement('textarea');
+          textInput.className = 'fr-written-textarea';
+          textInput.rows = 4;
+          textInput.setAttribute('aria-label', 'พิมพ์คำตอบหรือแสดงวิธีทำ ข้อ ' + (qIdx + 1));
+          textInput.placeholder = runnerMode === 'practice'
+            ? 'พิมพ์คำตอบ แนวคิด หรือวิธีทำ... (กด Enter ขึ้นบรรทัดใหม่ · กด Ctrl/Cmd+Enter เพื่อตรวจ)'
+            : 'พิมพ์คำตอบ แนวคิด หรือแสดงวิธีทำ... (กด Enter ขึ้นบรรทัดใหม่)';
+          textInput.value = writtenTexts.get(q.id) || '';
+          textInput.addEventListener('input', () => {
+            const v = textInput.value.trim();
+            if (v) {
+              writtenTexts.set(q.id, textInput.value);
+              answers.set(q.id, v);
+            } else {
+              writtenTexts.delete(q.id);
+              if (uploadedProofs.has(q.id)) answers.set(q.id, '__file__');
+              else if (scratches.get(q.id)?.ctrl?.hasInk()) answers.set(q.id, '__canvas__');
+              else answers.delete(q.id);
+            }
+            syncBottomActions();
+            renderPalette();
+          });
+          textInput.addEventListener('keydown', e => {
+            if (!e || e.isComposing || e.keyCode === 229) return;
+            // Multi-line textarea: bare Enter inserts newline; only Ctrl/Cmd+Enter submits in practice mode
+            if (e.key === 'Enter' && (e.ctrlKey || e.metaKey) && runnerMode === 'practice' && !results.has(q.id)) {
+              e.preventDefault();
+              handleCenterAction();
+            }
+          });
+          lockedInputs.push(textInput);
 
           const openPadBtn = el('button', 'chip-btn', 'เปิดกระดานเขียนวิธีทำฝั่งซ้าย');
           openPadBtn.type = 'button';
@@ -709,12 +742,13 @@
             const f = fileInput.files?.[0];
             if (!f) return;
             uploadedProofs.set(q.id, f);
-            answers.set(q.id, '__file__');
+            if (!writtenTexts.get(q.id)?.trim()) answers.set(q.id, '__file__');
             fileStatus.textContent = `แนบไฟล์แล้ว: ${f.name}`;
             syncBottomActions();
             renderPalette();
           });
-          uploadWrap.append(openPadBtn, fileInput, fileStatus);
+          lockedInputs.push(fileInput);
+          uploadWrap.append(textInput, openPadBtn, fileInput, fileStatus);
 
           if (runnerMode === 'practice' && !q.has_rubric) {
             const sgRow = el('div', 'tools fr-selfgrade-row');
@@ -734,20 +768,26 @@
           answerBox.append(uploadWrap);
 
           readValue = async () => {
-            if (uploadedProofs.has(q.id)) return { file: uploadedProofs.get(q.id), input_source: 'file_upload' };
+            const text = String(writtenTexts.get(q.id) || '').trim();
+            const file = uploadedProofs.get(q.id) || null;
             const sc = scratches.get(q.id);
+            let canvasPart = null;
             if (sc?.simCtrl?.hasWork()) {
-              return { input_source: 'canvas_draw', request_id: `fr-${Date.now()}-${q.id}`, ...sc.simCtrl.exportSubmission() };
-            }
-            if (sc?.ctrl?.hasInk()) {
-              return {
+              canvasPart = { input_source: 'canvas_draw', request_id: `fr-${Date.now()}-${q.id}`, ...sc.simCtrl.exportSubmission() };
+            } else if (sc?.ctrl?.hasInk()) {
+              canvasPart = {
                 input_source: 'canvas_draw',
                 request_id: `fr-${Date.now()}-${q.id}`,
                 png_data_url: await sc.ctrl.toDataURL(),
                 structured_json: sc.ctrl.exportTelemetry()
               };
             }
-            return null;
+            if (!text && !file && !canvasPart) return null;
+            return {
+              ...(canvasPart || {}),
+              ...(file ? { file, input_source: canvasPart ? canvasPart.input_source : 'file_upload' } : {}),
+              ...(text ? { text } : {})
+            };
           };
           return;
         }
@@ -855,7 +895,10 @@
             syncBottomActions(); renderPalette();
           });
           inp.addEventListener('keydown', e => {
-            if (e.key === 'Enter' && runnerMode === 'practice' && !results.has(q.id)) {
+            if (!e || e.isComposing || e.keyCode === 229) return;
+            const tag = String(e.target?.tagName || '').toLowerCase();
+            if (tag === 'textarea') return;
+            if (e.key === 'Enter' && !e.shiftKey && runnerMode === 'practice' && !results.has(q.id)) {
               e.preventDefault();
               handleCenterAction();
             }
@@ -1414,7 +1457,7 @@
         const val = await w.readValue();
         const tSec = timings.get(q.id) || 0;
         if (w.isDrawn) {
-          if (q.has_rubric && val && val.file instanceof File) {
+          if (q.has_rubric && val && val.file instanceof File && !val.text && !val.png_data_url) {
             const nonce = `fr-${Date.now()}-${q.id}`;
             const subRes = await api(`/questions/${q.id}/freehand?input_source=file_upload`, {
               method: 'POST',
@@ -1423,13 +1466,37 @@
             });
             results.set(q.id, { status: subRes.submission?.status || 'pending', submission_id: subRes.submission?.id });
             paintQuestionFeedback(q, results.get(q.id));
-          } else if (q.has_rubric && val && typeof val === 'object' && val.png_data_url) {
+          } else if (q.has_rubric && val && typeof val === 'object' && val.png_data_url && !val.text) {
             const subRes = await api(`/questions/${q.id}/interactive-submit`, requestOptions('POST', val));
             results.set(q.id, { status: subRes.submission?.status || 'pending', submission_id: subRes.submission?.id });
             paintQuestionFeedback(q, results.get(q.id));
-          } else if (scratches.get(q.id)?.ctrl?.hasInk()) {
-            await submitCanvasFor4Step(q);
-            return;
+          } else if (val?.text || val?.file || val?.png_data_url || scratches.get(q.id)?.ctrl?.hasInk()) {
+            const attachments = [];
+            if (val?.file) {
+              const rawUrl = await new Promise((resolve, reject) => {
+                const reader = new FileReader();
+                reader.onload = () => resolve(String(reader.result || ''));
+                reader.onerror = () => reject(reader.error);
+                reader.readAsDataURL(val.file);
+              });
+              const compressed = rawUrl.startsWith('data:image/')
+                ? await compressStemCanvasDataUrl(rawUrl, { maxDim: 1600, quality: 0.82 })
+                : { mime_type: val.file.type || 'application/octet-stream', base64_or_url: rawUrl };
+              attachments.push({ ...compressed, source: 'file_upload' });
+            }
+            const canvasUrl = val?.png_data_url || (scratches.get(q.id)?.ctrl?.hasInk() ? await scratches.get(q.id).ctrl.toDataURL() : '');
+            if (canvasUrl) {
+              const compressedCanvas = await compressStemCanvasDataUrl(canvasUrl, { maxDim: 1600, quality: 0.82 });
+              attachments.push({ ...compressedCanvas, source: 'canvas' });
+            }
+            const res = await api(`/questions/${q.id}/check`, requestOptions('POST', {
+              answer: val?.text || '',
+              time_spent_sec: tSec,
+              ...(attachments.length ? { attachments, force_ai: true } : (opts?.forceAi ? { force_ai: true } : {}))
+            }));
+            results.set(q.id, toRunnerGradeResult(q, res));
+            paintQuestionFeedback(q, results.get(q.id));
+            onDone?.();
           } else {
             const res = await api(`/questions/${q.id}/self-grade`, requestOptions('POST', { verdict: 'reveal_only', time_spent_sec: tSec }));
             results.set(q.id, { status: 'reveal_only', correct_answer: res.correct_answer, explanation: res.explanation, explanation_th: res.explanation_th, solution_diagrams: res.solution_diagrams });
@@ -1497,46 +1564,86 @@
           }
           examSnapshot = snapshot;
         }
+
+        const batchItems = [];
+        const batchQuestions = [];
+
         for (const q of questions) {
           if (results.has(q.id)) continue;
           const { val, ink, isDrawn, tSec } = examSnapshot.get(q.id);
-          if (q.has_rubric && val?.file instanceof File && !ink) {
+          if (q.has_rubric && val?.file instanceof File && !ink && !val?.text) {
             const subRes = await api(`/questions/${q.id}/freehand?input_source=file_upload`, {
               method: 'POST',
               headers: { 'content-type': 'application/octet-stream', 'x-stem-request-id': `fr-exam-${set.id || examRequestId}-${q.id}` },
               body: val.file
             });
             results.set(q.id, { status: subRes.submission?.status || 'pending', submission_id: subRes.submission?.id });
-          } else if (isDrawn && val?.png_data_url && q.has_rubric) {
+          } else if (isDrawn && val?.png_data_url && q.has_rubric && !val?.text) {
             const subRes = await api(`/questions/${q.id}/interactive-submit`, requestOptions('POST', val));
             results.set(q.id, { status: subRes.submission?.status || 'pending', submission_id: subRes.submission?.id });
-          } else if (val?.file || val?.png_data_url || val?.structured_json || ink || (!isDrawn && val != null && val !== '' && (typeof val !== 'object' || Object.keys(val).length))) {
+          } else {
             const attachments = [];
             if (val?.file) {
               const data = await new Promise((resolve, reject) => {
                 const reader = new FileReader();
-                reader.onload = () => resolve(reader.result);
+                reader.onload = () => resolve(String(reader.result || ''));
                 reader.onerror = () => reject(reader.error);
                 reader.readAsDataURL(val.file);
               });
-              attachments.push({ mime_type: val.file.type || 'application/octet-stream', base64_or_url: data, source: 'file_upload' });
+              const image = data.startsWith('data:image/')
+                ? await compressStemCanvasDataUrl(data)
+                : { mime_type: val.file.type || 'application/octet-stream', base64_or_url: data };
+              attachments.push({ ...image, source: 'file_upload' });
             }
             if (val?.png_data_url || ink) {
               const image = await compressStemCanvasDataUrl(val?.png_data_url || ink);
               attachments.push({ ...image, source: 'canvas' });
             }
-            const res = await api(`/questions/${q.id}/check`, requestOptions('POST', {
-              answer: isDrawn ? '' : val ?? '',
+            const answerPayload = isDrawn
+              ? (val?.text || '')
+              : (val ?? '');
+            batchItems.push({
+              question_id: q.id,
+              answer: answerPayload,
               time_spent_sec: tSec,
               ...(attachments.length ? { attachments, force_ai: true } : val?.structured_json ? { force_ai: true } : {}),
               ...(val?.structured_json ? { structured_json: val.structured_json } : {})
-            }));
-            results.set(q.id, toRunnerGradeResult(q, res));
-          } else {
-            const res = await api(`/questions/${q.id}/self-grade`, requestOptions('POST', { verdict: 'reveal_only', time_spent_sec: tSec }));
-            results.set(q.id, { status: 'unanswered', correct_answer: res.correct_answer, explanation: res.explanation, explanation_th: res.explanation_th, solution_diagrams: res.solution_diagrams });
+            });
+            batchQuestions.push(q);
           }
         }
+
+        if (batchItems.length > 0) {
+          const batchRes = await api('/sets/submit-batch', requestOptions('POST', {
+            mode: 'exam',
+            idempotency_key: `fr-batch-${set.id || examRequestId}`,
+            items: batchItems
+          }));
+          const byId = batchRes?.results || {};
+          for (const q of batchQuestions) {
+            const res = byId[String(q.id)];
+            if (!res) continue;
+            if (res.status === 'unanswered' || res.verdict === 'unanswered') {
+              results.set(q.id, {
+                status: 'unanswered',
+                verdict: 'unanswered',
+                is_correct: false,
+                score: 0,
+                error_tags: [],
+                error_tag_labels: [],
+                feedback_th: '',
+                rubric_steps: [],
+                correct_answer: res.correct_answer || q.answer || '',
+                explanation: res.explanation || '',
+                explanation_th: res.explanation_th || '',
+                solution_diagrams: res.solution_diagrams
+              });
+            } else {
+              results.set(q.id, toRunnerGradeResult(q, res));
+            }
+          }
+        }
+
         finished = true;
         clearInterval(timerId);
         onDone?.();
@@ -1624,7 +1731,13 @@
         const r = results.get(q.id) || {};
         const li = el('li', '');
         const meta = el('div', 'question-meta');
-        const stLabel = needsReview(r) || ['pending', 'grading'].includes(r.status) ? 'รอตรวจทาน' : (r.status === 'correct' || r.is_correct) ? 'ถูกต้อง' : (r.status === 'partial' ? 'ถูกบางส่วน' : 'ทบทวน');
+        const stLabel = needsReview(r) || ['pending', 'grading'].includes(r.status)
+          ? 'รอตรวจทาน'
+          : (r.status === 'correct' || r.is_correct)
+            ? 'ถูกต้อง'
+            : (r.status === 'partial' || r.verdict === 'partial'
+              ? `ถูกบางส่วน (${Math.round(Number(r.score ?? 0.5) * 100)}%)`
+              : 'ทบทวน');
         meta.append(el('span', 'pill-tag tabular-num', `ข้อที่ ${qIdx + 1}`), el('span', 'pill-tag is-subtle', stLabel));
         if (r.correct_answer) {
           const ansPill = el('span', 'pill-tag', '');
@@ -1634,6 +1747,37 @@
         const bDiv = el('div');
         bDiv.innerHTML = `<div>${renderRichBody(q.translation?.content_th || q.content, q.table_markdown)}</div>`;
         li.append(meta, bDiv);
+        const tagLabels = (Array.isArray(r.error_tag_labels) && r.error_tag_labels.length)
+          ? r.error_tag_labels
+          : (Array.isArray(r.error_tags) ? r.error_tags : []);
+        if (r.feedback_th || r.first_error_step || tagLabels.length || (Array.isArray(r.rubric_steps) && r.rubric_steps.length)) {
+          const g4Summary = el('div', 'fr-grade4-box');
+          if (r.feedback_th) {
+            const fbDiv = el('div', 'fr-explanation');
+            fbDiv.innerHTML = renderRichBody(r.feedback_th);
+            g4Summary.append(fbDiv);
+          }
+          if (r.first_error_step) {
+            const errDiv = el('div', 'fr-grade4-first-err');
+            errDiv.innerHTML = `<strong>จุดเริ่มพลาด:</strong> ${esc(r.first_error_step)}`;
+            g4Summary.append(errDiv);
+          }
+          if (tagLabels.length) {
+            const tagsDiv = el('div', 'fr-grade4-tags');
+            for (const t of tagLabels) tagsDiv.append(el('span', 'fr-grade4-tag', t));
+            g4Summary.append(tagsDiv);
+          }
+          if (Array.isArray(r.rubric_steps) && r.rubric_steps.length) {
+            const ul = el('ul', 'fr-grade4-rubric');
+            for (const st of r.rubric_steps) {
+              const stepLi = el('li', '');
+              stepLi.innerHTML = `<strong>${esc(st.step || 'ขั้นตอน')}:</strong> ${esc(st.note || st.status || '')}`;
+              ul.append(stepLi);
+            }
+            g4Summary.append(ul);
+          }
+          li.append(g4Summary);
+        }
         const solText = r.explanation_th || r.explanation;
         if (solText) {
           const det = document.createElement('details');
