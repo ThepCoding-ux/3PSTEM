@@ -782,7 +782,7 @@ function openImport(init = {}) {
             el.disabled = true;
             try {
               const synced = await api('/taxonomy/auto-sync', requestOptions('POST', {
-                question_ids: result.ids, create_missing: false
+                question_ids: result.ids, create_missing: false, prefer_canonical: true
               }));
               status.textContent = synced.synced
                 ? 'จัดบทแล้ว ' + synced.synced + ' ข้อ' : 'ยังไม่พบบทจากข้อมูลโจทย์ที่นำเข้า';

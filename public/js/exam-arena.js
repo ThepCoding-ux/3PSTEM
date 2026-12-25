@@ -66,8 +66,7 @@
       ['amc_aime', 'AMC / AIME'],
       ['general', 'สนามสอบทั่วไป']
     ];
-    const mathChapters = (taxonomy?.subjects || []).find(s => s.id === 'math')?.chapters || [];
-    const chOpts = [['', 'ให้ AI จัดบทให้อัตโนมัติ'], ...mathChapters.map(c => [c.id, c.name_th])];
+    const chOpts = [['', 'ให้ AI จัดบทให้อัตโนมัติ'], ...(taxonomy?.subjects || []).flatMap(s => (s.chapters || []).map(c => [c.id, s.name_th + ' · ' + c.name_th]))];
 
     form.innerHTML = `
       <label>ชื่อชุดข้อสอบ <input name="title" required maxlength="180" placeholder="เช่น สอวน. คณิตศาสตร์ ศูนย์ กทม. 2566"></label>

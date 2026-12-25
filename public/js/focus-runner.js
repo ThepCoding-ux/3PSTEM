@@ -51,6 +51,50 @@
     return renderMath(text);
   }
 
+  function figureUrl(q) {
+    if (typeof q.figure_img === 'string' && /^data:image\/(?:png|jpeg|jpg|webp|gif);base64,/i.test(q.figure_img)) return q.figure_img;
+    if ((q.has_figure || q.figure_asset_id || q.figure_url || q.figure_img) && /^\d+$/.test(String(q.id))) {
+      return '/bff/questions/' + encodeURIComponent(q.id) + '/figure';
+    }
+    return '';
+  }
+
+  function needsReview(res) {
+    return res?.status === 'needs_review' || res?.verdict === 'needs_review';
+  }
+
+  function toRunnerGradeResult(q, res, defaultStatus = 'wrong') {
+    const verdict = needsReview(res) ? 'needs_review' : res.verdict ||
+      (['correct', 'partial', 'wrong', 'incorrect', 'pending', 'grading'].includes(res.status) ? res.status : (res.is_correct ? 'correct' : defaultStatus));
+    const status = verdict === 'correct'
+      ? 'correct'
+      : verdict === 'partial'
+        ? 'partial'
+        : verdict === 'needs_review'
+          ? 'needs_review'
+          : ['pending', 'grading'].includes(verdict) ? verdict : 'wrong';
+    return {
+      status,
+      is_correct: verdict === 'needs_review' ? false : verdict === 'correct' || Boolean(res.is_correct),
+      verdict,
+      score: verdict === 'needs_review' ? null : res.score ?? res.score_awarded ?? (res.is_correct ? 1 : 0),
+      resolved_at_step: res.resolved_at_step ?? 2,
+      tokens_used: Number(res.tokens_used || 0),
+      error_tags: !needsReview(res) && Array.isArray(res.error_tags) ? res.error_tags : [],
+      error_tag_labels: !needsReview(res) && Array.isArray(res.error_tag_labels) ? res.error_tag_labels : [],
+      key_suspected: Boolean(res.key_suspected),
+      first_error_step: needsReview(res) ? null : res.first_error_step || null,
+      step_trace: res.step_trace || null,
+      feedback_th: res.feedback_th || '',
+      rubric_steps: Array.isArray(res.rubric_steps) ? res.rubric_steps : [],
+      correct_answer: needsReview(res) ? '' : res.correct_answer || q.answer || '',
+      explanation: res.explanation || '',
+      explanation_th: res.explanation_th || '',
+      solution_diagrams: res.solution_diagrams
+    };
+  }
+
+
   function launchSet({
     set = {}, questions = [], api, requestOptions, message,
     onDone, onNextSet, forceSplit = false, practiceLab, openPrompt, openImport
@@ -71,6 +115,9 @@
     let splitOpen = false;
     let paletteOpen = false;
     let finished = false;
+    let submittingExam = false;
+    let examSnapshot = null;
+    const examRequestId = Date.now() + '-' + Math.random().toString(36).slice(2);
     let timerId = null;
 
     const timings = new Map();
@@ -266,7 +313,7 @@
       board.setAttribute('aria-label', `กระดาษทดข้อ ${q.id}`);
       let ctrl = null;
       ctrl = host.StemCanvas
-        ? host.StemCanvas.create(board, q.has_figure ? `/bff/questions/${q.id}/figure` : '', () => {
+        ? host.StemCanvas.create(board, figureUrl(q), () => {
           if (!ctrl || !isDrawn(q)) return;
           if (ctrl.hasInk()) answers.set(q.id, '__canvas__');
           else if (answers.get(q.id) === '__canvas__') answers.delete(q.id);
@@ -626,8 +673,14 @@
         const bodyTxt = useTh ? q.translation.content_th : q.content;
         stemDiv.innerHTML = (q.title ? `<h3>${renderMath(q.title)}</h3>` : '') +
           (q.group_context ? `<p class="callout">${renderMath(q.group_context)}</p>` : '') +
-          `<div class="fr-stem-text">${renderRichBody(bodyTxt, q.table_markdown)}</div>` +
-          (q.has_figure ? `<figure><img src="/bff/questions/${Number(q.id)}/figure" alt="รูปประกอบโจทย์" loading="lazy"></figure>` : '');
+          `<div class="fr-stem-text">${renderRichBody(bodyTxt, q.table_markdown)}</div>`;
+        const src = figureUrl(q);
+        if (src) {
+          const figure = el('figure');
+          const image = el('img');
+          image.src = src; image.alt = 'รูปประกอบโจทย์'; image.loading = 'lazy';
+          figure.append(image); stemDiv.append(figure);
+        }
       };
 
       let readValue = async () => answers.get(q.id) ?? null;
@@ -651,7 +704,7 @@
           fileInput.type = 'file';
           fileInput.accept = 'image/png,image/jpeg,image/webp,application/pdf';
           fileInput.setAttribute('aria-label', 'อัปโหลดรูปลายมือหรือ PDF');
-          const fileStatus = el('span', 'hint', '');
+          const fileStatus = el('span', 'hint', uploadedProofs.has(q.id) ? 'แนบไฟล์แล้ว: ' + uploadedProofs.get(q.id).name : '');
           fileInput.addEventListener('change', () => {
             const f = fileInput.files?.[0];
             if (!f) return;
@@ -708,6 +761,7 @@
             const sel = document.createElement('select');
             sel.append(new Option('เลือกคู่...', ''));
             for (const opt of (q.answer_spec.right_items || [])) sel.append(new Option(opt, opt));
+            sel.value = answers.get(q.id)?.[leftItem.text] ?? '';
             sel.addEventListener('change', () => {
               answers.set(q.id, Object.fromEntries(picks.filter(([, s]) => s.value !== '').map(([k, s]) => [k, s.value])));
               syncBottomActions(); renderPalette();
@@ -1087,36 +1141,6 @@
       return entry;
     }
 
-    function toRunnerGradeResult(q, res, defaultStatus = 'wrong') {
-      const verdict = res.verdict || (res.is_correct ? 'correct' : defaultStatus);
-      const status = verdict === 'correct'
-        ? 'correct'
-        : verdict === 'partial'
-          ? 'partial'
-          : verdict === 'needs_review'
-            ? 'needs_review'
-            : 'wrong';
-      return {
-        status,
-        is_correct: verdict === 'correct' || Boolean(res.is_correct),
-        verdict,
-        score: res.score ?? res.score_awarded ?? (res.is_correct ? 1 : 0),
-        resolved_at_step: res.resolved_at_step ?? 2,
-        tokens_used: Number(res.tokens_used || 0),
-        error_tags: Array.isArray(res.error_tags) ? res.error_tags : [],
-        error_tag_labels: Array.isArray(res.error_tag_labels) ? res.error_tag_labels : [],
-        key_suspected: Boolean(res.key_suspected),
-        first_error_step: res.first_error_step || null,
-        step_trace: res.step_trace || null,
-        feedback_th: res.feedback_th || '',
-        rubric_steps: Array.isArray(res.rubric_steps) ? res.rubric_steps : [],
-        correct_answer: res.correct_answer || q.answer || '',
-        explanation: res.explanation || '',
-        explanation_th: res.explanation_th || '',
-        solution_diagrams: res.solution_diagrams
-      };
-    }
-
     function compressStemCanvasDataUrl(rawDataUrl, { maxDim = 1600, quality = 0.82 } = {}) {
       return new Promise(resolve => {
         if (!rawDataUrl || rawDataUrl.length < 400 * 1024 || typeof Image === 'undefined' || typeof document === 'undefined') {
@@ -1206,15 +1230,14 @@
 
       let statusLabel = 'ตรวจแล้ว';
       let toneClass = '';
-      if (res.status === 'correct' || res.is_correct === true) {
+      if (needsReview(res)) {
+        statusLabel = 'ข้อนี้ยังไม่มีเฉลยในระบบ — รอตรวจทาน';
+      } else if (res.status === 'correct' || res.is_correct === true) {
         statusLabel = 'ถูกต้อง!';
         toneClass = 'is-correct';
       } else if (res.status === 'partial' || res.verdict === 'partial') {
         const pct = Math.round(Number(res.score ?? 0.5) * 100);
         statusLabel = `ได้คะแนนบางส่วน (${pct}%)`;
-        toneClass = 'is-partial';
-      } else if (res.status === 'needs_review' || res.verdict === 'needs_review') {
-        statusLabel = 'รอตรวจวิเคราะห์เพิ่ม';
         toneClass = 'is-partial';
       } else if (res.status === 'pending' || res.status === 'grading') {
         statusLabel = 'ส่งเข้าคิวให้ AI Key 3 ตรวจวิธีทำแล้ว';
@@ -1293,7 +1316,7 @@
       }
 
       const btnRow = el('div', 'tools');
-      const canEscalateAi = (step <= 2 && res.verdict !== 'correct' && res.status !== 'correct') || (res.verdict === 'needs_review' && tokens === 0);
+      const canEscalateAi = !needsReview(res) && step <= 2 && res.verdict !== 'correct' && res.status !== 'correct';
       if (canEscalateAi) {
         const aiBtn = el('button', 'chip-btn', 'ให้ AI วิเคราะห์เพิ่ม');
         aiBtn.type = 'button';
@@ -1306,7 +1329,7 @@
         canvasBtn.addEventListener('click', () => submitCanvasFor4Step(q, canvasBtn));
         btnRow.append(canvasBtn);
       }
-      if (!res.is_correct && res.status !== 'correct') {
+      if (!needsReview(res) && ['wrong', 'partial', 'incorrect'].includes(res.status) && !res.is_correct) {
         const alreadyCryst = crystallizedIds.has(q.id);
         const crystBtn = el('button', 'chip-btn', alreadyCryst ? 'ส่งเข้าศูนย์ตกผลึกแล้ว' : 'ส่งเข้าศูนย์ตกผลึก');
         crystBtn.type = 'button';
@@ -1329,7 +1352,7 @@
               score: res.score ?? 0,
               resolved_at_step: res.resolved_at_step ?? 2,
               error_tags: res.error_tags || [],
-              first_error_step: res.first_error_step || null,
+              first_error_step: needsReview(res) ? null : res.first_error_step || null,
               ai_diagnosis: res.feedback_th || '',
               key_suspected: Boolean(res.key_suspected),
               status: 'inbox'
@@ -1441,8 +1464,8 @@
       const tSec = timings.get(q.id) || 0;
       const res = await api(`/questions/${q.id}/self-grade`, requestOptions('POST', { verdict, time_spent_sec: tSec }));
       results.set(q.id, {
-        status: verdict,
-        is_correct: verdict === 'correct',
+        status: needsReview(res) ? 'needs_review' : verdict,
+        is_correct: !needsReview(res) && verdict === 'correct',
         correct_answer: res.correct_answer,
         explanation: res.explanation,
         explanation_th: res.explanation_th,
@@ -1455,28 +1478,60 @@
     }
 
     async function submitFullExam() {
-      if (finished) return;
+      if (finished || submittingExam) return;
+      submittingExam = true;
       centerBtn.disabled = true;
       centerBtn.textContent = 'กำลังตรวจคำตอบทั้งหมด...';
+      dialog.inert = true;
       try {
+        // Capture once, including detached widgets, before grading any answer.
+        // Retry uses the same snapshot and skips accepted submissions.
+        if (!examSnapshot) {
+          const snapshot = new Map();
+          for (const [qIdx, q] of questions.entries()) {
+            const w = buildQuestionCard(q, qIdx);
+            const val = await w.readValue();
+            const canvas = scratches.get(q.id)?.ctrl;
+            const ink = canvas?.hasInk() && !val?.png_data_url ? await canvas.toDataURL() : '';
+            snapshot.set(q.id, { val, ink, isDrawn: w.isDrawn, tSec: timings.get(q.id) || 0 });
+          }
+          examSnapshot = snapshot;
+        }
         for (const q of questions) {
           if (results.has(q.id)) continue;
-          const w = buildQuestionCard(q, questions.indexOf(q));
-          const val = await w.readValue();
-          const tSec = timings.get(q.id) || 0;
-          if (!w.isDrawn && val !== null && val !== '' && (typeof val !== 'object' || Object.keys(val).length)) {
-            const res = await api(`/questions/${q.id}/check`, requestOptions('POST', { answer: val, time_spent_sec: tSec }));
-            results.set(q.id, {
-              status: res.is_correct ? 'correct' : 'wrong',
-              is_correct: res.is_correct,
-              correct_answer: res.correct_answer,
-              explanation: res.explanation,
-              explanation_th: res.explanation_th,
-              solution_diagrams: res.solution_diagrams
+          const { val, ink, isDrawn, tSec } = examSnapshot.get(q.id);
+          if (q.has_rubric && val?.file instanceof File && !ink) {
+            const subRes = await api(`/questions/${q.id}/freehand?input_source=file_upload`, {
+              method: 'POST',
+              headers: { 'content-type': 'application/octet-stream', 'x-stem-request-id': `fr-exam-${set.id || examRequestId}-${q.id}` },
+              body: val.file
             });
-          } else if (w.isDrawn && q.has_rubric && val && val.png_data_url) {
+            results.set(q.id, { status: subRes.submission?.status || 'pending', submission_id: subRes.submission?.id });
+          } else if (isDrawn && val?.png_data_url && q.has_rubric) {
             const subRes = await api(`/questions/${q.id}/interactive-submit`, requestOptions('POST', val));
             results.set(q.id, { status: subRes.submission?.status || 'pending', submission_id: subRes.submission?.id });
+          } else if (val?.file || val?.png_data_url || val?.structured_json || ink || (!isDrawn && val != null && val !== '' && (typeof val !== 'object' || Object.keys(val).length))) {
+            const attachments = [];
+            if (val?.file) {
+              const data = await new Promise((resolve, reject) => {
+                const reader = new FileReader();
+                reader.onload = () => resolve(reader.result);
+                reader.onerror = () => reject(reader.error);
+                reader.readAsDataURL(val.file);
+              });
+              attachments.push({ mime_type: val.file.type || 'application/octet-stream', base64_or_url: data, source: 'file_upload' });
+            }
+            if (val?.png_data_url || ink) {
+              const image = await compressStemCanvasDataUrl(val?.png_data_url || ink);
+              attachments.push({ ...image, source: 'canvas' });
+            }
+            const res = await api(`/questions/${q.id}/check`, requestOptions('POST', {
+              answer: isDrawn ? '' : val ?? '',
+              time_spent_sec: tSec,
+              ...(attachments.length ? { attachments, force_ai: true } : val?.structured_json ? { force_ai: true } : {}),
+              ...(val?.structured_json ? { structured_json: val.structured_json } : {})
+            }));
+            results.set(q.id, toRunnerGradeResult(q, res));
           } else {
             const res = await api(`/questions/${q.id}/self-grade`, requestOptions('POST', { verdict: 'reveal_only', time_spent_sec: tSec }));
             results.set(q.id, { status: 'unanswered', correct_answer: res.correct_answer, explanation: res.explanation, explanation_th: res.explanation_th, solution_diagrams: res.solution_diagrams });
@@ -1488,11 +1543,18 @@
         renderSummary();
       } catch (err) {
         centerBtn.disabled = false;
-        centerBtn.textContent = 'ส่งกระดาษคำตอบทั้งหมด';
+        centerBtn.textContent = 'ส่งกระดาษคำตอบทั้งหมดอีกครั้ง';
         const w = widgets.get(questions[idx].id);
         if (w) {
           w.feedbackBox.hidden = false;
           w.feedbackBox.replaceChildren(el('p', 'field-error', message ? message(err) : err.message));
+        }
+      } finally {
+        submittingExam = false;
+        // Once submitted, keep the snapshot immutable even if a network retry is required.
+        dialog.inert = false;
+        if (examSnapshot && !finished) {
+          for (const w of widgets.values()) w.lockedInputs.forEach(input => { input.disabled = true; });
         }
       }
     }
@@ -1503,27 +1565,31 @@
       foot.hidden = true;
 
       let correctCount = 0;
-      let partialCount = 0;
+      let partialScore = 0;
+      let pendingCount = 0;
       const wrongQs = [];
       let totalTime = 0;
 
       for (const q of questions) {
         totalTime += (timings.get(q.id) || 0);
         const r = results.get(q.id);
-        if (r?.status === 'correct' || r?.is_correct) correctCount += 1;
-        else if (r?.status === 'partial') partialCount += 1;
+        if (needsReview(r) || ['pending', 'grading'].includes(r?.status)) pendingCount += 1;
+        else if (r?.status === 'correct' || r?.is_correct) correctCount += 1;
+        else if (r?.status === 'partial') partialScore += Math.max(0, Math.min(1, Number(r.score ?? 0.5)));
         else wrongQs.push(q);
       }
 
-      const pct = questions.length ? Math.round(((correctCount + partialCount * 0.5) / questions.length) * 100) : 0;
+      const gradedCount = questions.length - pendingCount;
+      const pct = gradedCount ? Math.round(((correctCount + partialScore) / gradedCount) * 100) : 0;
       const summary = el('section', 'fr-summary');
       const hero = el('div', 'callout');
       hero.innerHTML = `
         <span class="pill-tag">สรุปผลชุดข้อสอบ</span>
         <h2>${esc(set.title || 'ชุดฝึกทำ')}</h2>
         <div class="kpi-grid">
-          <article class="hub-kpi"><h3>คะแนนรวม</h3><strong class="tabular-num">${correctCount + partialCount * 0.5} / ${questions.length} (${pct}%)</strong></article>
+          <article class="hub-kpi"><h3>คะแนนรวม</h3><strong class="tabular-num">${gradedCount ? (correctCount + partialScore) + ' / ' + gradedCount + ' (' + pct + '%)' : 'รอตรวจทาน'}</strong></article>
           <article class="hub-kpi"><h3>ข้อที่ต้องทบทวน</h3><strong class="tabular-num">${wrongQs.length} ข้อ</strong></article>
+          <article class="hub-kpi"><h3>รอตรวจทาน</h3><strong class="tabular-num">${pendingCount} ข้อ</strong></article>
           <article class="hub-kpi"><h3>เวลารวม</h3><strong class="tabular-num">${fmtSec(totalTime)}</strong></article>
         </div>
       `;
@@ -1558,7 +1624,7 @@
         const r = results.get(q.id) || {};
         const li = el('li', '');
         const meta = el('div', 'question-meta');
-        const stLabel = (r.status === 'correct' || r.is_correct) ? 'ถูกต้อง' : (r.status === 'partial' ? 'ถูกบางส่วน' : 'ทบทวน');
+        const stLabel = needsReview(r) || ['pending', 'grading'].includes(r.status) ? 'รอตรวจทาน' : (r.status === 'correct' || r.is_correct) ? 'ถูกต้อง' : (r.status === 'partial' ? 'ถูกบางส่วน' : 'ทบทวน');
         meta.append(el('span', 'pill-tag tabular-num', `ข้อที่ ${qIdx + 1}`), el('span', 'pill-tag is-subtle', stLabel));
         if (r.correct_answer) {
           const ansPill = el('span', 'pill-tag', '');
@@ -1720,7 +1786,7 @@
     window.addEventListener('keydown', onKeyDown);
 
     timerId = setInterval(() => {
-      if (paused || finished) return;
+      if (paused || finished || submittingExam || examSnapshot) return;
       const q = questions[idx];
       if (q) {
         const nextT = (timings.get(q.id) || 0) + 1;
@@ -1732,7 +1798,7 @@
         totalSec = Math.max(0, totalSec - 1);
         timerPill.textContent = fmtSec(totalSec);
         if (totalSec <= 180) timerPill.classList.add('is-warning');
-        if (totalSec === 0) submitFullExam();
+        if (totalSec === 0) { paused = true; submitFullExam(); }
       } else {
         totalSec += 1;
         timerPill.textContent = fmtSec(totalSec);
@@ -1751,7 +1817,7 @@
 
     let rec;
     try {
-      rec = await api('/sets/recommended');
+      rec = await api('/sets/recommended?source_pool=curated');
     } catch (err) {
       const errText = message ? message(err) : err.message;
       shell.replaceChildren(host.StemLoader
@@ -1768,7 +1834,7 @@
       contest_name: '',
       diff_min: '',
       diff_max: '',
-      mode: 'mcq',
+      mode: '',
       q: '',
       count: 10,
       runner_mode: 'practice',
@@ -1793,12 +1859,17 @@
     }
 
     const row1 = el('div', 'upload-controls');
+    const subjectSel = document.createElement('select');
+    subjectSel.append(new Option('ทุกวิชา', ''), ...(taxonomy?.subjects || []).map(s => new Option(s.name_th, s.id)));
+    subjectSel.value = cfg.subject_id;
     const chSel = document.createElement('select');
-    chSel.append(new Option('ทุกบทเรียน', ''), ...allChapters.map(([id, lbl]) => new Option(lbl, id)));
+    const chaptersForSubject = subject => allChapters.filter(([id]) => !subject ||
+      (taxonomy?.subjects || []).find(s => s.id === subject)?.chapters?.some(c => c.id === id));
+    chSel.append(new Option('ทุกบทเรียน', ''), ...chaptersForSubject(cfg.subject_id).map(([id, lbl]) => new Option(lbl, id)));
     chSel.value = cfg.chapter_id;
 
     const colSel = document.createElement('select');
-    const colList = (rec.collection_packs?.length ? rec.collection_packs : (taxonomy?.collections || []));
+    const colList = (rec.collection_packs || []).filter(c => !c.is_bulk_archive);
     colSel.append(
       new Option('ทุกชุดข้อสอบ 3PMock', ''),
       ...colList.map(c => {
@@ -1817,16 +1888,16 @@
 
     const modeSel = document.createElement('select');
     modeSel.append(
+      new Option('คละรูปแบบ', ''),
       new Option('ปรนัย (เลือกช้อยส์)', 'mcq'),
       new Option('คำตอบสั้น', 'short'),
-      new Option('แสดงวิธีทำ / พิสูจน์', 'freehand'),
-      new Option('คละรูปแบบ', '')
+      new Option('แสดงวิธีทำ / พิสูจน์', 'freehand')
     );
     modeSel.value = cfg.mode;
     modeSel.setAttribute('aria-label', 'รูปแบบคำตอบ');
 
     const wrapField = (lbl, ctrl) => { const f = el('label', '', lbl); f.append(ctrl); return f; };
-    row1.append(wrapField('บทเรียน', chSel), wrapField('ชุดข้อสอบ 3PMock', colSel), wrapField('สนามสอบ', contestSel));
+    row1.append(wrapField('วิชา', subjectSel), wrapField('บทเรียน', chSel), wrapField('ชุดข้อสอบ 3PMock', colSel), wrapField('สนามสอบ', contestSel));
 
     const diffRow = el('div', 'diff-tier-bar');
     for (const [dMin, dMax, lbl] of [
@@ -1877,7 +1948,7 @@
     async function launchFromPayload(payload) {
       statusMsg.textContent = 'กำลังจัดชุดข้อสอบ...';
       try {
-        const res = await api('/sets/generate', requestOptions('POST', payload));
+        const res = await api('/sets/generate', requestOptions('POST', { source_pool: 'curated', ...payload }));
         if (!res.questions?.length) {
           statusMsg.textContent = 'ไม่พบข้อสอบที่ตรงเงื่อนไขนี้ ลองขยายช่วงความยากหรือเอา "ยังไม่เคยตอบถูก" ออก';
           return;
@@ -1893,6 +1964,13 @@
       }
     }
 
+    subjectSel.addEventListener('change', () => {
+      cfg.subject_id = subjectSel.value;
+      cfg.chapter_id = cfg.subtopic_id = '';
+      chSel.replaceChildren(new Option('ทุกบทเรียน',''), ...chaptersForSubject(cfg.subject_id).map(([id,label]) => new Option(label,id)));
+      colSel.value = '';
+      cfg.collection_id = '';
+    });
     chSel.addEventListener('change', () => {
       cfg.chapter_id = chSel.value;
       cfg.subtopic_id = '';
@@ -1903,7 +1981,7 @@
 
     const buildPayload = (savePaper = false) => ({
       chapter_id: chSel.value || '',
-      subject_id: (chSel.value || colSel.value) ? '' : (cfg.subject_id || ''),
+      subject_id: (chSel.value || colSel.value) ? '' : (subjectSel.value || ''),
       subtopic_id: cfg.subtopic_id || '',
       collection_id: colSel.value || '',
       contest_name: contestSel.value || '',
@@ -1933,6 +2011,8 @@
       clearBtn.type = 'button';
       clearBtn.addEventListener('click', () => {
         cfg.subject_id = '';
+        subjectSel.value = '';
+        subjectSel.dispatchEvent(new Event('change'));
         cfg.chapter_id = '';
         cfg.subtopic_id = '';
         cfg.collection_id = '';
@@ -2002,13 +2082,13 @@
       shell.append(errBanner);
     }
 
-    if (rec.collection_packs?.length) {
+    if (colList.length) {
       const colSection = el('section', '');
       colSection.append(el('h3', '', 'ชุดข้อสอบ 3PMock — สอวน. / TMO / รายชุด'));
       const grid = el('div', 'rec-set-grid');
-      for (const cp of rec.collection_packs) {
+      for (const cp of colList) {
         const card = el('article', 'rec-set-card');
-        const pct = cp.total ? Math.round((cp.solved / cp.total) * 100) : 0;
+        const pct = cp.total ? Math.round((Number(cp.solved || 0) / cp.total) * 100) : 0;
         card.innerHTML = `
           <div class="lp-node-meta">
             <span class="pill-tag">${esc(cp.title)}</span>
@@ -2020,10 +2100,10 @@
         const btns = el('div', 'tools');
         const b1 = el('button', 'primary', 'ฝึก 10 ข้อ');
         b1.type = 'button';
-        b1.addEventListener('click', () => launchFromPayload({ title: `ฝึก · ${cp.title}`, collection_id: cp.collection_id, count: 10, runner_mode: 'practice', unsolved_only: true }));
+        b1.addEventListener('click', () => launchFromPayload({ title: `ฝึก · ${cp.title}`, collection_id: cp.collection_id ?? cp.id, count: 10, runner_mode: 'practice', unsolved_only: true }));
         const b2 = el('button', '', 'จับเวลา 15 ข้อ');
         b2.type = 'button';
-        b2.addEventListener('click', () => launchFromPayload({ title: `Mock · ${cp.title}`, collection_id: cp.collection_id, count: 15, runner_mode: 'exam', unsolved_only: true }));
+        b2.addEventListener('click', () => launchFromPayload({ title: `Mock · ${cp.title}`, collection_id: cp.collection_id ?? cp.id, count: 15, runner_mode: 'exam', unsolved_only: true }));
         btns.append(b1, b2);
         card.append(btns);
         grid.append(card);
@@ -2039,7 +2119,7 @@
       for (const cp of rec.contest_packs) {
         const card = el('article', 'rec-set-card');
         const diffRange = (cp.min_diff && cp.max_diff) ? `Diff ${Number(cp.min_diff).toFixed(1)}–${Number(cp.max_diff).toFixed(1)}` : '';
-        const pct = cp.total ? Math.round((cp.solved / cp.total) * 100) : 0;
+        const pct = cp.total ? Math.round((Number(cp.solved || 0) / cp.total) * 100) : 0;
         card.innerHTML = `
           <div class="lp-node-meta">
             <span class="pill-tag">${esc(cp.contest_name)}</span>
@@ -2096,4 +2176,5 @@
   }
 
   host.StemFocusRunner = { launchSet, renderSetsHub, questionFormat };
+  Object.assign(host.StemFocusRunner, { figureUrl, needsReview, toRunnerGradeResult });
 })(window);
