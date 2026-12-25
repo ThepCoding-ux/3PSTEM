@@ -17,6 +17,7 @@
     jsxgraph: 'Geometry JSX',
     circuit_sim: 'Circuit Sim',
     optics_wave: 'Physics Sim',
+    chem_lab: 'Chemistry Lab',
     pathway_canvas: 'Bio Pathway',
     interactive_html: 'AI Sandbox Widget'
   };
@@ -343,7 +344,8 @@
             if(err.data?.schema_version===2&&err.data.source)openImport?.({source:err.data.source,kind:'solution_bundle',question_id:item.id});
             aiBtn.textContent = 'สร้าง Lab (4-Key AI)';
             aiBtn.disabled = false;
-            statusLine.textContent = message ? message(err) : err.message;
+            const baseMsg = message ? message(err) : err.message;
+            statusLine.textContent = err.data?.detail ? `${baseMsg}: ${err.data.detail}` : baseMsg;
           }
         });
 
@@ -351,9 +353,15 @@
         pBtn.type = 'button';
         pBtn.addEventListener('click', () => openPrompt?.(item, version.value==='2'?'solution_bundle_v2':'interactive_model'));
 
-        const impBtn = el('button', '', 'วางโค้ด Lab');
+        const impBtn = el('button', '', 'วาง/ลาก .html');
         impBtn.type = 'button';
-        impBtn.addEventListener('click', () => openImport?.({ kind: 'diagram', question_id: item.id }));
+        impBtn.addEventListener('click', () => {
+          if (window.StemLabManager?.openHtmlUpload) {
+            window.StemLabManager.openHtmlUpload({ question_id: item.id }, () => loadList(false));
+          } else {
+            openImport?.({ kind: 'diagram', question_id: item.id });
+          }
+        });
 
         const launchBtn = el('button', '', 'เปิด หน้าจอฝึกโจทย์คู่กับ Lab');
         launchBtn.type = 'button';

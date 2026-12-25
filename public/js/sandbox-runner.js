@@ -28,7 +28,8 @@
           token,
           html: spec.html,
           libs: Array.isArray(spec.libs) ? spec.libs : [],
-          theme: currentTheme()
+          theme: currentTheme(),
+          height: Number.isInteger(spec.height) ? spec.height : initialHeight
         }, '*');
       } catch {}
     };
@@ -58,6 +59,11 @@
     const actions = document.createElement('div');
     actions.className = 'sandbox-actions';
 
+    const errBanner = document.createElement('div');
+    errBanner.className = 'sandbox-inline-error';
+    errBanner.setAttribute('role', 'alert');
+    errBanner.hidden = true;
+
     const stage = document.createElement('div');
     stage.className = 'sandbox-stage';
     stage.tabIndex = 0;
@@ -79,6 +85,7 @@
     let { frame, pushRender } = buildFrame(spec, token, 420);
     let ready = false;
     let contentHeight = parseInt(frame.style.height, 10) || 420;
+    let heightWindowStart = 0, upwardBursts = 0;
     function fitFrame() {
       const available = stage.clientWidth;
       if (!available) return;
@@ -109,13 +116,26 @@
       if (event.source !== frame.contentWindow || !event.data || typeof event.data !== 'object') return;
       if (event.data.type === '3pstem:sandbox:ready') {
         ready = true;
+        errBanner.hidden = true;
+        errBanner.textContent = '';
+        heightWindowStart = Date.now();
+        upwardBursts = 0;
         pushRender();
+      } else if (event.data.type === '3pstem:sandbox:widget_error' && event.data.token === token) {
+        errBanner.textContent = String(event.data.message || 'Widget Error');
+        errBanner.hidden = false;
       } else if (event.data.type === '3pstem:sandbox:height' && event.data.token === token) {
         const h = Number(event.data.height);
-        if (Number.isFinite(h) && h >= 200 && h <= 920) {
-          contentHeight = h;
-          fitFrame();
+        if (!Number.isFinite(h) || h < 200 || h > 920) return;
+        if (Math.abs(h - contentHeight) < 4) return;
+        const now = Date.now();
+        if (now - heightWindowStart > 1500) { heightWindowStart = now; upwardBursts = 0; }
+        if (h > contentHeight) {
+          upwardBursts++;
+          if (upwardBursts > 6) return;
         }
+        contentHeight = h;
+        fitFrame();
       }
     }, { signal: ac.signal });
 
@@ -145,6 +165,10 @@
     const reloadBtn = makeButton('rotateCcw', 'โหลดใหม่', () => {
       releaseWidget();
       ready = false;
+      errBanner.hidden = true;
+      errBanner.textContent = '';
+      heightWindowStart = Date.now();
+      upwardBursts = 0;
       const next = buildFrame(spec, token, parseInt(frame.style.height, 10) || 420);
       frame = next.frame;
       pushRender = next.pushRender;
@@ -186,7 +210,7 @@
     bar.append(libsMeta, actions);
     layout.append(frame);
 
-    wrap.append(bar, stage, codeDrawer);
+    wrap.append(bar, errBanner, stage, codeDrawer);
     if (spec.summary) {
       const cap = document.createElement('p');
       cap.className = 'hint';

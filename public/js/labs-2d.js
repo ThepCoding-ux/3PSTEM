@@ -825,6 +825,28 @@
     const vbH = Math.max(300, maxY - minY);
 
     let zoom = 1, panX = 0, panY = 0, selectedId = nodes[0]?.id || '', query = '';
+    let quizMode = false, playing = false, playTimer = null, stepIdx = 0;
+    const revealedIds = new Set();
+
+    // Build ordered traversal sequence (BFS from root nodes, appending remaining nodes)
+    const stepOrder = [];
+    {
+      const inDeg = new Map(nodes.map(n => [n.id, 0]));
+      for (const e of edges) if (inDeg.has(e.to)) inDeg.set(e.to, inDeg.get(e.to) + 1);
+      const queue = nodes.filter(n => inDeg.get(n.id) === 0).map(n => n.id);
+      const seen = new Set(queue);
+      while (queue.length) {
+        const id = queue.shift();
+        stepOrder.push(id);
+        for (const e of edges) {
+          if (e.from === id && !seen.has(e.to) && nodeMap.has(e.to)) {
+            seen.add(e.to);
+            queue.push(e.to);
+          }
+        }
+      }
+      for (const n of nodes) if (!seen.has(n.id)) stepOrder.push(n.id);
+    }
 
     const wrap = document.createElement('div');
     wrap.className = 'lab-workbench';
@@ -847,10 +869,15 @@
     const hudBtns = document.createElement('div');
     hudBtns.className = 'lab-hud-actions';
 
+    const playBtn = document.createElement('button'); playBtn.type = 'button'; playBtn.className = 'btn-quiet'; playBtn.dataset.pathwayAction = 'play'; playBtn.textContent = '▶ เล่น'; playBtn.setAttribute('aria-pressed', 'false');
+    const stepBtn = document.createElement('button'); stepBtn.type = 'button'; stepBtn.className = 'btn-quiet'; stepBtn.dataset.pathwayAction = 'step'; stepBtn.textContent = '⏭ ขั้นถัดไป';
+    const resetStepBtn = document.createElement('button'); resetStepBtn.type = 'button'; resetStepBtn.className = 'btn-quiet'; resetStepBtn.dataset.pathwayAction = 'reset'; resetStepBtn.textContent = '↺';
+    const quizBtn = document.createElement('button'); quizBtn.type = 'button'; quizBtn.className = 'btn-quiet'; quizBtn.dataset.pathwayAction = 'quiz'; quizBtn.textContent = 'ซ่อนชื่อโหนด'; quizBtn.setAttribute('aria-pressed', 'false');
+    const stepStatus = document.createElement('span'); stepStatus.className = 'pill-tag is-subtle'; stepStatus.setAttribute('role', 'status');
     const zoomOut = document.createElement('button'); zoomOut.type = 'button'; zoomOut.className = 'btn-quiet'; zoomOut.textContent = '−';
     const zoomIn = document.createElement('button'); zoomIn.type = 'button'; zoomIn.className = 'btn-quiet'; zoomIn.textContent = '+';
     const fitBtn = document.createElement('button'); fitBtn.type = 'button'; fitBtn.className = 'btn-quiet'; fitBtn.textContent = 'Fit';
-    hudBtns.append(zoomOut, zoomIn, fitBtn);
+    hudBtns.append(playBtn, stepBtn, resetStepBtn, quizBtn, stepStatus, zoomOut, zoomIn, fitBtn);
     hudTop.append(searchInput, hudBtns);
     stage.append(svgEl, hudTop);
 
@@ -870,10 +897,68 @@
       svgEl.setAttribute('viewBox', `${vx} ${vy} ${cw} ${ch}`);
     }
 
-    function selectNode(id) {
+    function updateStatusPill() {
+      if (quizMode) {
+        stepStatus.textContent = `เปิดแล้ว ${revealedIds.size} / ${nodes.length}`;
+      } else if (stepOrder.length) {
+        const cur = Math.max(1, Math.min(stepIdx + 1, stepOrder.length));
+        stepStatus.textContent = `ขั้นที่ ${cur}/${stepOrder.length}`;
+      } else {
+        stepStatus.textContent = '';
+      }
+    }
+
+    function stopPlayback() {
+      playing = false;
+      if (playTimer) { clearInterval(playTimer); playTimer = null; }
+      playBtn.textContent = '▶ เล่น';
+      playBtn.setAttribute('aria-pressed', 'false');
+    }
+
+    function advanceStep() {
+      if (!stepOrder.length) return;
+      stepIdx = (stepIdx + 1) % stepOrder.length;
+      const id = stepOrder[stepIdx];
       selectedId = id;
+      if (quizMode) revealedIds.add(id);
       renderSvg();
       renderInspector();
+      updateStatusPill();
+    }
+
+    function togglePlay() {
+      if (playing) {
+        stopPlayback();
+        return;
+      }
+      if (!stepOrder.length) return;
+      playing = true;
+      playBtn.textContent = '⏸ หยุด';
+      playBtn.setAttribute('aria-pressed', 'true');
+      selectedId = stepOrder[stepIdx];
+      if (quizMode) revealedIds.add(selectedId);
+      renderSvg();
+      renderInspector();
+      updateStatusPill();
+      playTimer = setInterval(advanceStep, 1100);
+    }
+
+    function displayLabel(n) {
+      if (quizMode && !revealedIds.has(n.id)) {
+        const idx = nodes.findIndex(item => item.id === n.id) + 1;
+        return `#${idx} ?`;
+      }
+      return n.label;
+    }
+
+    function selectNode(id) {
+      selectedId = id;
+      const idx = stepOrder.indexOf(id);
+      if (idx >= 0) stepIdx = idx;
+      if (quizMode) revealedIds.add(id);
+      renderSvg();
+      renderInspector();
+      updateStatusPill();
     }
 
     function renderInspector() {
@@ -881,6 +966,7 @@
       if (!n) { card.textContent = 'คลิกโหนดในแผนผังเพื่อดูรายละเอียด'; return; }
       const incoming = edges.filter(e => e.to === n.id);
       const outgoing = edges.filter(e => e.from === n.id);
+      const isHidden = quizMode && !revealedIds.has(n.id);
       card.replaceChildren();
 
       if (n.group) {
@@ -890,18 +976,18 @@
         card.append(g);
       }
       const h3 = document.createElement('h3');
-      h3.textContent = n.label;
+      h3.textContent = isHidden ? `${displayLabel(n)} (คลิกโหนดเพื่อเฉลยชื่อ)` : n.label;
       card.append(h3);
 
-      if (n.formula) {
+      if (!isHidden && n.formula) {
         const fEl = document.createElement('div');
         fEl.className = 'lab-formula-card';
-        fEl.innerHTML = StemMath.render('$' + n.formula + '$');
+        fEl.innerHTML = (host.StemMath ? host.StemMath.render('$' + n.formula + '$') : n.formula);
         card.append(fEl);
       }
-      if (n.detail) {
+      if (!isHidden && n.detail) {
         const p = document.createElement('p');
-        p.innerHTML = StemMath.render(n.detail);
+        p.innerHTML = (host.StemMath ? host.StemMath.render(n.detail) : n.detail);
         card.append(p);
       }
 
@@ -912,7 +998,7 @@
         if (!src) continue;
         const b = document.createElement('button');
         b.type = 'button'; b.className = 'chip-btn';
-        b.textContent = '← ' + src.label + (e.label ? ' (' + e.label + ')' : '');
+        b.textContent = '← ' + displayLabel(src) + (!isHidden && e.label ? ' (' + e.label + ')' : '');
         b.addEventListener('click', () => selectNode(src.id));
         relGroup.append(b);
       }
@@ -921,7 +1007,7 @@
         if (!dst) continue;
         const b = document.createElement('button');
         b.type = 'button'; b.className = 'chip-btn';
-        b.textContent = '→ ' + dst.label + (e.label ? ' (' + e.label + ')' : '');
+        b.textContent = '→ ' + displayLabel(dst) + (!isHidden && e.label ? ' (' + e.label + ')' : '');
         b.addEventListener('click', () => selectNode(dst.id));
         relGroup.append(b);
       }
@@ -951,6 +1037,7 @@
       for (const e of edges) {
         const from = nodeMap.get(e.from), to = nodeMap.get(e.to);
         if (!from || !to) continue;
+        const activeEdge = e.from === selectedId || e.to === selectedId;
         const dx = to.x - from.x, dy = to.y - from.y;
         const dist = Math.hypot(dx, dy) || 1;
         const x1 = from.x + (dx / dist) * 52;
@@ -961,19 +1048,19 @@
         const cy1 = y1 + (Math.abs(dy) < 20 ? -24 : 0);
         const cx2 = x2 - dx * 0.35;
         const cy2 = y2 + (Math.abs(dy) < 20 ? 24 : 0);
-        const color = e.kind === 'inhibit' ? pal.neg : (e.kind === 'activate' ? pal.accent : pal.text);
-        const markerEnd = e.kind === 'inhibit' ? 'url(#pw-inh)' : (e.kind === 'activate' ? 'url(#pw-act)' : 'url(#pw-arrow)');
+        const color = e.kind === 'inhibit' ? pal.neg : (e.kind === 'activate' || activeEdge ? pal.accent : pal.text);
+        const markerEnd = e.kind === 'inhibit' ? 'url(#pw-inh)' : (e.kind === 'activate' || activeEdge ? 'url(#pw-act)' : 'url(#pw-arrow)');
         const attrs = {
           d: `M${x1},${y1} C${cx1},${cy1} ${cx2},${cy2} ${x2},${y2}`,
           fill: 'none',
           stroke: color,
-          'stroke-width': e.kind === 'activate' ? 2.1 : 1.7,
+          'stroke-width': activeEdge ? 2.8 : (e.kind === 'activate' ? 2.1 : 1.7),
           'marker-end': markerEnd
         };
         if (e.kind === 'reversible') attrs['stroke-dasharray'] = '5,4';
         svgEl.append(s('path', attrs));
 
-        if (e.label) {
+        if (e.label && !(quizMode && !revealedIds.has(e.from) && !revealedIds.has(e.to))) {
           const t = s('text', { x: (x1 + x2) / 2, y: (y1 + y2) / 2 - 8, 'text-anchor': 'middle', fill: pal.text, 'font-size': 11 });
           t.textContent = e.label;
           svgEl.append(t);
@@ -983,17 +1070,21 @@
       const q = query.trim().toLowerCase();
       for (const n of nodes) {
         const isSelected = n.id === selectedId;
-        const isMatch = q && (n.label.toLowerCase().includes(q) || (n.group || '').toLowerCase().includes(q) || (n.detail || '').toLowerCase().includes(q));
-        const g = s('g', { transform: `translate(${n.x},${n.y})`, style: 'cursor:pointer' });
-        const rect = s('rect', {
+        const isMasked = quizMode && !revealedIds.has(n.id);
+        const isMatch = !isMasked && q && (n.label.toLowerCase().includes(q) || (n.group || '').toLowerCase().includes(q) || (n.detail || '').toLowerCase().includes(q));
+        const g = s('g', { transform: `translate(${n.x},${n.y})`, style: 'cursor:pointer', 'data-node-id': n.id });
+        const rectAttrs = {
           x: -68, y: -22, width: 136, height: 44, rx: 12,
           fill: pal.bg,
-          stroke: isSelected ? pal.accent : (isMatch ? pal.warn : pal.axis),
-          'stroke-width': isSelected || isMatch ? 2.2 : 1.2
-        });
-        const dot = s('circle', { cx: -52, cy: 0, r: 4, fill: isSelected ? pal.accent : (isMatch ? pal.warn : pal.cyan) });
+          stroke: isSelected ? pal.accent : (isMasked ? pal.warn : (isMatch ? pal.warn : pal.axis)),
+          'stroke-width': isSelected || isMatch ? 2.2 : 1.4
+        };
+        if (isMasked) rectAttrs['stroke-dasharray'] = '5,3';
+        const rect = s('rect', rectAttrs);
+        const dot = s('circle', { cx: -52, cy: 0, r: 4, fill: isSelected ? pal.accent : (isMasked || isMatch ? pal.warn : pal.cyan) });
         const label = s('text', { x: 6, y: 4, 'text-anchor': 'middle', fill: pal.ink, 'font-size': 12 });
-        label.textContent = n.label.length > 18 ? n.label.slice(0, 16) + '…' : n.label;
+        const shown = displayLabel(n);
+        label.textContent = shown.length > 18 ? shown.slice(0, 16) + '…' : shown;
         g.append(rect, dot, label);
         g.addEventListener('click', () => selectNode(n.id));
         svgEl.append(g);
@@ -1001,6 +1092,26 @@
       applyViewBox();
     }
 
+    playBtn.addEventListener('click', togglePlay);
+    stepBtn.addEventListener('click', () => { stopPlayback(); advanceStep(); });
+    resetStepBtn.addEventListener('click', () => {
+      stopPlayback();
+      stepIdx = 0;
+      selectedId = stepOrder[0] || '';
+      revealedIds.clear();
+      renderSvg();
+      renderInspector();
+      updateStatusPill();
+    });
+    quizBtn.addEventListener('click', () => {
+      quizMode = !quizMode;
+      revealedIds.clear();
+      quizBtn.setAttribute('aria-pressed', String(quizMode));
+      quizBtn.textContent = quizMode ? 'เฉลยชื่อทั้งหมด' : 'ซ่อนชื่อโหนด';
+      renderSvg();
+      renderInspector();
+      updateStatusPill();
+    });
     zoomIn.addEventListener('click', () => { zoom = Math.min(2.8, zoom * 1.2); applyViewBox(); });
     zoomOut.addEventListener('click', () => { zoom = Math.max(0.45, zoom / 1.2); applyViewBox(); });
     fitBtn.addEventListener('click', () => { zoom = 1; panX = 0; panY = 0; applyViewBox(); });
@@ -1030,8 +1141,13 @@
     window.addEventListener('3pstem:theme-change', renderSvg, { signal: ac.signal });
     renderSvg();
     renderInspector();
+    updateStatusPill();
 
-    return { destroy() { ac.abort(); } };
+    return {
+      destroy() { stopPlayback(); ac.abort(); },
+      dispose() { stopPlayback(); ac.abort(); },
+      setPaused(val) { if (val) stopPlayback(); }
+    };
   }
 
   // =========================================================================

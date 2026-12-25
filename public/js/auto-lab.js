@@ -45,7 +45,9 @@
 
     // Match explicit f(x)=..., g(x)=..., y=... inside or outside $...$
     for (const m of src.matchAll(/(?:[fgph]\s*\(\s*x\s*\)|y)\s*=\s*([^\n$,;]+)/gi)) {
-      tryPush(m[1], m[0].split('=')[0].trim() + '(x)');
+      const lhs = m[0].split('=')[0].trim().replace(/\s+/g, '');
+      const label = /\(x\)$/i.test(lhs) ? lhs : (lhs === 'y' ? 'y' : `${lhs}(x)`);
+      tryPush(m[1], label);
       if (exprs.length >= 3) break;
     }
 
@@ -129,13 +131,32 @@
       if (starter) return { renderer: starter.renderer, spec: starter.spec, label: 'ห้องจำลองฟิสิกส์ (Sim)', isAutoTool: true, extractedExprs: [] };
     }
 
-    // 3. Biology pathway
+    // 3. Chemistry -> Interactive Chemistry Lab or 3D Molecules
+    if (/vsepr|molecular\s*geometry|tetrahedral|octahedral|bond\s*angle|lone\s*pair|รูปร่างโมเลกุล|มุมพันธะ|คู่โดดเดี่ยว/i.test(low)) {
+      return { renderer: 'threejs', spec: { title, scene: 'molecules', molecule: 'CH4' }, label: 'โมเลกุล 3 มิติ (CPK & VSEPR)', isAutoTool: true, extractedExprs: [] };
+    }
+    if (sub === 'chemistry' || ch === 'chemistry.reactions' || /titrat|\bph\b|pka|buffer|equilibri|le\s*chatelier|kinetics|rate\s*law|half[\s-]?life|activation\s*energy|stoichiometr|limiting\s*reagent|precipitat|ไทเทรต|สมดุลเคมี|อัตราการเกิดปฏิกิริยา|สารกำหนดปริมาณ|กรด[-–]?เบส|บัฟเฟอร์/i.test(low)) {
+      let chemMode = 'titration';
+      if (/equilibri|le\s*chatelier|สมดุลเคมี|เลอชาเตอลิเยร์/i.test(low)) chemMode = 'equilibrium';
+      else if (/kinetics|rate\s*law|half[\s-]?life|activation\s*energy|อัตราการเกิดปฏิกิริยา|ครึ่งชีวิต|พลังงานก่อกัมมันต์/i.test(low)) chemMode = 'kinetics';
+      else if (/stoichiometr|limiting\s*reagent|precipitat|mix|สารกำหนดปริมาณ|ตกตะกอน|ปริมาณสัมพันธ์|ผสมสาร/i.test(low)) chemMode = 'mixing';
+      const starter = (host.StemStarterLabs?.forChapter?.('chemistry.reactions') || []).find(l => l.renderer === 'chem_lab' && l.spec?.mode === chemMode);
+      return {
+        renderer: 'chem_lab',
+        spec: starter ? starter.spec : { title, mode: chemMode, params: {} },
+        label: 'ห้องทดลองเคมี (Chem Lab)',
+        isAutoTool: true,
+        extractedExprs: []
+      };
+    }
+
+    // 4. Biology pathway
     if (sub === 'biology' && !/ecology/.test(ch)) {
       const starter = starterForChapter(ch || 'biology.cell', 'pathway_canvas');
       if (starter) return { renderer: starter.renderer, spec: starter.spec, label: 'แผนผังชีววิทยา (Pathway)', isAutoTool: true, extractedExprs: [] };
     }
 
-    // 4. 3D surface if multivariable or explicitly 3D calculus
+    // 5. 3D surface if multivariable or explicitly 3D calculus
     if (ch === 'math.calculus' && /3d|multivariable|partial|saddle|paraboloid|gradient|sin\(x\)\*cos\(y\)/i.test(low)) {
       const starter = starterForChapter('math.calculus', 'surface_3d');
       if (starter) return { renderer: 'surface_3d', spec: starter.spec, label: 'พื้นผิวสามมิติ', isAutoTool: true, extractedExprs: [] };

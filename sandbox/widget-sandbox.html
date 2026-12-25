@@ -6,7 +6,7 @@
   <title>3PSTEM Widget Sandbox</title>
   <script src="/sandbox-libs/math-eval.js"></script>
   <script src="/sandbox-libs/v2-runners.js"></script>
-  <script type="importmap">{"imports":{"three":"/sandbox-libs/three/three.module.min.js","three/addons/":"/sandbox-libs/three/addons/"}}</script>
+  <script type="importmap">{"imports":{"three":"/sandbox-libs/three/three.module.min.js","three/addons/":"/sandbox-libs/three/addons/","OrbitControls":"/sandbox-libs/three/OrbitControls.js","three/examples/jsm/controls/OrbitControls.js":"/sandbox-libs/three/OrbitControls.js"}}</script>
   <style id="sandbox-base-style">
     :root, :root[data-theme="dark"] {
       color-scheme: dark;
@@ -14,6 +14,7 @@
       --surface: #11141c;
       --raised: #1a1e28;
       --text: #eef0f5;
+      --ink: var(--text);
       --secondary: #a3a9b8;
       --muted: #7a8296;
       --accent: #2dd4bf;
@@ -22,6 +23,7 @@
       --positive: #4cc38a;
       --warning: #e5a84b;
       --negative: #e5484d;
+      --sandbox-vh: 460px;
     }
     :root[data-theme="cream"] {
       color-scheme: light;
@@ -29,6 +31,7 @@
       --surface: #fdfbf7;
       --raised: #efe9df;
       --text: #1f1b16;
+      --ink: var(--text);
       --secondary: #5e554a;
       --muted: #7b7266;
       --accent: #0f766e;
@@ -37,6 +40,7 @@
       --positive: #16a34a;
       --warning: #d97706;
       --negative: #dc2626;
+      --sandbox-vh: 460px;
     }
     * { box-sizing: border-box; }
     html, body {
@@ -96,8 +100,12 @@
 
       function showError(msg) {
         if (!msg) return;
-        errBox.textContent = String(msg);
+        const text = String(msg);
+        errBox.textContent = text;
         errBox.classList.add('is-visible');
+        if (!v2Active && activeToken) {
+          window.parent.postMessage({ type: '3pstem:sandbox:widget_error', token: activeToken, message: text.slice(0, 1500) }, '*');
+        }
         postHeight();
       }
 
@@ -116,11 +124,34 @@
         failV2(reason);
       });
 
+      let lastPostedHeight = 0, heightRaf = 0, expandCount = 0, expandWindowStart = 0, heightLocked = false;
+      function resetHeightGuard() {
+        lastPostedHeight = 0;
+        expandCount = 0;
+        expandWindowStart = Date.now();
+        heightLocked = false;
+        if (heightRaf) { cancelAnimationFrame(heightRaf); heightRaf = 0; }
+      }
+      function sanitizeViewportUnits(cssText) {
+        return String(cssText || '').replace(/\b100(?:d|s|l)?vh\b/gi, 'var(--sandbox-vh, 460px)');
+      }
       function postHeight() {
-        if (!activeToken) return;
-        const measured = Math.max(root.scrollHeight, root.offsetHeight) + (errBox.classList.contains('is-visible') ? errBox.offsetHeight + 24 : 0);
-        const height = Math.max(200, Math.min(900, Math.ceil(measured + 8)));
-        window.parent.postMessage({ type: '3pstem:sandbox:height', token: activeToken, height }, '*');
+        if (!activeToken || heightLocked || heightRaf) return;
+        heightRaf = requestAnimationFrame(() => {
+          heightRaf = 0;
+          if (!activeToken || heightLocked) return;
+          const measured = Math.max(root.scrollHeight, root.offsetHeight) + (errBox.classList.contains('is-visible') ? errBox.offsetHeight + 24 : 0);
+          const height = Math.max(200, Math.min(900, Math.ceil(measured + 8)));
+          if (Math.abs(height - lastPostedHeight) < 4) return;
+          const now = Date.now();
+          if (now - expandWindowStart > 1200) { expandWindowStart = now; expandCount = 0; }
+          if (lastPostedHeight > 0 && height > lastPostedHeight) {
+            expandCount++;
+            if (expandCount > 3) { heightLocked = true; return; }
+          }
+          lastPostedHeight = height;
+          window.parent.postMessage({ type: '3pstem:sandbox:height', token: activeToken, height }, '*');
+        });
       }
 
       if (typeof ResizeObserver === 'function') {
@@ -170,6 +201,7 @@
       let widgetActive = false;
       function disposeWidget() {
         generation++;
+        resetHeightGuard();
         v2?.dispose?.();
         v2 = null; v2Active = false;
 
@@ -182,6 +214,8 @@
       async function renderWidget(payload) {
         disposeWidget();
         activeToken = String(payload.token || '');
+        const targetVh = Math.max(240, Math.min(760, Number(payload.height) || 460));
+        document.documentElement.style.setProperty('--sandbox-vh', targetVh + 'px');
         document.documentElement.dataset.theme = payload.theme === 'cream' ? 'cream' : 'dark';
         clearError();
         document.querySelectorAll('[data-sandbox-user="1"]').forEach(el => el.remove());
@@ -198,7 +232,7 @@
           if (tag === 'STYLE') {
             const st = document.createElement('style');
             st.dataset.sandboxUser = '1';
-            st.textContent = el.textContent;
+            st.textContent = sanitizeViewportUnits(el.textContent);
             document.head.appendChild(st);
           } else if (tag === 'LINK' && el.getAttribute('rel') === 'stylesheet' && isLocalAsset(el.getAttribute('href'))) {
             loadStyle(el.getAttribute('href'));
@@ -210,6 +244,10 @@
         const fragment = document.createDocumentFragment();
         for (const child of [...parsed.body.childNodes]) {
           if (child.nodeType === 1) {
+            child.querySelectorAll('style').forEach(st => { st.textContent = sanitizeViewportUnits(st.textContent); });
+            if (child.tagName === 'STYLE') { child.textContent = sanitizeViewportUnits(child.textContent); }
+            if (child.getAttribute('style')) child.setAttribute('style', sanitizeViewportUnits(child.getAttribute('style')));
+            child.querySelectorAll('[style]').forEach(node => node.setAttribute('style', sanitizeViewportUnits(node.getAttribute('style'))));
             child.querySelectorAll('script').forEach(inner => {
               scripts.push(inner);
               inner.remove();

@@ -10,6 +10,7 @@
     surface_3d: '3D Surface',
     graph_2d: '2D Graph',
     optics_wave: 'Physics Sim',
+    chem_lab: 'Chemistry Lab',
     pathway_canvas: 'Pathway Map',
     circuit_sim: 'Circuit Board',
     interactive_html: 'AI Sandbox Widget',
@@ -57,13 +58,42 @@
     const minX = Math.min(...points.map(p => p[0])), maxX = Math.max(...points.map(p => p[0]));
     const minY = Math.min(...points.map(p => p[1])), maxY = Math.max(...points.map(p => p[1]));
     const coord = ([x, y]) => [32 + 496 * (x - minX) / (maxX - minX || 1), 218 - 188 * (y - minY) / (maxY - minY || 1)];
+    const resolvePt = ref => Number.isInteger(ref) ? points[ref] : ref;
     const chart = svg('svg', { viewBox: '0 0 560 255', role: 'img', 'aria-label': spec.title });
     if (plot) {
       chart.append(svg('polyline', { points: points.map(p => coord(p).join(',')).join(' '), fill: 'none', stroke: 'currentColor', 'stroke-width': 2 }));
     } else {
+      for (const poly of (spec.polygons || [])) {
+        const verts = Array.isArray(poly) ? poly : poly?.vertices;
+        if (!Array.isArray(verts) || verts.length < 3) continue;
+        const ptsStr = verts.map(i => points[i]).filter(Boolean).map(p => coord(p).join(',')).join(' ');
+        if (ptsStr) chart.append(svg('polygon', { points: ptsStr, fill: poly.fill || '#14b8a6', 'fill-opacity': poly.opacity ?? 0.16, stroke: poly.stroke || 'currentColor', 'stroke-width': 1.5 }));
+      }
+      for (const c of (spec.circles || [])) {
+        const ctr = resolvePt(c.center);
+        if (!ctr) continue;
+        const [cx, cy] = coord(ctr);
+        let rWorld = c.radius;
+        if (!rWorld && c.through !== undefined) {
+          const thr = resolvePt(c.through);
+          if (thr) rWorld = Math.hypot(thr[0] - ctr[0], thr[1] - ctr[1]);
+        }
+        if (rWorld) {
+          const rx = Math.abs(496 * rWorld / (maxX - minX || 1));
+          const ry = Math.abs(188 * rWorld / (maxY - minY || 1));
+          chart.append(svg('ellipse', { cx, cy, rx, ry, fill: 'none', stroke: c.color || '#0f766e', 'stroke-width': 1.8, ...(c.dashed ? { 'stroke-dasharray': '5,4' } : {}) }));
+        }
+      }
       for (const edge of spec.edges) {
         const [x1, y1] = coord(points[edge[0]]), [x2, y2] = coord(points[edge[1]]);
         chart.append(svg('line', { x1, y1, x2, y2, stroke: 'currentColor', 'stroke-width': 2 }));
+      }
+      for (const edge of (spec.dashed_edges || [])) {
+        const i = Array.isArray(edge) ? edge[0] : edge?.from;
+        const j = Array.isArray(edge) ? edge[1] : edge?.to;
+        if (!points[i] || !points[j]) continue;
+        const [x1, y1] = coord(points[i]), [x2, y2] = coord(points[j]);
+        chart.append(svg('line', { x1, y1, x2, y2, stroke: edge?.color || 'currentColor', 'stroke-width': 1.8, 'stroke-dasharray': '5,4' }));
       }
       spec.points.forEach((point, i) => {
         const [x, y] = coord(points[i]);
@@ -139,6 +169,20 @@
       const rawPts = Array.isArray(spec.points) && spec.points.length ? spec.points : [{ label: 'A', xy: [-2, -1] }, { label: 'B', xy: [2, -1] }, { label: 'C', xy: [0, 2] }];
       const xs = rawPts.map(p => Number(p.xy?.[0] || 0));
       const ys = rawPts.map(p => Number(p.xy?.[1] || 0));
+      const resolveXY = ref => Number.isInteger(ref) ? rawPts[ref]?.xy : ref;
+      for (const c of (spec.circles || [])) {
+        const ctr = resolveXY(c.center);
+        if (!Array.isArray(ctr)) continue;
+        let r = Number(c.radius);
+        if (!Number.isFinite(r) && c.through !== undefined) {
+          const thr = resolveXY(c.through);
+          if (Array.isArray(thr)) r = Math.hypot(thr[0] - ctr[0], thr[1] - ctr[1]);
+        }
+        if (Number.isFinite(r) && r > 0) {
+          xs.push(ctr[0] - r, ctr[0] + r);
+          ys.push(ctr[1] - r, ctr[1] + r);
+        }
+      }
       const margin = 1 + Math.max(Math.max(...xs) - Math.min(...xs), Math.max(...ys) - Math.min(...ys), 2) * 0.2;
       const board = host.JXG.JSXGraph.initBoard(target.id, {
         boundingbox: [Math.min(...xs) - margin, Math.max(...ys) + margin, Math.max(...xs) + margin, Math.min(...ys) - margin],
@@ -156,11 +200,62 @@
         fillColor: '#14b8a6',
         strokeColor: '#0f172a'
       }));
+      for (const poly of (spec.polygons || [])) {
+        const verts = Array.isArray(poly) ? poly : poly?.vertices;
+        const vertexPts = (verts || []).map(i => points[i]).filter(Boolean);
+        if (vertexPts.length >= 3) {
+          board.create('polygon', vertexPts, {
+            fillColor: poly?.fill || '#14b8a6',
+            fillOpacity: poly?.opacity ?? 0.16,
+            borders: { strokeColor: poly?.stroke || '#0f766e', strokeWidth: 1.5 },
+            ...(poly?.label ? { name: poly.label, withLabel: true } : {})
+          });
+        }
+      }
+      for (const c of (spec.circles || [])) {
+        const ctrObj = Number.isInteger(c.center) ? points[c.center] : (Array.isArray(c.center) ? c.center : null);
+        if (!ctrObj) continue;
+        const second = c.through !== undefined
+          ? (Number.isInteger(c.through) ? points[c.through] : c.through)
+          : c.radius;
+        if (second === undefined || second === null) continue;
+        board.create('circle', [ctrObj, second], {
+          strokeColor: c.color || '#0f766e',
+          strokeWidth: 2,
+          dash: c.dashed ? 2 : 0,
+          name: c.label || '',
+          withLabel: Boolean(c.label)
+        });
+      }
       (spec.edges || []).forEach(e => {
         if (points[e[0]] && points[e[1]]) {
           board.create('segment', [points[e[0]], points[e[1]]], { strokeColor: '#1e293b', strokeWidth: 2 });
         }
       });
+      for (const e of (spec.dashed_edges || [])) {
+        const i = Array.isArray(e) ? e[0] : e?.from;
+        const j = Array.isArray(e) ? e[1] : e?.to;
+        if (points[i] && points[j]) {
+          board.create('segment', [points[i], points[j]], {
+            strokeColor: e?.color || '#475569',
+            strokeWidth: 1.8,
+            dash: 2,
+            ...(e?.label ? { name: e.label, withLabel: true } : {})
+          });
+        }
+      }
+      for (const a of (spec.angles || [])) {
+        const ids = Array.isArray(a) ? a : a?.points;
+        if (Array.isArray(ids) && ids.length === 3 && points[ids[0]] && points[ids[1]] && points[ids[2]]) {
+          board.create('angle', [points[ids[0]], points[ids[1]], points[ids[2]]], {
+            name: a?.label || '',
+            radius: a?.radius || 0.7,
+            type: a?.right ? 'square' : 'sector',
+            fillColor: a?.color || '#14b8a6',
+            strokeColor: a?.color || '#0f766e'
+          });
+        }
+      }
       requestAnimationFrame(() => {
         try { board.resizeContainer(target.clientWidth || 520, target.clientHeight || 340); } catch {}
       });
@@ -199,6 +294,7 @@
     if (renderer === 'surface_3d' && host.StemLab3D) return host.StemLab3D.mount(target, spec);
     if (renderer === 'graph_2d' && host.StemLab2D) return host.StemLab2D.mountGraph2D(target, spec);
     if (renderer === 'optics_wave' && host.StemLab2D) return host.StemLab2D.mountOpticsWave(target, spec);
+    if (renderer === 'chem_lab' && host.StemChemLab) return host.StemChemLab.mount(target, spec);
     if (renderer === 'pathway_canvas' && host.StemLab2D) return host.StemLab2D.mountPathway(target, spec);
     if (renderer === 'circuit_sim') {
       if (host.StemCircuitSim) return host.StemCircuitSim.mount(target, spec, options);
@@ -399,7 +495,7 @@
       }
     }
 
-    if (['threejs', '3d', 'surface_3d', 'graph_2d', 'optics_wave', 'pathway_canvas', 'circuit_sim', 'jsxgraph', 'function_plot', 'interactive_html'].includes(renderer)) {
+    if (['threejs', '3d', 'surface_3d', 'graph_2d', 'optics_wave', 'chem_lab', 'pathway_canvas', 'circuit_sim', 'jsxgraph', 'function_plot', 'interactive_html', 'phet', 'geogebra'].includes(renderer)) {
       const fsBtn = document.createElement('button');
       fsBtn.type = 'button';
       fsBtn.className = 'btn-quiet';
@@ -446,7 +542,7 @@
     }
 
     const HEAVY_RENDERERS = new Set([
-      'threejs', '3d', 'surface_3d', 'graph_2d', 'optics_wave', 'pathway_canvas',
+      'threejs', '3d', 'surface_3d', 'graph_2d', 'optics_wave', 'chem_lab', 'pathway_canvas',
       'circuit_sim', 'interactive_html', 'jsxgraph', 'function_plot', 'mermaid'
     ]);
     if (options.viewport !== false && host.StemLoader?.observeViewport && HEAVY_RENDERERS.has(renderer)) {

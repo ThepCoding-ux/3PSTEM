@@ -182,26 +182,285 @@
         notifyChange();
         onChange();
       } catch (error) {
-        status.textContent = ({
-          LAB_CODE_IN_USE:'รหัสนี้มี Lab อื่นใช้อยู่',
-          INVALID_LAB_CODE:'ใช้ตัวอักษรอังกฤษ ตัวเลข จุด ขีด หรือขีดล่าง และเว้นรหัสระบบไว้',
-          INVALID_DIAGRAM_SPEC:'รูปแบบโค้ดไม่ตรงกับ renderer นี้'
-        })[error.message] || (error instanceof SyntaxError ? 'ตรวจรูปแบบ JSON' : message(error));
+        status.className = 'hint lab-validation-error';
+        status.textContent = formatValidationError(error);
       } finally { save.disabled = false; }
     });
     body.append(form);
   }
 
-  function openPromptBuilder(initial = {}, onSaved = () => {}) {
-    const {body,dialog} = drawer('สร้างพรอมต์ Lab ประจำบท');
+  function formatValidationError(error) {
+    const map = {
+      LAB_CODE_IN_USE: 'รหัสนี้มี Lab อื่นใช้อยู่',
+      INVALID_LAB_CODE: 'ใช้ตัวอักษรอังกฤษ ตัวเลข จุด ขีด หรือขีดล่าง และเว้นรหัสระบบไว้',
+      INVALID_DIAGRAM_SPEC: 'รูปแบบโค้ดไม่ตรงกับ renderer นี้',
+      LAB_CHAPTER_OR_CONCEPT_REQUIRED: 'เลือกบทหรือพิมพ์แนวคิดหลัก'
+    };
+    const base = map[error?.message] || (error instanceof SyntaxError ? 'ตรวจรูปแบบ JSON' : message(error));
+    const detail = error?.data?.detail;
+    return detail ? `${base}: ${detail}` : base;
+  }
+
+  function detectHtmlLibs(htmlText) {
+    const src = String(htmlText || '');
+    const libs = [];
+    if (/from\s+['"](?:three|OrbitControls)|\/sandbox-libs\/three\//i.test(src)) libs.push('three');
+    if (/katex/i.test(src)) libs.push('katex');
+    if (/jsxgraph|JXG\./i.test(src)) libs.push('jsxgraph');
+    if (/<canvas\b|getContext\s*\(\s*['"]2d['"]/i.test(src)) libs.push('canvas');
+    return libs.slice(0, 4);
+  }
+
+  function extractHtmlTitle(htmlText) {
+    return /<title\b[^>]*>([^<]{1,120})<\/title\s*>/i.exec(String(htmlText || ''))?.[1]?.trim() || '';
+  }
+
+  function buildHtmlUploadPanel(hostEl, initial = {}, { dialog, onSaved = () => {} } = {}) {
+    const form = node('div', '', 'lab-manager-form');
+    const target = targetPicker(form, initial, { chapterOnly: true });
+    const qidInput = field(form, 'หรือผูกกับรหัสโจทย์ (Q# ไม่บังคับ)', input('number', initial.question_id ? String(initial.question_id) : ''));
+    qidInput.placeholder = 'เว้นว่างถ้าเป็น Lab ประจำบท';
+    const titleInput = field(form, 'ชื่อ Lab', input('text', initial.title || ''));
+    titleInput.maxLength = 120;
+    titleInput.placeholder = 'ดึงจาก <title> อัตโนมัติถ้าเว้นว่าง';
+    const visibility = field(form, 'การแสดงผล', dropdown([
+      ['always', 'แสดงระหว่างทำ'],
+      ['solution_only', 'เฉพาะตอนดูเฉลย'],
+      ['hint', 'เปิดเป็นคำใบ้']
+    ], initial.visibility || 'always'));
+
+    const dropzone = node('div', '', 'html-dropzone');
+    dropzone.setAttribute('role', 'region');
+    dropzone.setAttribute('aria-label', 'พื้นที่ลากวางไฟล์ .html');
+    const dzText = node('p', 'ลากไฟล์ .html / .htm มาวางตรงนี้ หรือเลือกไฟล์จากเครื่อง');
+    const fileInput = input('file');
+    fileInput.accept = '.html,.htm,text/html';
+    dropzone.append(dzText, fileInput);
+
+    const htmlArea = field(form, 'หรือวางโค้ด HTML โดยตรง', document.createElement('textarea'));
+    htmlArea.rows = 8;
+    htmlArea.className = 'mono-input';
+    htmlArea.spellcheck = false;
+    htmlArea.placeholder = '<!doctype html> ... (รองรับ Three.js + OrbitControls และ --ink/--text)';
+    htmlArea.value = initial.html || '';
+
+    const status = node('div', '', 'hint');
+    status.setAttribute('role', 'status');
+    const previewHost = node('div', '', 'lab-html-preview');
+    let previewInstance = null;
+    const disposePreview = () => { previewInstance?.dispose?.(); previewInstance = null; previewHost.replaceChildren(); };
+    if (dialog) dialog.addEventListener('close', disposePreview, { once: true });
+
+    const loadFile = async file => {
+      if (!file) return;
+      if (!/\.(?:html?|txt)$/i.test(file.name) && file.type && !/html|text/.test(file.type)) {
+        status.className = 'hint lab-validation-error';
+        status.textContent = 'รองรับเฉพาะไฟล์ .html หรือ .htm';
+        return;
+      }
+      const text = await file.text();
+      htmlArea.value = text;
+      if (!titleInput.value.trim()) titleInput.value = extractHtmlTitle(text) || file.name.replace(/\.(?:html?|txt)$/i, '');
+      status.className = 'hint';
+      status.textContent = `โหลดไฟล์ "${file.name}" แล้ว (${text.length.toLocaleString('th-TH')} ตัวอักษร)`;
+    };
+    fileInput.addEventListener('change', () => loadFile(fileInput.files?.[0]).catch(err => { status.textContent = formatValidationError(err); }));
+    dropzone.addEventListener('dragover', e => { e.preventDefault(); dropzone.classList.add('is-dragover'); });
+    dropzone.addEventListener('dragleave', () => dropzone.classList.remove('is-dragover'));
+    dropzone.addEventListener('drop', e => {
+      e.preventDefault();
+      dropzone.classList.remove('is-dragover');
+      loadFile(e.dataTransfer?.files?.[0]).catch(err => { status.textContent = formatValidationError(err); });
+    });
+
+    const actions = node('div', '', 'tools');
+    actions.append(control('พรีวิวทันที', () => {
+      disposePreview();
+      const rawHtml = htmlArea.value.trim();
+      if (!rawHtml) { status.className = 'hint lab-validation-error'; status.textContent = 'วางโค้ดหรือลากไฟล์ .html ก่อนพรีวิว'; return; }
+      const libs = detectHtmlLibs(rawHtml);
+      const spec = { title: titleInput.value.trim() || extractHtmlTitle(rawHtml) || 'HTML Lab Preview', html: rawHtml, libs, height: 420 };
+      if (window.StemSandbox?.mount) {
+        previewInstance = window.StemSandbox.mount(previewHost, spec, { inline: true });
+        status.className = 'hint';
+        status.textContent = `พรีวิวใน Sandbox แล้ว · Libs ที่ตรวจพบ: ${libs.join(', ') || 'DOM/CSS'}`;
+      }
+    }));
+
+    actions.append(control('บันทึก Lab', async el => {
+      const rawHtml = htmlArea.value.trim();
+      if (!rawHtml) { status.className = 'hint lab-validation-error'; status.textContent = 'วางโค้ดหรือลากไฟล์ .html ก่อนบันทึก'; return; }
+      const qid = Number(qidInput.value || 0);
+      const isChapter = !(Number.isSafeInteger(qid) && qid > 0);
+      if (isChapter && !target.chapter.value) {
+        status.className = 'hint lab-validation-error';
+        status.textContent = 'เลือกบทปลายทาง หรือกรอกรหัสโจทย์ (Q#)';
+        return;
+      }
+      const libs = detectHtmlLibs(rawHtml);
+      const labTitle = titleInput.value.trim() || extractHtmlTitle(rawHtml) || 'Interactive HTML Lab';
+      const payload = {
+        ...(isChapter ? { ...target.read(), chapter_lab: true } : { question_id: qid }),
+        kind: 'diagram',
+        source: JSON.stringify({
+          schema_version: 1,
+          kind: 'diagram',
+          model: 'Direct HTML Upload',
+          items: [{
+            ...(isChapter ? {} : { question_id: qid }),
+            renderer: 'interactive_html',
+            visibility: visibility.value,
+            spec: { title: labTitle, html: rawHtml, libs, height: 460 }
+          }]
+        }),
+        request_id: crypto.randomUUID()
+      };
+      el.disabled = true;
+      try {
+        const review = await api('/hub/import/preview', requestOptions('POST', payload));
+        const invalid = (review.rows || []).filter(row => row.status !== 'valid');
+        if (invalid.length) {
+          status.className = 'hint lab-validation-error';
+          status.textContent = 'ตรวจสอบไม่ผ่าน: ' + invalid.map(row => row.hint).join(' · ');
+          return;
+        }
+        const saved = await api('/hub/import/commit', requestOptions('POST', payload));
+        status.className = 'hint';
+        status.replaceChildren(node('span', 'บันทึก HTML Lab แล้ว '));
+        for (const item of saved.diagrams || []) if (item.lab_code) status.append(reference(item.lab_code));
+        notifyChange();
+        onSaved(saved);
+      } catch (error) {
+        status.className = 'hint lab-validation-error';
+        status.textContent = formatValidationError(error);
+      } finally {
+        el.disabled = false;
+      }
+    }, 'primary'));
+
+    form.append(dropzone, htmlArea, actions, status, previewHost);
+    hostEl.append(form);
+  }
+
+  function openHtmlUpload(initial = {}, onSaved = () => {}) {
+    const { body, dialog } = drawer('วาง / ลากไฟล์ .html ตรงๆ');
     dialog.classList.add('lab-prompt-dialog');
+    buildHtmlUploadPanel(body, initial, { dialog, onSaved });
+    return dialog;
+  }
+
+  function openPhetCatalog(initial = {}, onAttached = () => {}) {
+    const { body, dialog } = drawer('คลัง PhET & GeoGebra (~25+ ซิมูเลชัน)');
+    dialog.classList.add('lab-prompt-dialog');
+    const catalog = window.StemPhetCatalog;
+    if (!catalog?.CATALOG?.length) {
+      body.append(node('p', 'ไม่พบข้อมูลคลัง PhET / GeoGebra', 'hint'));
+      return dialog;
+    }
+
+    const filterRow = node('div', '', 'upload-controls');
+    const subjSel = field(filterRow, 'วิชา', dropdown([
+      ['', 'ทุกวิชา'],
+      ['physics', 'ฟิสิกส์'],
+      ['chemistry', 'เคมี'],
+      ['biology', 'ชีววิทยา'],
+      ['math', 'คณิตศาสตร์']
+    ], initial.subject_id || ''));
+    const qInput = field(filterRow, 'ค้นหา', input('search', ''));
+    qInput.placeholder = 'เช่น projectile, titration, circle...';
+
+    const targetBox = node('div', '', 'callout');
+    const targetPickerObj = targetPicker(targetBox, initial, { chapterOnly: true });
+    const qidInput = field(targetBox, 'หรือแนบเข้ารหัสโจทย์ (Q# ไม่บังคับ)', input('number', initial.question_id ? String(initial.question_id) : ''));
+    const visSelect = field(targetBox, 'การแสดงผล', dropdown([
+      ['always', 'แสดงระหว่างทำ'],
+      ['solution_only', 'เฉพาะตอนดูเฉลย'],
+      ['hint', 'คำใบ้']
+    ], 'always'));
+    const status = node('div', '', 'hint');
+    status.setAttribute('role', 'status');
+    const grid = node('div', '', 'phet-catalog-grid');
+
+    function renderGrid() {
+      const items = catalog.search({ subject_id: subjSel.value, q: qInput.value });
+      grid.replaceChildren();
+      for (const sim of items) {
+        const card = node('article', '', 'phet-sim-card');
+        const head = node('div', '', 'tools');
+        head.append(node('span', sim.renderer === 'geogebra' ? 'GeoGebra' : 'PhET', 'pill-tag'), node('span', sim.chapter_id, 'pill-tag is-subtle'));
+        const info = node('div');
+        info.append(head, node('h4', sim.title), node('p', sim.summary, 'hint'));
+        const btns = node('div', '', 'tools');
+        btns.append(
+          control('พรีวิว', () => window.StemDiagrams?.openFullscreenLab?.(sim.renderer, { title: sim.title, url: sim.url })),
+          control('แนบเข้าบท / โจทย์', async el => {
+            const qid = Number(qidInput.value || 0);
+            const chapterId = targetPickerObj.chapter.value || sim.chapter_id;
+            const bodyPayload = {
+              renderer: sim.renderer,
+              visibility: visSelect.value,
+              spec: { title: sim.title, url: sim.url },
+              ...(Number.isSafeInteger(qid) && qid > 0 ? { question_id: qid } : { chapter_id: chapterId })
+            };
+            el.disabled = true;
+            try {
+              const saved = await api('/diagrams', requestOptions('POST', bodyPayload));
+              status.className = 'hint';
+              status.replaceChildren(node('span', `แนบ "${sim.title}" เรียบร้อย `));
+              if (saved.lab_code) status.append(reference(saved.lab_code));
+              notifyChange();
+              onAttached(saved);
+            } catch (error) {
+              status.className = 'hint lab-validation-error';
+              status.textContent = formatValidationError(error);
+            } finally {
+              el.disabled = false;
+            }
+          }, 'primary')
+        );
+        card.append(info, btns);
+        grid.append(card);
+      }
+      if (!items.length) grid.append(node('p', 'ไม่พบซิมูเลชันที่ตรงคำค้น', 'hint'));
+    }
+
+    subjSel.addEventListener('change', renderGrid);
+    qInput.addEventListener('input', renderGrid);
+    body.append(filterRow, targetBox, status, grid);
+    renderGrid();
+    return dialog;
+  }
+
+  function openPromptBuilder(initial = {}, onSaved = () => {}) {
+    const {body,dialog} = drawer('สร้าง / อัปโหลด Lab ประจำบท');
+    dialog.classList.add('lab-prompt-dialog');
+
+    const tabs = node('div', '', 'lab-dialog-tabs');
+    const promptPane = node('div');
+    const htmlPane = node('div');
+    htmlPane.hidden = initial.tab !== 'html';
+    promptPane.hidden = initial.tab === 'html';
+    const tabPrompt = control('สร้างพรอมต์ AI', () => {
+      promptPane.hidden = false; htmlPane.hidden = true;
+      tabPrompt.setAttribute('aria-pressed', 'true'); tabHtml.setAttribute('aria-pressed', 'false');
+    }, 'chip-btn');
+    const tabHtml = control('วาง / ลากไฟล์ .html ตรงๆ', () => {
+      promptPane.hidden = true; htmlPane.hidden = false;
+      tabPrompt.setAttribute('aria-pressed', 'false'); tabHtml.setAttribute('aria-pressed', 'true');
+    }, 'chip-btn');
+    tabPrompt.setAttribute('aria-pressed', String(initial.tab !== 'html'));
+    tabHtml.setAttribute('aria-pressed', String(initial.tab === 'html'));
+    tabs.append(tabPrompt, tabHtml);
+    body.append(tabs, promptPane, htmlPane);
+    buildHtmlUploadPanel(htmlPane, initial, { dialog, onSaved });
+
     const form = node('div','','lab-manager-form');
     const target = targetPicker(form,initial,{chapterOnly:true});
     const concept = field(form,'แนวคิดหลัก (ไม่บังคับเมื่อเลือกบท)',input());
     concept.maxLength = 300;
     concept.placeholder = 'เช่น กฎของเลนส์บาง';
     const renderer = field(form,'ประเภท Lab',dropdown([
-      ['interactive_html','Interactive 2D / HTML Sandbox'],['threejs','Interactive 3D (Three.js)']
+      ['interactive_html','Interactive 2D / HTML Sandbox'],['threejs','Interactive 3D (Three.js)'],['chem_lab','Chemistry Lab (ไทเทรต/ผสมสาร/สมดุล/อัตรา)']
     ]));
     const parameters = field(form,'พารามิเตอร์หรือสไลเดอร์ (ไม่บังคับ)',document.createElement('textarea'));
     parameters.rows = 2;
@@ -244,8 +503,7 @@
         promptBox.parentElement.hidden = false;
         copy.hidden = false;
       } catch (error) {
-        if (version === promptVersion) promptStatus.textContent = error.message==='LAB_CHAPTER_OR_CONCEPT_REQUIRED'
-          ? 'เลือกบทหรือพิมพ์แนวคิดหลัก' : message(error);
+        if (version === promptVersion) promptStatus.textContent = formatValidationError(error);
       } finally { el.disabled = false; }
     }),copy);
 
@@ -268,10 +526,15 @@
       try {
         const review = await api('/hub/import/preview',requestOptions('POST',body));
         const invalid = (review.rows || []).filter(row=>row.status!=='valid');
-        if (invalid.length) throw new Error(invalid.map(row=>row.hint).join(' · '));
+        if (invalid.length) {
+          status.className = 'hint lab-validation-error';
+          status.textContent = 'ตรวจสอบไม่ผ่าน: ' + invalid.map(row=>row.hint).join(' · ');
+          return;
+        }
         if (!dialog.open) return;
         const saved = await api('/hub/import/commit',requestOptions('POST',body));
         if (!dialog.open) return;
+        status.className = 'hint';
         status.replaceChildren(node('span','บันทึก Lab ประจำบทแล้ว '));
         for (const item of saved.diagrams || []) if (item.lab_code) status.append(reference(item.lab_code));
         status.append(control('เปิดบทเรียน',()=>{
@@ -282,16 +545,23 @@
         if (paste.value===pasted && target.chapter.value===payload.chapter_id) paste.value='';
         notifyChange();
         onSaved();
-      } catch (error) { status.textContent=message(error); }
+      } catch (error) {
+        status.className = 'hint lab-validation-error';
+        status.textContent = formatValidationError(error);
+      }
       finally { el.disabled = false; }
     },'primary'),status);
-    body.append(form);
+    promptPane.append(form);
   }
 
   function render(container, signal) {
     const header = node('div','','lab-manager-header');
-    header.append(control('+ สร้างพรอมต์ Lab ประจำบท',()=>openPromptBuilder({},()=>load()),'primary'),
-      control('คิวสร้าง Lab',()=>window.StemStudyHome.navigate('lab',{}, {subview:'queue'})));
+    header.append(
+      control('+ สร้างพรอมต์ Lab ประจำบท',()=>openPromptBuilder({},()=>load()),'primary'),
+      control('+ วาง / ลากไฟล์ .html',()=>openHtmlUpload({},()=>load())),
+      control('คลัง PhET / GeoGebra',()=>openPhetCatalog({},()=>load())),
+      control('คิวสร้าง Lab',()=>window.StemStudyHome.navigate('lab',{}, {subview:'queue'}))
+    );
     const tabs = node('nav','','lab-manager-filters');
     tabs.setAttribute('aria-label','กรอง Lab ตามขอบเขต');
     const search = document.createElement('form');
@@ -413,5 +683,5 @@
     load();
   }
 
-  window.StemLabManager = {render,openPromptBuilder,reference,questionRef,confirmDelete,notifyChange};
+  window.StemLabManager = {render,openPromptBuilder,openHtmlUpload,openPhetCatalog,reference,questionRef,confirmDelete,notifyChange};
 })();

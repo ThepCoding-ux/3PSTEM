@@ -454,7 +454,7 @@ async function addDiagrams(parent, url, target, opts = {}) {
         const editor = node('div', '', 'callout');
         const row = node('div', '', 'upload-controls');
         const select = document.createElement('select');
-        for (const kind of ['threejs', 'surface_3d', 'graph_2d', 'optics_wave', 'pathway_canvas', 'circuit_sim', 'interactive_html', 'svg', 'jsxgraph', 'function_plot', 'mermaid', 'phet', 'geogebra', 'desmos']) {
+        for (const kind of ['threejs', 'surface_3d', 'graph_2d', 'optics_wave', 'chem_lab', 'pathway_canvas', 'circuit_sim', 'interactive_html', 'svg', 'jsxgraph', 'function_plot', 'mermaid', 'phet', 'geogebra', 'desmos']) {
           select.add(new Option(kind, kind));
         }
         const visSelect = document.createElement('select');

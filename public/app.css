@@ -3079,3 +3079,28 @@ body.is-overview main { max-width: 1250px; padding-bottom: 112px; }
 .problems-sync-setup input { max-width:100%; }
 .problems-sync-devices { margin:0; padding-inline-start:1.5rem; overflow-wrap:anywhere; }
 .problems-sync-dialog button { white-space:normal; }
+
+/* Phase 3.2: 3-Tier Hybrid Interactive Lab Engine */
+.chem-lab { display: grid; grid-template-columns: minmax(0, 1.8fr) minmax(240px, 1fr); gap: 12px; align-items: start; }
+.chem-lab-main { display: grid; gap: 10px; min-width: 0; }
+.chem-lab-tabs { display: flex; flex-wrap: wrap; gap: 6px; }
+.chem-lab-visual { background: var(--surface); border: 1px solid var(--border); border-radius: 10px; padding: 8px; }
+.chem-svg { width: 100%; height: auto; display: block; }
+.chem-lab-panel { display: grid; gap: 10px; min-width: 0; }
+.chem-kpi { font-weight: 700; font-size: 1.05rem; color: var(--accent); }
+.chem-lab-controls { display: grid; gap: 8px; }
+.chem-slider-row { display: grid; gap: 4px; font-size: 0.9rem; }
+.chem-check-row { display: flex; align-items: center; gap: 8px; font-size: 0.9rem; }
+@media (max-width: 760px) { .chem-lab { grid-template-columns: 1fr; } }
+
+.phet-catalog-grid { display: grid; grid-template-columns: repeat(auto-fill, minmax(260px, 1fr)); gap: 10px; margin-top: 10px; }
+.phet-sim-card { border: 1px solid var(--border); border-radius: 10px; padding: 12px; background: var(--surface); display: grid; gap: 8px; align-content: space-between; }
+.phet-sim-card h4 { margin: 0; font-size: 0.96rem; }
+
+.html-dropzone { border: 2px dashed var(--border); border-radius: 10px; padding: 14px; text-align: center; background: var(--surface); color: var(--muted, var(--secondary)); transition: border-color .15s, background .15s; }
+.html-dropzone.is-dragover { border-color: var(--accent); background: color-mix(in srgb, var(--accent) 10%, var(--surface)); color: var(--text); }
+.sandbox-inline-error { margin: 6px 0; padding: 8px 10px; border-radius: 8px; border: 1px solid var(--negative); background: color-mix(in srgb, var(--negative) 12%, var(--surface)); color: var(--text); font: 400 12.5px/1.45 ui-monospace, monospace; white-space: pre-wrap; }
+.sandbox-inline-error[hidden] { display: none; }
+.spatial-atom-detail { margin: 4px 0 0; line-height: 1.45; }
+.lab-dialog-tabs { display: flex; flex-wrap: wrap; gap: 6px; margin-bottom: 10px; }
+.lab-validation-error { color: var(--negative); white-space: pre-wrap; }

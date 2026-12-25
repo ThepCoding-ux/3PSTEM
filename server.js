@@ -82,6 +82,15 @@ function createApp({ env = process.env, fetchImpl = fetch, katexDir, threeDir } 
     next();
   });
   app.use('/sandbox-libs/katex', express.static(resolvedKatexDir, { index: false, setHeaders: sandboxHeaders }));
+  try {
+    const sandboxOrbitPath = require.resolve('three/addons/controls/OrbitControls.js');
+    const sandboxOrbitSource = require('node:fs').readFileSync(sandboxOrbitPath, 'utf8')
+      .replace(/from\s+['"]three['"]/g, "from '/sandbox-libs/three/three.module.min.js'");
+    app.get('/sandbox-libs/three/OrbitControls.js', (_req, res) => {
+      sandboxHeaders(res);
+      res.type('text/javascript').send(sandboxOrbitSource);
+    });
+  } catch {}
   if (resolvedThreeDir) {
     app.use('/sandbox-libs/three', express.static(resolvedThreeDir, { index: false, setHeaders: sandboxHeaders }));
   }

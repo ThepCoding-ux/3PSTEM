@@ -211,20 +211,42 @@
       id: 'starter-chem-titration',
       subject_id: 'chemistry',
       chapter_id: 'chemistry.reactions',
-      renderer: 'graph_2d',
+      renderer: 'chem_lab',
       visibility: 'always',
       question_title: 'เส้นโค้งไทเทรตกรดอ่อน-เบสแก่',
       spec: {
-        title: 'Acid-Base Titration pH Curve',
-        functions: [
-          { expr: '4.76 + 2.4*tanh(1.1*(x - a))', label: 'pH(V)', color: '#e5a84b' }
-        ],
-        params: [
-          { name: 'a', min: 10, max: 35, step: 0.5, value: 25, label: 'จุดสมมูล V_eq (mL)' }
-        ],
-        xDomain: [0, 45],
-        yDomain: [1, 13],
-        tangentAt: 25
+        title: 'Acid-Base Titration Lab',
+        mode: 'titration',
+        params: { acidConc: 0.1, acidVol: 25, baseConc: 0.1, titrantVol: 12.5, pKa: 4.76, weakAcid: true, indicator: 'phenolphthalein' },
+        caption: 'ปรับปริมาตรเบสและ pKa เพื่อสังเกตจุดสมมูล โซนบัฟเฟอร์ และสีอินดิเคเตอร์'
+      }
+    },
+    {
+      id: 'starter-chem-equilibrium',
+      subject_id: 'chemistry',
+      chapter_id: 'chemistry.reactions',
+      renderer: 'chem_lab',
+      visibility: 'always',
+      question_title: 'สมดุลเคมีและหลักของเลอชาเตอลิเยร์',
+      spec: {
+        title: 'Le Chatelier Equilibrium Lab',
+        mode: 'equilibrium',
+        params: { kc: 4.0, deltaH: -45, tempC: 25, pressure: 1, concA: 0.5, concB: 0.5, concC: 0.5 },
+        caption: 'ลองปรับอุณหภูมิ ความดัน หรือเติมสารตั้งต้น/ผลิตภัณฑ์ แล้วสังเกตการเลื่อนของสมดุล (Q vs K)'
+      }
+    },
+    {
+      id: 'starter-chem-kinetics',
+      subject_id: 'chemistry',
+      chapter_id: 'chemistry.reactions',
+      renderer: 'chem_lab',
+      visibility: 'always',
+      question_title: 'อัตราการเกิดปฏิกิริยาและตัวเร่งปฏิกิริยา',
+      spec: {
+        title: 'Reaction Kinetics and Activation Energy Lab',
+        mode: 'kinetics',
+        params: { order: 1, concA0: 1.0, tempC: 25, eaKj: 52, catalyzed: false },
+        caption: 'เปรียบเทียบอันดับปฏิกิริยา 0/1/2 ครึ่งชีวิต t½ และผลของตัวเร่งปฏิกิริยาต่อพลังงานก่อกัมมันต์ Ea'
       }
     },
     {
