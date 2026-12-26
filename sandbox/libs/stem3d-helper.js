@@ -45,6 +45,8 @@ function createStem3DRuntime(deps = {}) {
   }
 
   function createPlaybackController(onFrame, opts = {}) {
+    const externalClock = Boolean(opts.externalClock);
+    const onPlayStateChange = typeof opts.onPlayStateChange === 'function' ? opts.onPlayStateChange : null;
     let playing = Boolean(opts.autoPlay);
     let pausedByHidden = false;
     let speed = [0.5, 1, 1.5, 2].includes(opts.speed) ? opts.speed : 1;
@@ -54,31 +56,38 @@ function createStem3DRuntime(deps = {}) {
     let disposed = false;
     const listeners = new Set();
 
+    const getState = () => ({ playing, pausedByHidden, speed, elapsed });
+
     const notify = () => {
       const st = getState();
+      onPlayStateChange?.(st);
       for (const fn of listeners) fn(st);
     };
 
-    const getState = () => ({ playing, pausedByHidden, speed, elapsed });
+    function advance(rawDt) {
+      if (disposed) return 0;
+      const clampedDt = Math.min(0.05, Math.max(0, Number(rawDt) || 0)) * speed;
+      elapsed += clampedDt;
+      try {
+        onFrame?.(clampedDt, elapsed);
+      } catch {}
+      return clampedDt;
+    }
 
     function tick(now) {
-      if (disposed || !playing || pausedByHidden) {
+      if (disposed || externalClock || !playing || pausedByHidden) {
         rafId = 0;
         return;
       }
       if (!lastTs) lastTs = now;
       const rawDt = Math.max(0, (now - lastTs) / 1000);
       lastTs = now;
-      const clampedDt = Math.min(0.05, rawDt) * speed;
-      elapsed += clampedDt;
-      try {
-        onFrame?.(clampedDt, elapsed);
-      } catch {}
+      advance(rawDt);
       rafId = requestAnimationFrame(tick);
     }
 
     function ensureLoop() {
-      if (disposed || !playing || pausedByHidden || rafId) return;
+      if (disposed || externalClock || !playing || pausedByHidden || rafId) return;
       lastTs = 0;
       rafId = requestAnimationFrame(tick);
     }
@@ -139,11 +148,10 @@ function createStem3DRuntime(deps = {}) {
         notify();
       },
       step(dt) {
-        const clamped = Math.min(0.05, Math.max(0, Number(dt) || 0)) * speed;
-        elapsed += clamped;
-        try { onFrame?.(clamped, elapsed); } catch {}
+        advance(dt);
         notify();
       },
+      advance,
       setSpeed(next) {
         const num = Number(next);
         if (!Number.isFinite(num) || num <= 0) return;
@@ -294,9 +302,12 @@ function createStem3DRuntime(deps = {}) {
 
     let renderer = null;
     try {
+      // Defense-in-depth: remove any stale canvas left inside container
+      container.querySelectorAll?.('[data-stem3d-canvas="1"]').forEach(el => el.remove?.());
       renderer = new T.WebGLRenderer({ antialias: true, alpha: false, powerPreference: 'high-performance' });
       renderer.setPixelRatio(Math.min((typeof window !== 'undefined' && window.devicePixelRatio) || 1, 2));
       renderer.localClippingEnabled = Boolean(opts.clipping !== false);
+      if (renderer.domElement?.dataset) renderer.domElement.dataset.stem3dCanvas = '1';
       container.appendChild(renderer.domElement);
     } catch {
       const fallback = document.createElement('div');
@@ -326,12 +337,165 @@ function createStem3DRuntime(deps = {}) {
     const disposeCallbacks = new Set();
     let camAnim = null;
     let disposed = false;
+    let renderRafId = 0;
+    let lastRenderTs = 0;
+    let dirty = false;
+    let orbitInteracting = false;
+    let dampingFrames = 0;
+
+    const vecDistSq = (a, b) => {
+      const dx = (a.x || 0) - (b.x || 0);
+      const dy = (a.y || 0) - (b.y || 0);
+      const dz = (a.z || 0) - (b.z || 0);
+      return dx * dx + dy * dy + dz * dz;
+    };
+
+    const isHidden = () => Boolean(typeof document !== 'undefined' && document.hidden);
+
+    const stopRenderLoop = () => {
+      if (renderRafId) {
+        cancelAnimationFrame(renderRafId);
+        renderRafId = 0;
+      }
+      lastRenderTs = 0;
+    };
+
+    const renderNow = () => {
+      if (disposed || !renderer) return;
+      renderer.render(scene, camera);
+      dirty = false;
+    };
+
+    const playback = createPlaybackController((dt, elapsed) => {
+      for (const fn of frameCallbacks) {
+        try { fn(dt, elapsed); } catch {}
+      }
+      dirty = true;
+      if (dt === 0 && !isHidden()) {
+        renderNow();
+      }
+    }, {
+      autoPlay: opts.autoPlay !== false,
+      externalClock: true,
+      onPlayStateChange: st => {
+        if (st.playing && !st.pausedByHidden && !isHidden()) {
+          ensureRenderLoop();
+        }
+      }
+    });
+
+    const needsMoreFrames = () => {
+      const st = playback.getState();
+      return (st.playing && !st.pausedByHidden) || orbitInteracting || dampingFrames > 0 || camAnim !== null || dirty;
+    };
+
+    function renderTick(now) {
+      renderRafId = 0;
+      if (disposed || isHidden()) {
+        lastRenderTs = 0;
+        return;
+      }
+      const ts = typeof now === 'number' ? now : (typeof performance !== 'undefined' ? performance.now() : 0);
+      if (!lastRenderTs) lastRenderTs = ts;
+      const frameDt = Math.min(0.05, Math.max(0, (ts - lastRenderTs) / 1000));
+      lastRenderTs = ts;
+
+      if (camAnim && orbit) {
+        camAnim.t = Math.min(1, camAnim.t + Math.max(0.06, frameDt * 3.5));
+        const ease = 1 - Math.pow(1 - camAnim.t, 3);
+        camera.position.copy(camAnim.fromPos).lerp(camAnim.toPos, ease);
+        orbit.target.copy(camAnim.fromTarget).lerp(camAnim.toTarget, ease);
+        dirty = true;
+        if (camAnim.t >= 1) {
+          camera.position.copy(camAnim.toPos);
+          orbit.target.copy(camAnim.toTarget);
+          camAnim = null;
+          dampingFrames = Math.max(dampingFrames, 4);
+        }
+      }
+
+      const pbState = playback.getState();
+      if (pbState.playing && !pbState.pausedByHidden) {
+        playback.advance(frameDt);
+      }
+
+      if (orbit) {
+        const prevPos = camera.position.clone();
+        const prevTarget = orbit.target.clone();
+        orbit.update();
+        const moved = vecDistSq(camera.position, prevPos) > 1e-8 || vecDistSq(orbit.target, prevTarget) > 1e-8;
+        if (moved) {
+          dirty = true;
+          if (!orbitInteracting && dampingFrames > 0) dampingFrames--;
+        } else if (!orbitInteracting && dampingFrames > 0) {
+          dampingFrames--;
+        }
+      }
+
+      if (dirty || orbitInteracting || dampingFrames > 0 || (pbState.playing && !pbState.pausedByHidden)) {
+        renderNow();
+      }
+
+      if (needsMoreFrames() && !disposed && !isHidden()) {
+        renderRafId = requestAnimationFrame(renderTick);
+      } else {
+        lastRenderTs = 0;
+      }
+    }
+
+    function ensureRenderLoop() {
+      if (disposed || isHidden() || renderRafId) return;
+      renderRafId = requestAnimationFrame(renderTick);
+    }
+
+    function requestRender() {
+      dirty = true;
+      ensureRenderLoop();
+    }
+
+    const onOrbitStart = () => {
+      orbitInteracting = true;
+      camAnim = null;
+      dampingFrames = Math.max(dampingFrames, 30);
+      dirty = true;
+      ensureRenderLoop();
+    };
+    const onOrbitChange = () => {
+      dirty = true;
+      dampingFrames = Math.max(dampingFrames, 18);
+      ensureRenderLoop();
+    };
+    const onOrbitEnd = () => {
+      orbitInteracting = false;
+      dampingFrames = Math.max(dampingFrames, 30);
+      dirty = true;
+      ensureRenderLoop();
+    };
+    if (orbit?.addEventListener) {
+      orbit.addEventListener('start', onOrbitStart);
+      orbit.addEventListener('change', onOrbitChange);
+      orbit.addEventListener('end', onOrbitEnd);
+    }
+
+    const onStageVisibility = () => {
+      if (disposed) return;
+      if (isHidden()) {
+        stopRenderLoop();
+      } else if (needsMoreFrames()) {
+        dirty = true;
+        ensureRenderLoop();
+      }
+    };
+    if (typeof document !== 'undefined' && document.addEventListener) {
+      document.addEventListener('visibilitychange', onStageVisibility);
+    }
 
     const setView = name => {
       const preset = CAMERA_PRESETS[name] || CAMERA_PRESETS.isometric;
       const toPos = new T.Vector3(...preset.pos);
       const toTarget = new T.Vector3(...preset.target);
       if (isReducedMotion() || !orbit) {
+        camAnim = null;
         camera.position.copy(toPos);
         orbit?.target?.copy(toTarget);
         orbit?.update();
@@ -345,25 +509,13 @@ function createStem3DRuntime(deps = {}) {
         toTarget,
         t: 0
       };
+      dirty = true;
+      ensureRenderLoop();
     };
 
-    const renderNow = () => {
-      if (disposed || !renderer) return;
-      renderer.render(scene, camera);
-    };
-
-    const playback = createPlaybackController((dt, elapsed) => {
-      if (camAnim && orbit) {
-        camAnim.t = Math.min(1, camAnim.t + Math.max(0.08, dt * 3.5));
-        const ease = 1 - Math.pow(1 - camAnim.t, 3);
-        camera.position.lerp(camAnim.toPos, ease);
-        orbit.target.lerp(camAnim.toTarget, ease);
-        if (camAnim.t >= 1) camAnim = null;
-      }
-      for (const fn of frameCallbacks) fn(dt, elapsed);
-      orbit?.update();
-      renderNow();
-    }, { autoPlay: opts.autoPlay !== false });
+    if (playback.getState().playing && !isHidden()) {
+      ensureRenderLoop();
+    }
 
     const resize = () => {
       if (disposed || !renderer) return;
@@ -394,7 +546,10 @@ function createStem3DRuntime(deps = {}) {
 
     function mountToolbar(hostEl, tbOpts = {}) {
       if (!hostEl) return null;
+      // Defense-in-depth: clear any previously mounted Stem3D toolbar in this host
+      hostEl.querySelectorAll?.('[data-stem3d-toolbar="1"]').forEach(el => el.remove?.());
       const bar = document.createElement('div');
+      if (bar.dataset) bar.dataset.stem3dToolbar = '1';
       bar.style.display = 'flex';
       bar.style.flexWrap = 'wrap';
       bar.style.gap = '6px';
@@ -441,6 +596,15 @@ function createStem3DRuntime(deps = {}) {
     function dispose() {
       if (disposed) return;
       disposed = true;
+      stopRenderLoop();
+      if (typeof document !== 'undefined' && document.removeEventListener) {
+        document.removeEventListener('visibilitychange', onStageVisibility);
+      }
+      if (orbit?.removeEventListener) {
+        orbit.removeEventListener('start', onOrbitStart);
+        orbit.removeEventListener('change', onOrbitChange);
+        orbit.removeEventListener('end', onOrbitEnd);
+      }
       if (typeof window !== 'undefined' && window.removeEventListener) {
         window.removeEventListener('3pstem:dispose', onDisposeEvent);
         window.removeEventListener('pagehide', onDisposeEvent);
@@ -473,6 +637,7 @@ function createStem3DRuntime(deps = {}) {
       setView,
       resetCamera: () => setView('isometric'),
       renderNow,
+      requestRender,
       onFrame: fn => { frameCallbacks.add(fn); return () => frameCallbacks.delete(fn); },
       onDispose: fn => { disposeCallbacks.add(fn); return () => disposeCallbacks.delete(fn); },
       mountToolbar,
@@ -843,6 +1008,7 @@ function createStem3DRuntime(deps = {}) {
       createClippingPlane,
       createLabelSprite,
       createAtlasViewer,
+      disposeObject3D,
       createStem3DRuntime
     },
     StemMol: {

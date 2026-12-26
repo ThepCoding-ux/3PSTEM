@@ -107,6 +107,7 @@ function createApp({ env = process.env, fetchImpl = fetch, katexDir, threeDir } 
     });
   }
   app.use('/sandbox-libs/stem3d', express.static(path.resolve(__dirname, 'sandbox/libs'), { index: false, setHeaders: sandboxHeaders }));
+  app.use('/sandbox-libs/tools', express.static(path.resolve(__dirname, 'sandbox/tools'), { index: false, setHeaders: sandboxHeaders }));
   if (resolvedJsxDir) {
     app.use('/sandbox-libs/jsxgraph', express.static(resolvedJsxDir, { index: false, setHeaders: sandboxHeaders }));
   }

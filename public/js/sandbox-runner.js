@@ -70,11 +70,17 @@
     const safeInit = Number.isInteger(spec.height) ? (clampHeight(spec.height) || initialHeight) : initialHeight;
     frame.style.height = safeInit + 'px';
 
-    const pushRender = () => {
+    let renderSent = false;
+    let renderSeq = 0;
+    const pushRender = ({ force = false } = {}) => {
+      if (!force && renderSent) return;
+      renderSent = true;
+      renderSeq += 1;
       try {
         frame.contentWindow?.postMessage({
           type: '3pstem:sandbox:render',
           token,
+          renderId: renderSeq,
           html: spec.html,
           libs: Array.isArray(spec.libs) ? spec.libs : [],
           theme: currentTheme()
@@ -82,7 +88,8 @@
       } catch {}
     };
 
-    return { frame, pushRender };
+    const hasSentRender = () => renderSent;
+    return { frame, pushRender, hasSentRender };
   }
 
   function mount(container, spec, options = {}) {
@@ -145,7 +152,26 @@
     startLoadingTimer();
 
     async function pushAssetIfNeeded() {
-      if (disposed || crashed || !spec.asset_url) return;
+      if (disposed || crashed) return;
+      if (spec.inline_asset && typeof spec.inline_asset === 'object') {
+        const assetKind = String(spec.inline_asset.assetKind || 'json').toLowerCase();
+        const rawData = spec.inline_asset.data;
+        const text = typeof rawData === 'string' ? rawData : JSON.stringify(rawData ?? {});
+        if (text.length <= MAX_ASSET_TEXT) {
+          try {
+            frame.contentWindow?.postMessage({
+              type: '3pstem:sandbox:asset',
+              token: activeToken,
+              assetKind,
+              text,
+              annotations: spec.annotations || {},
+              meta: spec.meta || {}
+            }, '*');
+          } catch {}
+        }
+        if (!spec.asset_url) return;
+      }
+      if (!spec.asset_url) return;
       const assetUrl = String(spec.asset_url);
       if (!assetUrl.startsWith('/bff/assets/')) return;
       const assetKind = String(spec.asset_kind || (assetUrl.endsWith('.glb') ? 'glb' : assetUrl.endsWith('.cif') ? 'cif' : 'pdb')).toLowerCase();
@@ -196,7 +222,7 @@
     codeEl.textContent = String(spec.html || '');
     codeDrawer.append(codeEl);
 
-    let { frame, pushRender } = buildFrame(spec, activeToken, 420);
+    let { frame, pushRender, hasSentRender } = buildFrame(spec, activeToken, 420);
     let ready = false;
     let disposed = false;
     let crashed = false;
@@ -283,7 +309,7 @@
     const ac = new AbortController();
     const attachListener = target => {
       target.addEventListener('load', () => {
-        if (ready && !crashed) pushRender();
+        if (ready && !crashed && !hasSentRender()) pushRender();
       }, { signal: ac.signal });
     };
     attachListener(frame);
@@ -304,6 +330,7 @@
       const next = buildFrame(spec, activeToken, parseInt(frame.style.height, 10) || 420);
       frame = next.frame;
       pushRender = next.pushRender;
+      hasSentRender = next.hasSentRender;
       attachListener(frame);
       layout.replaceChildren(frame);
       startLoadingTimer();
