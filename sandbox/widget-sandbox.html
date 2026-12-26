@@ -90,6 +90,9 @@
       const loadedScripts = new Map();
       const loadedStyles = new Set();
       let activeToken = '';
+      let pendingAsset = null;
+      let lastPostedHeight = 0;
+      let heightRafId = 0;
 
       function clampHeight(raw) {
         const n = Math.round(Number(raw) || 0);
@@ -125,15 +128,27 @@
         showError('Widget Async Error: ' + String(reason || 'Unhandled promise rejection'));
       });
 
-      function postHeight() {
+      function postHeight(force = false) {
         if (!activeToken) return;
         const measured = Math.max(root.scrollHeight, root.offsetHeight) + (errBox.classList.contains('is-visible') ? errBox.offsetHeight + 24 : 0);
-        const height = clampHeight(measured + 8);
+        const height = clampHeight(measured + 16);
+        if (!force && lastPostedHeight && Math.abs(height - lastPostedHeight) < 2) return;
+        lastPostedHeight = height;
         window.parent.postMessage({ type: '3pstem:sandbox:height', token: activeToken, height }, '*');
       }
 
       if (typeof ResizeObserver === 'function') {
-        const observer = new ResizeObserver(() => postHeight());
+        const observer = new ResizeObserver(() => {
+          if (typeof requestAnimationFrame === 'function') {
+            if (heightRafId) return;
+            heightRafId = requestAnimationFrame(() => {
+              heightRafId = 0;
+              postHeight(false);
+            });
+          } else {
+            postHeight(false);
+          }
+        });
         observer.observe(root);
       }
 
@@ -152,6 +167,7 @@
         const promise = new Promise((resolve, reject) => {
           const s = document.createElement('script');
           if (options && options.module) s.type = 'module';
+          s.crossOrigin = 'anonymous';
           s.src = src;
           s.onload = () => resolve();
           s.onerror = () => reject(new Error('Failed to load ' + src));
@@ -190,10 +206,12 @@
       };
 
       function isLocalAsset(url) {
-        return typeof url === 'string' && url.startsWith('/sandbox-libs/');
+        return typeof url === 'string' && url.startsWith('/sandbox-libs/') && !url.includes('..');
       }
 
       let widgetActive = false;
+      let renderSeq = 0;
+      let activeRenderSignature = '';
       function disposeWidget() {
         if (!widgetActive) return;
         widgetActive = false;
@@ -201,20 +219,38 @@
       }
       window.addEventListener('pagehide', disposeWidget);
 
+      function clearUserContent() {
+        document.querySelectorAll('[data-sandbox-user="1"]').forEach(el => el.remove());
+        root.replaceChildren();
+      }
+
       async function renderWidget(payload) {
         const incomingToken = typeof payload.token === 'string' ? payload.token : '';
         if (!TOKEN_RE.test(incomingToken)) return;
         if (activeToken && incomingToken !== activeToken) return;
         if (typeof payload.html !== 'string' || payload.html.length > MAX_HTML_BYTES) return;
 
+        const safeLibs = Array.isArray(payload.libs) ? payload.libs : [];
+        const signature = incomingToken + '\0' + (payload.renderId ?? '') + '\0' + payload.html + '\0' + JSON.stringify(safeLibs);
+        if (incomingToken === activeToken && signature === activeRenderSignature && !payload.force) {
+          return;
+        }
+        const mySeq = ++renderSeq;
+        activeRenderSignature = signature;
+
         disposeWidget();
         activeToken = incomingToken;
+        lastPostedHeight = 0;
         document.documentElement.dataset.theme = normalizeTheme(payload.theme);
         clearError();
-        document.querySelectorAll('[data-sandbox-user="1"]').forEach(el => el.remove());
-        root.replaceChildren();
+        clearUserContent();
 
-        await ensureLibs(payload.libs || []);
+        await ensureLibs(safeLibs);
+        if (mySeq !== renderSeq) return;
+
+        // Clean-slate guard immediately before mounting DOM & executing user scripts
+        disposeWidget();
+        clearUserContent();
 
         const parsed = new DOMParser().parseFromString(payload.html, 'text/html');
         parsed.querySelectorAll('base, meta[http-equiv], iframe').forEach(el => el.remove());
@@ -252,6 +288,7 @@
         widgetActive = true;
 
         for (const oldScript of scripts) {
+          if (mySeq !== renderSeq) return;
           const type = (oldScript.getAttribute('type') || '').trim();
           const src = oldScript.getAttribute('src');
           if (src && !isLocalAsset(src)) continue;
@@ -260,17 +297,24 @@
           if (type) next.type = type;
           if (src) {
             await new Promise((resolve, reject) => {
+              next.crossOrigin = 'anonymous';
               next.src = src;
               next.onload = resolve;
               next.onerror = () => reject(new Error('Failed script ' + src));
               document.body.appendChild(next);
             });
+            if (mySeq !== renderSeq) return;
           } else {
             next.textContent = oldScript.textContent || '';
             document.body.appendChild(next);
           }
         }
-        postHeight();
+        if (mySeq !== renderSeq) return;
+        // Replay stashed asset after scripts finish binding listeners (prevents inline_asset JSON race)
+        if (pendingAsset && pendingAsset.token === activeToken && typeof CustomEvent === 'function') {
+          window.dispatchEvent(new CustomEvent('3pstem:asset', { detail: pendingAsset }));
+        }
+        postHeight(true);
       }
 
       window.addEventListener('message', event => {
@@ -280,24 +324,31 @@
           renderWidget(msg).catch(err => showError(err && err.message ? err.message : err));
           return;
         }
+        if (msg.type === '3pstem:sandbox:asset') {
+          if (!TOKEN_RE.test(String(msg.token || ''))) return;
+          if (activeToken && msg.token !== activeToken) return;
+          const hasValidBuf = msg.buffer instanceof ArrayBuffer && msg.buffer.byteLength <= MAX_ASSET_BYTES;
+          const hasValidText = typeof msg.text === 'string' && msg.text.length <= MAX_ASSET_TEXT;
+          if (!hasValidBuf && !hasValidText) return;
+          if (msg.dracoWasm && !(msg.dracoWasm instanceof ArrayBuffer && msg.dracoWasm.byteLength <= 4 * 1024 * 1024)) return;
+          pendingAsset = msg;
+          window.__stemPendingAsset = msg;
+          window.__stemLastAsset = msg;
+          if (typeof CustomEvent === 'function') {
+            window.dispatchEvent(new CustomEvent('3pstem:asset', { detail: msg }));
+          }
+          return;
+        }
         if (!activeToken || msg.token !== activeToken) return;
         if (msg.type === '3pstem:sandbox:dispose') {
+          pendingAsset = null;
+          window.__stemPendingAsset = null;
+          window.__stemLastAsset = null;
           disposeWidget();
           return;
         }
         if (msg.type === '3pstem:sandbox:theme') {
           document.documentElement.dataset.theme = normalizeTheme(msg.theme);
-          return;
-        }
-        if (msg.type === '3pstem:sandbox:asset') {
-          const hasValidBuf = msg.buffer instanceof ArrayBuffer && msg.buffer.byteLength <= MAX_ASSET_BYTES;
-          const hasValidText = typeof msg.text === 'string' && msg.text.length <= MAX_ASSET_TEXT;
-          if (!hasValidBuf && !hasValidText) return;
-          if (msg.dracoWasm && !(msg.dracoWasm instanceof ArrayBuffer && msg.dracoWasm.byteLength <= 4 * 1024 * 1024)) return;
-          window.__stemPendingAsset = msg;
-          if (typeof CustomEvent === 'function') {
-            window.dispatchEvent(new CustomEvent('3pstem:asset', { detail: msg }));
-          }
           return;
         }
         if (msg.type === '3pstem:sandbox:ping') {

@@ -280,8 +280,8 @@
     ball.position.set(...pos);
 
     const vx = p.vx0, vy = p.vy0 - p.g * t, vz = p.az * t;
-    if (vArrow) stage.scene.remove(vArrow);
-    if (aArrow) stage.scene.remove(aArrow);
+    if (vArrow) { Stem3D.disposeObject3D?.(vArrow); stage.scene.remove(vArrow); }
+    if (aArrow) { Stem3D.disposeObject3D?.(aArrow); stage.scene.remove(aArrow); }
     vArrow = Stem3D.createVectorArrow(pos, [vx * 0.12, vy * 0.12, vz * 0.12], { mode: 'dir', color: 0xf59e0b, label: 'v' });
     aArrow = Stem3D.createVectorArrow(pos, [0, -p.g * 0.14, p.az * 0.14], { mode: 'dir', color: 0xf87171, label: 'a' });
     stage.scene.add(vArrow, aArrow);
@@ -307,6 +307,7 @@
     pCtx.beginPath(); pCtx.arc(curX, curY, 4, 0, Math.PI * 2); pCtx.fill();
 
     readout.textContent = 't=' + t.toFixed(2) + 's · T=' + p.tFlight.toFixed(2) + 's · Hmax=' + maxY.toFixed(1) + 'm';
+    stage.renderNow();
   }
 
   for (const el of [v0El, angEl, windEl, gEl]) {

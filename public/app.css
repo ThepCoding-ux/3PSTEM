@@ -3119,6 +3119,7 @@ body.is-overview main { max-width: 1250px; padding-bottom: 112px; }
   transition: transform 160ms var(--ease), border-color 160ms var(--ease);
 }
 .resource-card:hover { transform: translateY(-2px); border-color: var(--accent); }
+.resource-card.is-flagship { border-color: color-mix(in srgb, var(--accent) 42%, var(--border)); }
 .resource-card h4 { margin: 0; font-size: 0.98rem; }
 .resource-card-actions { margin-top: auto; }
 .resource-modal-tabs { display: flex; flex-wrap: wrap; gap: 6px; margin-bottom: 12px; }

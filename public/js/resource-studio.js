@@ -224,16 +224,30 @@
 
   function launchResourceViewer(item, stageHost) {
     releaseActiveStage();
-    const isGlb = item.resource_kind === 'glb_atlas_3d';
-    const spec = {
-      title: item.title,
-      html: isGlb ? buildGlbAtlasHtml() : buildMolecularHtml(),
-      libs: isGlb ? ['three', 'stem3d'] : ['3dmol', 'stem3d'],
-      height: 500,
-      asset_url: item.asset_path ? '/bff/assets/' + item.asset_path : '',
-      asset_kind: isGlb ? 'glb' : (item.asset_path?.endsWith('.cif') ? 'cif' : 'pdb'),
-      annotations: item.annotations || {}
-    };
+    let spec;
+    if (item.resource_kind === 'interactive_tool') {
+      const ws = item.workbench_spec || {};
+      if (ws.tool_id === 'pathway_engine' && ws.pathway && host.StemFlagshipTools?.buildPathwayToolSpec) {
+        spec = host.StemFlagshipTools.buildPathwayToolSpec(ws.pathway, item.title);
+      } else if (ws.tool_id === 'periodic_table' && host.StemFlagshipTools?.buildPeriodicTableSpec) {
+        spec = host.StemFlagshipTools.buildPeriodicTableSpec(item.title);
+      } else if (ws.tool_id === 'econ_market' && host.StemFlagshipTools?.buildEconLabSpec) {
+        spec = host.StemFlagshipTools.buildEconLabSpec(item.title);
+      } else {
+        return null;
+      }
+    } else {
+      const isGlb = item.resource_kind === 'glb_atlas_3d';
+      spec = {
+        title: item.title,
+        html: isGlb ? buildGlbAtlasHtml() : buildMolecularHtml(),
+        libs: isGlb ? ['three', 'stem3d'] : ['3dmol', 'stem3d'],
+        height: 500,
+        asset_url: item.asset_path ? '/bff/assets/' + item.asset_path : '',
+        asset_kind: isGlb ? 'glb' : (item.asset_path?.endsWith('.cif') ? 'cif' : 'pdb'),
+        annotations: item.annotations || {}
+      };
+    }
     const instance = host.StemSandbox?.mount(stageHost, spec, {
       onAtlasResult: result => {
         host.StemStudyHome?.toast?.(
@@ -252,7 +266,9 @@
 
   function launchBuiltinStarter(tpl, stageHost) {
     releaseActiveStage();
-    const spec = { ...tpl.spec, title: tpl.spec?.title || tpl.question_title || '3D Lab' };
+    const spec = typeof tpl.buildSpec === 'function'
+      ? tpl.buildSpec()
+      : { ...tpl.spec, title: tpl.spec?.title || tpl.title || tpl.question_title || '3D Lab' };
     const instance = host.StemSandbox?.mount(stageHost, spec);
     if (instance) {
       acquireActiveStage(() => {
@@ -297,17 +313,43 @@
           host.api('/registry?' + new URLSearchParams(Object.entries(filter).filter(([, v]) => v)).toString())
         ]);
 
-        // Dynamic Facets — ZERO empty subject/chapter shells
+        // Dynamic Facets — merge built-in Flagship/3D counts while preserving ZERO empty shells
+        const allBuiltins3d = opts.includeBuiltins ? (host.StemTemplates3D?.TEMPLATES || []) : [];
+        const allFlagships = opts.includeBuiltins ? (host.StemFlagshipTools?.TOOLS || []) : [];
+        const subjectMap = new Map();
+        for (const s of (facets.subjects || [])) subjectMap.set(s.id, { ...s });
+        const kindMap = new Map();
+        for (const k of (facets.resource_kinds || [])) kindMap.set(k.kind, { ...k });
+        const depthMap = new Map();
+        for (const d of (facets.depth_levels || [])) depthMap.set(d.level, { ...d });
+
+        const bumpFacet = (map, key, create) => {
+          if (!key) return;
+          if (map.has(key)) map.get(key).count += 1;
+          else map.set(key, create());
+        };
+        for (const t of allBuiltins3d) {
+          const sLabel = host.StemFlagshipTools?.SUBJECT_LABELS?.[t.subject_id] || (t.subject_id === 'math' ? 'คณิตศาสตร์' : 'ฟิสิกส์');
+          bumpFacet(subjectMap, t.subject_id, () => ({ id: t.subject_id, name_th: sLabel, count: 1 }));
+          bumpFacet(kindMap, 'procedural_3d', () => ({ kind: 'procedural_3d', count: 1 }));
+          bumpFacet(depthMap, 'L2_HS', () => ({ level: 'L2_HS', count: 1 }));
+        }
+        for (const t of allFlagships) {
+          bumpFacet(subjectMap, t.subject_id, () => ({ id: t.subject_id, name_th: t.subject_name_th || t.subject_id, count: 1 }));
+          bumpFacet(kindMap, t.resource_kind, () => ({ kind: t.resource_kind, count: 1 }));
+          bumpFacet(depthMap, t.depth_level, () => ({ level: t.depth_level, count: 1 }));
+        }
+
         facetBar.replaceChildren();
-        if (!opts.chapter_id && Array.isArray(facets.subjects) && facets.subjects.length) {
+        if (!opts.chapter_id && subjectMap.size) {
           facetBar.append(makeBtn('ทุกวิชา', () => { filter.subject_id = ''; filter.chapter_id = ''; load(); }, 'chip-btn'));
-          for (const s of facets.subjects) {
+          for (const s of subjectMap.values()) {
             const c = makeBtn(`${s.name_th} (${s.count})`, () => { filter.subject_id = s.id; filter.chapter_id = ''; load(); }, 'chip-btn');
             c.setAttribute('aria-pressed', String(filter.subject_id === s.id));
             facetBar.append(c);
           }
         }
-        for (const k of (facets.resource_kinds || [])) {
+        for (const k of kindMap.values()) {
           const c = makeBtn(`${KIND_LABELS[k.kind] || k.kind} (${k.count})`, () => {
             filter.resource_kind = filter.resource_kind === k.kind ? '' : k.kind;
             load();
@@ -315,7 +357,7 @@
           c.setAttribute('aria-pressed', String(filter.resource_kind === k.kind));
           facetBar.append(c);
         }
-        for (const d of (facets.depth_levels || [])) {
+        for (const d of depthMap.values()) {
           const c = makeBtn(`${DEPTH_LABELS[d.level] || d.level} (${d.count})`, () => {
             filter.depth_level = filter.depth_level === d.level ? '' : d.level;
             load();
@@ -324,18 +366,57 @@
           facetBar.append(c);
         }
 
-        const items = listRes.items || [];
-        const builtins = opts.includeBuiltins
-          ? (host.StemTemplates3D?.TEMPLATES || []).filter(t =>
-              (!filter.subject_id || t.subject_id === filter.subject_id) &&
-              (!filter.resource_kind || filter.resource_kind === 'procedural_3d') &&
-              (!filter.depth_level || filter.depth_level === 'L2_HS')
-            )
-          : [];
+        const isCrossDisciplinary = filter.subject_id === 'social' || filter.subject_id === 'economics';
+        const items = isCrossDisciplinary ? [] : (listRes.items || []);
+        const builtins = allBuiltins3d.filter(t =>
+          (!filter.subject_id || t.subject_id === filter.subject_id) &&
+          (!filter.chapter_id || t.chapter_id === filter.chapter_id) &&
+          (!filter.resource_kind || filter.resource_kind === 'procedural_3d') &&
+          (!filter.depth_level || filter.depth_level === 'L2_HS')
+        );
+        const flagships = allFlagships.filter(t =>
+          (!filter.subject_id || t.subject_id === filter.subject_id) &&
+          (!filter.chapter_id || t.chapter_id === filter.chapter_id) &&
+          (!filter.resource_kind || filter.resource_kind === t.resource_kind) &&
+          (!filter.depth_level || filter.depth_level === t.depth_level)
+        );
         listWrap.replaceChildren();
-        status.textContent = (items.length || builtins.length)
+        status.textContent = (items.length || builtins.length || flagships.length)
           ? ''
-          : 'ยังไม่มี Resource ในหมวดนี้ — กด "+ เพิ่ม Resource" เพื่ออัปโหลด .glb/.pdb หรือปักลิงก์ Notion';
+          : 'ยังไม่มี Resource ในหมวดนี้ — กด "+ เพิ่ม Resource" เพื่ออัปโหลด .glb/.pdb, Pathway JSON หรือปักลิงก์ Notion';
+
+        for (const tool of flagships) {
+          const card = makeEl('article', '', 'resource-card is-flagship');
+          const badges = makeEl('div', '', 'tools');
+          badges.append(
+            makeEl('span', 'Interactive Tool', 'pill-tag'),
+            makeEl('span', tool.subject_name_th || tool.subject_id, 'pill-tag is-subtle'),
+            makeEl('span', DEPTH_LABELS[tool.depth_level] || tool.depth_level, 'pill-tag is-subtle')
+          );
+          card.append(badges, makeEl('h4', tool.title));
+          if (tool.summary_th) card.append(makeEl('p', tool.summary_th, 'hint'));
+          if (Array.isArray(tool.tags) && tool.tags.length) {
+            const tagRow = makeEl('div', '', 'tools');
+            tool.tags.slice(0, 6).forEach(t => tagRow.append(makeEl('span', '#' + t, 'hint')));
+            card.append(tagRow);
+          }
+          const actions = makeEl('div', '', 'tools resource-card-actions');
+          actions.append(
+            makeBtn('เปิดใช้งาน', () => launchBuiltinStarter(tool, stageWrap), 'primary'),
+            makeBtn('เต็มจอ', () => host.StemDiagrams?.openFullscreenLab?.('interactive_html', tool.buildSpec()))
+          );
+          if (tool.chapter_id) {
+            actions.append(makeBtn('ลองฝึกโจทย์บทนี้ทันที', () => {
+              if (typeof host.__startStemPractice === 'function') {
+                host.__startStemPractice({ subject_id: tool.subject_id || '', chapter_id: tool.chapter_id, forceSplit: true });
+              } else {
+                host.StemStudyHome?.navigate?.('questions', { subject_id: tool.subject_id || '', chapter_id: tool.chapter_id });
+              }
+            }));
+          }
+          card.append(actions);
+          listWrap.append(card);
+        }
 
         for (const tpl of builtins) {
           const card = makeEl('article', '', 'resource-card');
@@ -355,7 +436,20 @@
             actions.append(makeBtn('ลองฝึกโจทย์บทนี้ทันที', () => {
               if (typeof host.__startStemPractice === 'function') {
                 host.__startStemPractice({ subject_id: tpl.subject_id || '', chapter_id: tpl.chapter_id, forceSplit: true });
-              } else {
+              } else if (key === 'pathway') {
+            const parsed = JSON.parse(pathwayInput.value || '{}');
+            const check = host.StemPathwayEngineLogic?.validatePathwaySpec?.(parsed);
+            if (check && !check.ok) throw new Error('Pathway JSON ไม่ถูกต้อง: ' + check.errors.join(' · '));
+            payload = {
+              ...base,
+              resource_kind: 'interactive_tool',
+              workbench_spec: {
+                tool_id: 'pathway_engine',
+                schema_version: 1,
+                pathway: check ? check.spec : parsed
+              }
+            };
+          } else {
                 host.StemStudyHome?.navigate?.('questions', { subject_id: tpl.subject_id || '', chapter_id: tpl.chapter_id });
               }
             }));
@@ -385,6 +479,14 @@
           const actions = makeEl('div', '', 'tools resource-card-actions');
           if ((item.resource_kind === 'glb_atlas_3d' || item.resource_kind === 'molecular_3d') && item.asset_path) {
             actions.append(makeBtn('เปิดเล่น 3D', () => launchResourceViewer(item, stageWrap), 'primary'));
+          } else if (item.resource_kind === 'interactive_tool' && item.workbench_spec?.tool_id === 'pathway_engine') {
+            actions.append(
+              makeBtn('เปิดใช้งาน', () => launchResourceViewer(item, stageWrap), 'primary'),
+              makeBtn('เต็มจอ', () => {
+                const sp = host.StemFlagshipTools?.buildPathwayToolSpec?.(item.workbench_spec.pathway, item.title);
+                if (sp) host.StemDiagrams?.openFullscreenLab?.('interactive_html', sp);
+              })
+            );
           }
           const url = item.external_url || item.notion_url;
           if (url) {
@@ -411,7 +513,20 @@
             actions.append(makeBtn('ลองฝึกโจทย์บทนี้ทันที', () => {
               if (typeof host.__startStemPractice === 'function') {
                 host.__startStemPractice({ subject_id: boundSubj || '', chapter_id: boundChap, forceSplit: true });
-              } else {
+              } else if (key === 'pathway') {
+            const parsed = JSON.parse(pathwayInput.value || '{}');
+            const check = host.StemPathwayEngineLogic?.validatePathwaySpec?.(parsed);
+            if (check && !check.ok) throw new Error('Pathway JSON ไม่ถูกต้อง: ' + check.errors.join(' · '));
+            payload = {
+              ...base,
+              resource_kind: 'interactive_tool',
+              workbench_spec: {
+                tool_id: 'pathway_engine',
+                schema_version: 1,
+                pathway: check ? check.spec : parsed
+              }
+            };
+          } else {
                 host.StemStudyHome?.navigate?.('questions', { subject_id: boundSubj || '', chapter_id: boundChap });
               }
             }));
@@ -494,7 +609,7 @@
       form.className = 'lab-manager-form';
       const status = makeEl('p', '', 'hint');
       status.setAttribute('role', 'status');
-      let fileInput = null, annInput = null, urlInput = null, kindSelect = null, styleSelect = null;
+      let fileInput = null, annInput = null, urlInput = null, kindSelect = null, styleSelect = null, pathwayInput = null;
 
       if (key === 'glb') {
         fileInput = host.field(form, 'ไฟล์โมเดล 3D (.glb, <= 25 MB)', host.input('file'));
@@ -518,6 +633,29 @@
         styleSelect = host.field(form, 'มุมมองเริ่มต้น', host.dropdown([
           ['cartoon', 'Cartoon'], ['stick', 'Stick'], ['sphere', 'Sphere'], ['surface', 'Surface']
         ], 'cartoon'));
+      } else if (key === 'pathway') {
+        const sampleBtn = makeBtn('โหลดโครงร่างตัวอย่าง', () => {
+          const sample = host.StemPathwayEngineLogic?.SAMPLE_PATHWAY_TEMPLATE || {};
+          pathwayInput.value = JSON.stringify(sample, null, 2);
+          status.textContent = 'โหลดโครงร่างตัวอย่างแล้ว แก้ไขโหนด/L1-L4/What-If และกดบันทึกได้เลย';
+        });
+        form.append(sampleBtn);
+        pathwayInput = host.field(form, 'Pathway JSON (nodes, edges, steps, disruptions, depth L1-L4)', document.createElement('textarea'));
+        pathwayInput.rows = 10;
+        pathwayInput.required = true;
+        pathwayInput.className = 'mono-input';
+        pathwayInput.placeholder = 'วาง Pathway JSON หรือกด "โหลดโครงร่างตัวอย่าง"';
+        pathwayInput.addEventListener('input', () => {
+          if (!pathwayInput.value.trim()) { status.textContent = ''; return; }
+          try {
+            const parsed = JSON.parse(pathwayInput.value);
+            const res = host.StemPathwayEngineLogic?.validatePathwaySpec?.(parsed);
+            if (res && !res.ok) status.textContent = 'ตรวจสอบ JSON: ' + res.errors.join(' · ');
+            else status.textContent = 'โครงสร้าง Pathway JSON ถูกต้อง';
+          } catch {
+            status.textContent = 'รูปแบบ JSON ไม่ถูกต้อง';
+          }
+        });
       } else if (key === 'link') {
         kindSelect = host.field(form, 'ประเภทลิงก์', host.dropdown([
           ['external_link', 'ลิงก์เว็บภายนอก (SampleSize_1, ACS, PhET, GeoGebra, Desmos)'],
@@ -559,6 +697,19 @@
                 ? JSON.parse(annInput.value || '{"parts":[]}')
                 : { default_style: styleSelect.value }
             };
+          } else if (key === 'pathway') {
+            const parsed = JSON.parse(pathwayInput.value || '{}');
+            const check = host.StemPathwayEngineLogic?.validatePathwaySpec?.(parsed);
+            if (check && !check.ok) throw new Error('Pathway JSON ไม่ถูกต้อง: ' + check.errors.join(' · '));
+            payload = {
+              ...base,
+              resource_kind: 'interactive_tool',
+              workbench_spec: {
+                tool_id: 'pathway_engine',
+                schema_version: 1,
+                pathway: check ? check.spec : parsed
+              }
+            };
           } else {
             const rk = kindSelect.value;
             payload = {
@@ -584,6 +735,7 @@
     for (const [key, label] of [
       ['glb', 'อัปโหลด .glb'],
       ['pdb', 'อัปโหลด .pdb/.cif'],
+      ['pathway', 'Pathway (JSON)'],
       ['link', 'เว็บ / Notion'],
       ['procedural', 'Procedural / HTML']
     ]) {
