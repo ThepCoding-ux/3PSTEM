@@ -163,3 +163,50 @@ test('Test 4A-5 (3PSTEM): UX CSS loading skeleton, prefers-reduced-motion, stric
     }
   }
 });
+
+test('Hotfix UX surface: Resource Studio & + เพิ่ม Resource surfaced on บทเรียน & Lab and จัดการ Lab; plastic cell starter removed', () => {
+  const starterLabsSrc = fs.readFileSync(path.join(ROOT, 'public/js/starter-labs.js'), 'utf8');
+  assert.doesNotMatch(starterLabsSrc, /showcase-cells/, 'legacy plastic cell starter must be removed from starter-labs.js');
+  assert.doesNotMatch(starterLabsSrc, /scene:\s*'cells'/, 'legacy scene:"cells" must be removed from starter-labs.js');
+
+  const studyHomeSrc = fs.readFileSync(path.join(ROOT, 'public/js/study-home.js'), 'utf8');
+  assert.doesNotMatch(studyHomeSrc, /showcase-cells/, 'study-home.js must not reference legacy showcase-cells');
+  assert.doesNotMatch(studyHomeSrc, /สำรวจเซลล์พืชและเซลล์สัตว์/, 'study-home.js must not display legacy cell card');
+  assert.match(studyHomeSrc, /\+ เพิ่ม Resource \(\.glb \/ \.pdb \/ ลิงก์ \/ Notion\)/, 'study-home.js must surface + เพิ่ม Resource toolbar button');
+  assert.match(studyHomeSrc, /StemResourceStudio\?\.mount/, 'study-home.js must mount StemResourceStudio');
+  assert.match(studyHomeSrc, /คลัง Resource & 3D Studio/, 'study-home.js must label Resource & 3D Studio section');
+  assert.match(studyHomeSrc, /includeBuiltins:\s*true/, 'study-home.js must show builtin Math/Physics 3D starters');
+
+  const labManagerSrc = fs.readFileSync(path.join(ROOT, 'public/js/lab-manager.js'), 'utf8');
+  assert.match(labManagerSrc, /\+ เพิ่ม Resource/, 'lab-manager.js must surface + เพิ่ม Resource button');
+  assert.match(labManagerSrc, /StemResourceStudio\?\.openAddModal/, 'lab-manager.js must open StemResourceStudio modal');
+
+  const studio = require(path.join(ROOT, 'public/js/resource-studio.js'));
+  assert.equal(typeof studio.mount, 'function');
+  assert.equal(typeof studio.openAddModal, 'function');
+  assert.equal(typeof studio.launchBuiltinStarter, 'function');
+
+  // Switching from GLB resource to builtin 3D starter disposes previous WebGL context first
+  let disposed = 0;
+  const origSandbox = globalThis.StemSandbox;
+  globalThis.StemSandbox = {
+    mount() { return { dispose() { disposed++; } }; }
+  };
+  try {
+    const fakeHost = { replaceChildren() {} };
+    studio.launchResourceViewer({
+      resource_kind: 'glb_atlas_3d',
+      title: 'Atlas',
+      asset_path: 'models3d/11111111-1111-4111-8111-111111111111-abcdef123456.glb'
+    }, fakeHost);
+    studio.launchBuiltinStarter({
+      id: 'builtin-3d-geometry-slicer',
+      spec: { title: 'Slicer', html: '<div>slicer</div>', libs: ['three'] }
+    }, fakeHost);
+    assert.equal(disposed, 1, 'launching builtin 3D starter must dispose previous WebGL stage');
+    studio.releaseActiveStage();
+    assert.equal(disposed, 2);
+  } finally {
+    globalThis.StemSandbox = origSandbox;
+  }
+});

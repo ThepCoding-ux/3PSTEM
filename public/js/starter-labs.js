@@ -4,8 +4,6 @@
       spec:{ scene:'vectors', title:'เวกเตอร์และระนาบในสามมิติ' } },
     { id:'showcase-molecules', subject_id:'chemistry', chapter_id:'chemistry.structure', renderer:'threejs',
       spec:{ scene:'molecules', title:'รูปร่างโมเลกุล VSEPR' } },
-    { id:'showcase-cells', subject_id:'biology', chapter_id:'biology.cell', renderer:'threejs',
-      spec:{ scene:'cells', title:'เซลล์พืชและเซลล์สัตว์' } },
 
     {
       id: 'starter-calculus-3d',

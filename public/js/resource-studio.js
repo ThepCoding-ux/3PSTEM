@@ -250,6 +250,19 @@
     return instance;
   }
 
+  function launchBuiltinStarter(tpl, stageHost) {
+    releaseActiveStage();
+    const spec = { ...tpl.spec, title: tpl.spec?.title || tpl.question_title || '3D Lab' };
+    const instance = host.StemSandbox?.mount(stageHost, spec);
+    if (instance) {
+      acquireActiveStage(() => {
+        instance.dispose();
+        stageHost.replaceChildren();
+      });
+    }
+    return instance;
+  }
+
   async function renderRegistrySection(container, opts = {}) {
     const wrap = makeEl('section', '', 'resource-studio');
     const head = makeEl('div', '', 'resource-studio-head');
@@ -312,8 +325,44 @@
         }
 
         const items = listRes.items || [];
+        const builtins = opts.includeBuiltins
+          ? (host.StemTemplates3D?.TEMPLATES || []).filter(t =>
+              (!filter.subject_id || t.subject_id === filter.subject_id) &&
+              (!filter.resource_kind || filter.resource_kind === 'procedural_3d') &&
+              (!filter.depth_level || filter.depth_level === 'L2_HS')
+            )
+          : [];
         listWrap.replaceChildren();
-        status.textContent = items.length ? '' : 'ยังไม่มี Resource ในหมวดนี้ — กด "+ เพิ่ม Resource" เพื่ออัปโหลด .glb/.pdb หรือปักลิงก์ Notion';
+        status.textContent = (items.length || builtins.length)
+          ? ''
+          : 'ยังไม่มี Resource ในหมวดนี้ — กด "+ เพิ่ม Resource" เพื่ออัปโหลด .glb/.pdb หรือปักลิงก์ Notion';
+
+        for (const tpl of builtins) {
+          const card = makeEl('article', '', 'resource-card');
+          const badges = makeEl('div', '', 'tools');
+          badges.append(
+            makeEl('span', 'Procedural 3D Starter', 'pill-tag'),
+            makeEl('span', tpl.subject_id === 'math' ? 'คณิตศาสตร์' : 'ฟิสิกส์', 'pill-tag is-subtle')
+          );
+          card.append(badges, makeEl('h4', tpl.spec?.title || tpl.question_title || tpl.id));
+          if (tpl.spec?.summary) card.append(makeEl('p', tpl.spec.summary, 'hint'));
+          const actions = makeEl('div', '', 'tools resource-card-actions');
+          actions.append(
+            makeBtn('เปิดเล่น 3D', () => launchBuiltinStarter(tpl, stageWrap), 'primary'),
+            makeBtn('เต็มจอ', () => host.StemDiagrams?.openFullscreenLab?.(tpl.renderer, tpl.spec))
+          );
+          if (tpl.chapter_id) {
+            actions.append(makeBtn('ลองฝึกโจทย์บทนี้ทันที', () => {
+              if (typeof host.__startStemPractice === 'function') {
+                host.__startStemPractice({ subject_id: tpl.subject_id || '', chapter_id: tpl.chapter_id, forceSplit: true });
+              } else {
+                host.StemStudyHome?.navigate?.('questions', { subject_id: tpl.subject_id || '', chapter_id: tpl.chapter_id });
+              }
+            }));
+          }
+          card.append(actions);
+          listWrap.append(card);
+        }
 
         for (const item of items) {
           const card = makeEl('article', '', 'resource-card');
@@ -553,8 +602,11 @@
     acquireActiveStage,
     releaseActiveStage,
     launchResourceViewer,
+    launchBuiltinStarter,
     renderRegistrySection,
-    openAddResourceModal
+    mount: renderRegistrySection,
+    openAddResourceModal,
+    openAddModal: openAddResourceModal
   };
   host.StemResourceStudio = api;
   if (typeof module !== 'undefined' && module.exports) module.exports = api;
