@@ -4,7 +4,7 @@
   <meta charset="utf-8">
   <meta name="viewport" content="width=device-width, initial-scale=1">
   <title>3PSTEM Widget Sandbox</title>
-  <script type="importmap">{"imports":{"three":"/sandbox-libs/three/three.module.min.js"}}</script>
+  <script type="importmap">{"imports":{"three":"/sandbox-libs/three/three.module.min.js","three/addons/":"/sandbox-libs/three/jsm/","stem3d":"/sandbox-libs/stem3d/stem3d-helper.js"}}</script>
   <style id="sandbox-base-style">
     :root, :root[data-theme="dark"] {
       color-scheme: dark;
@@ -80,7 +80,9 @@
       const MAX_HTML_BYTES = 256 * 1024;
       const MIN_HEIGHT = 48;
       const MAX_HEIGHT = 2400;
-      const ALLOWED_LIBS = new Set(['katex', 'mermaid', 'function-plot', 'jsxgraph', 'three']);
+      const ALLOWED_LIBS = new Set(['katex', 'mermaid', 'function-plot', 'jsxgraph', 'three', 'stem3d', '3dmol']);
+      const MAX_ASSET_BYTES = 32 * 1024 * 1024;
+      const MAX_ASSET_TEXT = 12 * 1024 * 1024;
       const ALLOWED_THEMES = new Set(['dark', 'cream', 'light']);
 
       const root = document.getElementById('root');
@@ -144,16 +146,18 @@
         document.head.appendChild(link);
       }
 
-      function loadScript(src) {
-        if (loadedScripts.has(src)) return loadedScripts.get(src);
+      function loadScript(src, options) {
+        const key = options && options.module ? 'mod:' + src : src;
+        if (loadedScripts.has(key)) return loadedScripts.get(key);
         const promise = new Promise((resolve, reject) => {
           const s = document.createElement('script');
+          if (options && options.module) s.type = 'module';
           s.src = src;
           s.onload = () => resolve();
           s.onerror = () => reject(new Error('Failed to load ' + src));
           document.head.appendChild(s);
         });
-        loadedScripts.set(src, promise);
+        loadedScripts.set(key, promise);
         return promise;
       }
 
@@ -169,7 +173,21 @@
           loadStyle('/sandbox-libs/jsxgraph/jsxgraph.css');
           await loadScript('/sandbox-libs/jsxgraph/jsxgraphcore.js');
         }
+        if (safeLibs.includes('function-plot')) {
+          await loadScript('/sandbox-libs/function-plot/function-plot.js');
+        }
+        if (safeLibs.includes('3dmol')) {
+          await loadScript('/sandbox-libs/3dmol/3Dmol-min.js');
+        }
+        if (safeLibs.includes('three') || safeLibs.includes('stem3d') || safeLibs.includes('3dmol')) {
+          await loadScript('/sandbox-libs/stem3d/stem3d-helper.js', { module: true });
+        }
       }
+
+      window.__stemPostAtlasResult = function (result) {
+        if (!activeToken || !result || typeof result !== 'object') return;
+        window.parent.postMessage({ type: '3pstem:sandbox:atlas-result', token: activeToken, result }, '*');
+      };
 
       function isLocalAsset(url) {
         return typeof url === 'string' && url.startsWith('/sandbox-libs/');
@@ -269,6 +287,17 @@
         }
         if (msg.type === '3pstem:sandbox:theme') {
           document.documentElement.dataset.theme = normalizeTheme(msg.theme);
+          return;
+        }
+        if (msg.type === '3pstem:sandbox:asset') {
+          const hasValidBuf = msg.buffer instanceof ArrayBuffer && msg.buffer.byteLength <= MAX_ASSET_BYTES;
+          const hasValidText = typeof msg.text === 'string' && msg.text.length <= MAX_ASSET_TEXT;
+          if (!hasValidBuf && !hasValidText) return;
+          if (msg.dracoWasm && !(msg.dracoWasm instanceof ArrayBuffer && msg.dracoWasm.byteLength <= 4 * 1024 * 1024)) return;
+          window.__stemPendingAsset = msg;
+          if (typeof CustomEvent === 'function') {
+            window.dispatchEvent(new CustomEvent('3pstem:asset', { detail: msg }));
+          }
           return;
         }
         if (msg.type === '3pstem:sandbox:ping') {

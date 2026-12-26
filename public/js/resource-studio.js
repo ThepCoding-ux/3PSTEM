@@ -1,0 +1,561 @@
+(function (host) {
+  const KIND_LABELS = {
+    glb_atlas_3d: '3D Atlas (.glb)',
+    molecular_3d: 'Molecular 3D (.pdb/.cif)',
+    procedural_3d: 'Procedural 3D',
+    interactive_tool: 'Interactive Tool',
+    '2d_problem_lab': '2D Problem Lab',
+    external_link: 'ลิงก์ภายนอก',
+    notion_ref: 'หน้า Notion'
+  };
+  const DEPTH_LABELS = {
+    L1_BASIC: 'L1 พื้นฐาน',
+    L2_HS: 'L2 ม.ปลาย',
+    L3_OLYMPIAD: 'L3 โอลิมปิก',
+    L4_UNI: 'L4 มหาวิทยาลัย'
+  };
+  const ROLE_LABELS = {
+    reference: 'อ้างอิง',
+    chapter_lab: 'Lab ประจำบท',
+    workbench: 'Workbench Lab',
+    solution: 'Solution Lab'
+  };
+
+  let activeStageDispose = null;
+
+  function acquireActiveStage(disposeFn) {
+    if (typeof activeStageDispose === 'function') {
+      try { activeStageDispose(); } catch {}
+    }
+    activeStageDispose = typeof disposeFn === 'function' ? disposeFn : null;
+  }
+
+  function releaseActiveStage() {
+    if (typeof activeStageDispose === 'function') {
+      try { activeStageDispose(); } catch {}
+      activeStageDispose = null;
+    }
+  }
+
+  function extractGlbMeshNames(arrayBuffer) {
+    try {
+      if (!(arrayBuffer instanceof ArrayBuffer) || arrayBuffer.byteLength < 20) return [];
+      const view = new DataView(arrayBuffer);
+      const magic = String.fromCharCode(view.getUint8(0), view.getUint8(1), view.getUint8(2), view.getUint8(3));
+      const version = view.getUint32(4, true);
+      if (magic !== 'glTF' || version !== 2) return [];
+      const chunkLen = view.getUint32(12, true);
+      const chunkType = view.getUint32(16, true);
+      if (chunkType !== 0x4E4F534A || 20 + chunkLen > arrayBuffer.byteLength) return [];
+      const bytes = new Uint8Array(arrayBuffer, 20, chunkLen);
+      const text = new TextDecoder('utf-8').decode(bytes).replace(/\0+$/, '').trim();
+      const gltf = JSON.parse(text);
+      const names = new Set();
+      if (Array.isArray(gltf.meshes)) {
+        gltf.meshes.forEach((m, i) => {
+          if (m && typeof m.name === 'string' && m.name.trim()) names.add(m.name.trim());
+          else names.add('Mesh_' + (i + 1));
+        });
+      }
+      if (Array.isArray(gltf.nodes)) {
+        gltf.nodes.forEach(n => {
+          if (n && n.mesh !== undefined && typeof n.name === 'string' && n.name.trim()) names.add(n.name.trim());
+        });
+      }
+      return [...names];
+    } catch {
+      return [];
+    }
+  }
+
+  function buildGlbAtlasHtml() {
+    return `<!doctype html>
+<html lang="th"><head><meta charset="utf-8">
+<style>
+  * { box-sizing: border-box; }
+  body { margin: 0; background: var(--bg); color: var(--text); font: 400 13px/1.45 system-ui, sans-serif; }
+  .wrap { display: grid; grid-template-columns: minmax(0,1.6fr) minmax(200px,1fr); gap: 8px; padding: 8px; min-height: 460px; }
+  #viewport { width: 100%; height: 420px; border: 1px solid var(--border); border-radius: 10px; overflow: hidden; }
+  .side { background: var(--surface); border: 1px solid var(--border); border-radius: 10px; padding: 10px; display: flex; flex-direction: column; gap: 8px; }
+  .row { display: flex; flex-wrap: wrap; gap: 6px; }
+  #info { margin: 0; font-size: 12px; color: var(--secondary); }
+  #parts { display: grid; gap: 4px; max-height: 220px; overflow: auto; }
+  button[aria-pressed="true"] { border-color: var(--accent); color: var(--accent); }
+  @media (max-width: 680px) { .wrap { grid-template-columns: 1fr; } #viewport { height: 290px; } }
+</style></head>
+<body>
+<section class="wrap">
+  <div><div id="viewport"></div><div id="toolbar" class="row" style="margin-top:6px"></div></div>
+  <aside class="side">
+    <div class="row">
+      <button type="button" id="mExplore" aria-pressed="true">Explore</button>
+      <button type="button" id="mLearn">Learn</button>
+      <button type="button" id="mFind">Find it</button>
+      <button type="button" id="mName">Name it</button>
+    </div>
+    <div class="row">
+      <button type="button" id="btnXray">X-Ray</button>
+      <button type="button" id="btnPeel">Peel Layer</button>
+      <button type="button" id="btnRestore">คืนค่าชิ้นส่วน</button>
+    </div>
+    <p id="info">กำลังรอข้อมูลโมเดล 3D...</p>
+    <div id="parts"></div>
+  </aside>
+</section>
+<script type="module">
+  const Stem3D = window.Stem3D;
+  const info = document.getElementById('info');
+  const partsEl = document.getElementById('parts');
+  let atlas = null;
+  let xrayOn = false, peelOn = false;
+
+  async function mountAsset(detail) {
+    if (!detail || !detail.buffer) return;
+    if (atlas) atlas.dispose();
+    atlas = Stem3D.createAtlasViewer(document.getElementById('viewport'), {
+      annotations: detail.annotations || {},
+      onPartSelect: p => { if (p) info.textContent = p.label + (p.meta && p.meta.note ? ' — ' + p.meta.note : ''); },
+      onQuizUpdate: out => {
+        if (!out) return;
+        info.textContent = out.done
+          ? 'สรุปผล: ถูก ' + out.result.correct + '/' + out.result.total + ' (' + out.result.accuracy + '%)'
+          : (out.isCorrect ? 'ถูกต้อง! ' : 'ยังไม่ถูก ') + (out.next ? 'ถัดไป: ' + out.next.label : '');
+      }
+    });
+    atlas.stage.mountToolbar(document.getElementById('toolbar'), { playback: false, presets: true });
+    const loaded = await atlas.loadGlbFromBuffer(detail.buffer, { dracoJs: detail.dracoJs, dracoWasm: detail.dracoWasm });
+    info.textContent = 'โหลดโมเดลสำเร็จ (' + loaded.meshes.length + ' ชิ้นส่วน)';
+    partsEl.replaceChildren();
+    for (const name of loaded.meshes) {
+      const btn = document.createElement('button');
+      btn.type = 'button';
+      btn.textContent = name;
+      btn.addEventListener('click', () => {
+        const res = atlas.focusPart(name);
+        if (res) info.textContent = res.label + (res.meta && res.meta.note ? ' — ' + res.meta.note : '');
+      });
+      partsEl.appendChild(btn);
+    }
+  }
+
+  document.getElementById('btnXray').addEventListener('click', e => {
+    xrayOn = !xrayOn; e.currentTarget.setAttribute('aria-pressed', String(xrayOn)); atlas?.setXRay(xrayOn);
+  });
+  document.getElementById('btnPeel').addEventListener('click', e => {
+    peelOn = !peelOn; e.currentTarget.setAttribute('aria-pressed', String(peelOn)); atlas?.setPeelMode(peelOn);
+  });
+  document.getElementById('btnRestore').addEventListener('click', () => atlas?.restoreAll());
+  for (const [id, mode] of [['mExplore','explore'],['mLearn','learn'],['mFind','test_find'],['mName','test_name']]) {
+    document.getElementById(id).addEventListener('click', e => {
+      if (!atlas) return;
+      for (const bid of ['mExplore','mLearn','mFind','mName']) document.getElementById(bid).setAttribute('aria-pressed', String(bid === id));
+      const p = atlas.setMode(mode);
+      info.textContent = p ? (mode === 'test_find' ? 'คลิกหาชิ้นส่วน: ' + p.label : p.label) : 'โหมด ' + mode;
+    });
+  }
+
+  window.addEventListener('3pstem:asset', ev => mountAsset(ev.detail));
+  if (window.__stemPendingAsset) mountAsset(window.__stemPendingAsset);
+</script>
+</body></html>`;
+  }
+
+  function buildMolecularHtml() {
+    return `<!doctype html>
+<html lang="th"><head><meta charset="utf-8">
+<style>
+  * { box-sizing: border-box; }
+  body { margin: 0; background: var(--bg); color: var(--text); font: 400 13px/1.45 system-ui, sans-serif; }
+  .wrap { display: flex; flex-direction: column; gap: 8px; padding: 8px; }
+  #mol { width: 100%; height: 390px; position: relative; border: 1px solid var(--border); border-radius: 10px; overflow: hidden; }
+  .row { display: flex; flex-wrap: wrap; gap: 6px; align-items: center; }
+  #status { margin: 0; font-size: 12px; color: var(--secondary); }
+</style></head>
+<body>
+<section class="wrap">
+  <div id="mol"></div>
+  <div class="row">
+    <button type="button" data-style="cartoon">Cartoon</button>
+    <button type="button" data-style="stick">Stick</button>
+    <button type="button" data-style="sphere">Sphere</button>
+    <button type="button" data-style="surface">Surface</button>
+    <button type="button" id="resetView">รีเซ็ตมุมมอง</button>
+    <span id="status">กำลังรอข้อมูลโครงสร้างโมเลกุล...</span>
+  </div>
+</section>
+<script>
+  const status = document.getElementById('status');
+  let viewer = null;
+  function load(detail) {
+    if (!detail || !detail.text || !window.StemMol) return;
+    if (viewer) viewer.dispose();
+    viewer = window.StemMol.createViewer(document.getElementById('mol'));
+    const ann = detail.annotations || {};
+    viewer.loadStructure(detail.text, detail.assetKind === 'cif' ? 'cif' : 'pdb', {
+      style: ann.default_style || 'cartoon',
+      activeSite: ann.active_site || null,
+      ligands: ann.ligands || null
+    });
+    status.textContent = 'โหลดโครงสร้างโมเลกุล (' + (detail.assetKind || 'pdb').toUpperCase() + ') สำเร็จ';
+  }
+  document.querySelectorAll('[data-style]').forEach(btn => {
+    btn.addEventListener('click', () => viewer?.setStyle(btn.dataset.style));
+  });
+  document.getElementById('resetView').addEventListener('click', () => viewer?.resetView());
+  window.addEventListener('3pstem:asset', ev => load(ev.detail));
+  if (window.__stemPendingAsset) load(window.__stemPendingAsset);
+</script>
+</body></html>`;
+  }
+
+  function makeEl(tag, text = '', cls = '') {
+    const el = document.createElement(tag);
+    if (cls) el.className = cls;
+    if (text) el.textContent = text;
+    return el;
+  }
+
+  function makeBtn(label, onClick, cls = '') {
+    const b = makeEl('button', label, cls);
+    b.type = 'button';
+    b.addEventListener('click', onClick);
+    return b;
+  }
+
+  function launchResourceViewer(item, stageHost) {
+    releaseActiveStage();
+    const isGlb = item.resource_kind === 'glb_atlas_3d';
+    const spec = {
+      title: item.title,
+      html: isGlb ? buildGlbAtlasHtml() : buildMolecularHtml(),
+      libs: isGlb ? ['three', 'stem3d'] : ['3dmol', 'stem3d'],
+      height: 500,
+      asset_url: item.asset_path ? '/bff/assets/' + item.asset_path : '',
+      asset_kind: isGlb ? 'glb' : (item.asset_path?.endsWith('.cif') ? 'cif' : 'pdb'),
+      annotations: item.annotations || {}
+    };
+    const instance = host.StemSandbox?.mount(stageHost, spec, {
+      onAtlasResult: result => {
+        host.StemStudyHome?.toast?.(
+          'สรุปผล Atlas: ถูก ' + result.correct + '/' + result.total + ' (' + result.accuracy + '%)'
+        );
+      }
+    });
+    if (instance) {
+      acquireActiveStage(() => {
+        instance.dispose();
+        stageHost.replaceChildren();
+      });
+    }
+    return instance;
+  }
+
+  async function renderRegistrySection(container, opts = {}) {
+    const wrap = makeEl('section', '', 'resource-studio');
+    const head = makeEl('div', '', 'resource-studio-head');
+    head.append(makeEl('h3', opts.title || 'คลัง Resource 3D, ลิงก์เว็บ & Notion'));
+    const addBtn = makeBtn('+ เพิ่ม Resource', () => openAddResourceModal({
+      subject_id: opts.subject_id || '',
+      chapter_id: opts.chapter_id || ''
+    }, () => renderRegistrySection(container, opts)), 'primary');
+    head.append(addBtn);
+
+    const facetBar = makeEl('div', '', 'resource-studio-facets');
+    const stageWrap = makeEl('div', '', 'resource-studio-stage');
+    const listWrap = makeEl('div', '', 'resource-studio-grid');
+    const status = makeEl('p', '', 'hint');
+    status.setAttribute('role', 'status');
+
+    wrap.append(head, facetBar, stageWrap, status, listWrap);
+    container.replaceChildren(wrap);
+
+    const filter = {
+      subject_id: opts.subject_id || '',
+      chapter_id: opts.chapter_id || '',
+      resource_kind: '',
+      depth_level: ''
+    };
+
+    async function load() {
+      status.textContent = 'กำลังโหลด Resource...';
+      try {
+        const [facets, listRes] = await Promise.all([
+          host.api('/registry/facets'),
+          host.api('/registry?' + new URLSearchParams(Object.entries(filter).filter(([, v]) => v)).toString())
+        ]);
+
+        // Dynamic Facets — ZERO empty subject/chapter shells
+        facetBar.replaceChildren();
+        if (!opts.chapter_id && Array.isArray(facets.subjects) && facets.subjects.length) {
+          facetBar.append(makeBtn('ทุกวิชา', () => { filter.subject_id = ''; filter.chapter_id = ''; load(); }, 'chip-btn'));
+          for (const s of facets.subjects) {
+            const c = makeBtn(`${s.name_th} (${s.count})`, () => { filter.subject_id = s.id; filter.chapter_id = ''; load(); }, 'chip-btn');
+            c.setAttribute('aria-pressed', String(filter.subject_id === s.id));
+            facetBar.append(c);
+          }
+        }
+        for (const k of (facets.resource_kinds || [])) {
+          const c = makeBtn(`${KIND_LABELS[k.kind] || k.kind} (${k.count})`, () => {
+            filter.resource_kind = filter.resource_kind === k.kind ? '' : k.kind;
+            load();
+          }, 'chip-btn');
+          c.setAttribute('aria-pressed', String(filter.resource_kind === k.kind));
+          facetBar.append(c);
+        }
+        for (const d of (facets.depth_levels || [])) {
+          const c = makeBtn(`${DEPTH_LABELS[d.level] || d.level} (${d.count})`, () => {
+            filter.depth_level = filter.depth_level === d.level ? '' : d.level;
+            load();
+          }, 'chip-btn');
+          c.setAttribute('aria-pressed', String(filter.depth_level === d.level));
+          facetBar.append(c);
+        }
+
+        const items = listRes.items || [];
+        listWrap.replaceChildren();
+        status.textContent = items.length ? '' : 'ยังไม่มี Resource ในหมวดนี้ — กด "+ เพิ่ม Resource" เพื่ออัปโหลด .glb/.pdb หรือปักลิงก์ Notion';
+
+        for (const item of items) {
+          const card = makeEl('article', '', 'resource-card');
+          const badges = makeEl('div', '', 'tools');
+          badges.append(
+            makeEl('span', KIND_LABELS[item.resource_kind] || item.resource_kind, 'pill-tag'),
+            makeEl('span', DEPTH_LABELS[item.depth_level] || item.depth_level, 'pill-tag is-subtle')
+          );
+          if (item.credit_text) badges.append(makeEl('span', item.credit_text, 'pill-tag is-subtle'));
+
+          card.append(badges, makeEl('h4', item.title));
+          if (item.summary_th) card.append(makeEl('p', item.summary_th, 'hint'));
+
+          if (Array.isArray(item.tags) && item.tags.length) {
+            const tagRow = makeEl('div', '', 'tools');
+            item.tags.slice(0, 6).forEach(t => tagRow.append(makeEl('span', '#' + t, 'hint')));
+            card.append(tagRow);
+          }
+
+          const actions = makeEl('div', '', 'tools resource-card-actions');
+          if ((item.resource_kind === 'glb_atlas_3d' || item.resource_kind === 'molecular_3d') && item.asset_path) {
+            actions.append(makeBtn('เปิดเล่น 3D', () => launchResourceViewer(item, stageWrap), 'primary'));
+          }
+          const url = item.external_url || item.notion_url;
+          if (url) {
+            const link = makeEl('a', item.resource_kind === 'notion_ref' ? 'เปิดหน้า Notion' : 'เปิดลิงก์ภายนอก', 'button');
+            link.href = url;
+            link.target = '_blank';
+            link.rel = 'noopener noreferrer';
+            actions.append(link);
+            // Allow inline embed ONLY if verifiedEmbed allowlist matches
+            for (const kind of ['phet', 'geogebra', 'desmos']) {
+              const verified = host.StemDiagrams?.verifiedEmbed?.(kind, url);
+              if (verified) {
+                actions.append(makeBtn('เปิด Embed', () => {
+                  releaseActiveStage();
+                  host.StemDiagrams?.openFullscreenLab?.(kind, { title: item.title, url: verified });
+                }));
+                break;
+              }
+            }
+          }
+          const boundChap = (item.bindings || []).find(b => b.chapter_id)?.chapter_id || opts.chapter_id;
+          const boundSubj = (item.bindings || []).find(b => b.subject_id)?.subject_id || opts.subject_id;
+          if (boundChap) {
+            actions.append(makeBtn('ลองฝึกโจทย์บทนี้ทันที', () => {
+              if (typeof host.__startStemPractice === 'function') {
+                host.__startStemPractice({ subject_id: boundSubj || '', chapter_id: boundChap, forceSplit: true });
+              } else {
+                host.StemStudyHome?.navigate?.('questions', { subject_id: boundSubj || '', chapter_id: boundChap });
+              }
+            }));
+          }
+          card.append(actions);
+          listWrap.append(card);
+        }
+      } catch (err) {
+        status.textContent = host.message ? host.message(err) : String(err?.message || err);
+      }
+    }
+
+    await load();
+  }
+
+  function openAddResourceModal(initial = {}, onSaved = () => {}) {
+    const { body, dialog } = host.drawer('เพิ่ม Resource ใหม่ (3D / โมเลกุล / เว็บ / Notion)');
+    dialog.classList.add('resource-add-dialog');
+
+    const tabs = makeEl('div', '', 'resource-modal-tabs');
+    const panel = makeEl('div', '', 'resource-modal-panel');
+    body.append(tabs, panel);
+
+    const common = {
+      title: '',
+      summary_th: '',
+      depth_level: 'L2_HS',
+      tags: '',
+      credit_text: '',
+      subject_id: initial.subject_id || '',
+      chapter_id: initial.chapter_id || '',
+      binding_role: initial.chapter_id ? 'chapter_lab' : 'reference'
+    };
+
+    function renderCommonFields(form) {
+      const titleInput = host.field(form, 'ชื่อ Resource', host.input('text', common.title));
+      titleInput.required = true;
+      const summaryInput = host.field(form, 'คำอธิบายย่อ (ภาษาไทย)', document.createElement('textarea'));
+      summaryInput.rows = 2;
+      summaryInput.value = common.summary_th;
+      const depthSelect = host.field(form, 'ระดับความลึก', host.dropdown(Object.entries(DEPTH_LABELS), common.depth_level));
+      const tagsInput = host.field(form, 'แท็ก (คั่นด้วยจุลภาค)', host.input('text', common.tags));
+      const creditInput = host.field(form, 'เครดิต / แหล่งที่มา', host.input('text', common.credit_text));
+      const picker = host.targetPicker(form, { subject_id: common.subject_id, chapter_id: common.chapter_id }, { chapterOnly: true });
+      const roleSelect = host.field(form, 'บทบาทการผูก', host.dropdown(Object.entries(ROLE_LABELS), common.binding_role));
+      return {
+        read: () => {
+          const target = picker.read();
+          const bindings = (target.subject_id || target.chapter_id)
+            ? [{ subject_id: target.subject_id || null, chapter_id: target.chapter_id || null, binding_role: roleSelect.value }]
+            : [];
+          return {
+            title: titleInput.value.trim(),
+            summary_th: summaryInput.value.trim(),
+            depth_level: depthSelect.value,
+            tags: tagsInput.value.split(',').map(s => s.trim()).filter(Boolean),
+            credit_text: creditInput.value.trim(),
+            bindings
+          };
+        }
+      };
+    }
+
+    function showTab(key) {
+      panel.replaceChildren();
+      for (const b of tabs.querySelectorAll('button')) b.setAttribute('aria-pressed', String(b.dataset.tab === key));
+
+      if (key === 'procedural') {
+        panel.append(
+          makeEl('p', 'สร้าง Procedural 3D เฉพาะคณิตศาสตร์–ฟิสิกส์ผ่าน window.Stem3D (0 CDN) หรือนำเข้าโค้ด Interactive HTML', 'hint'),
+          makeBtn('เปิด Prompt Builder (Stem3D)', () => {
+            dialog.close();
+            host.StemLabManager?.openPromptBuilder?.(initial, onSaved);
+          }, 'primary')
+        );
+        return;
+      }
+
+      const form = document.createElement('form');
+      form.className = 'lab-manager-form';
+      const status = makeEl('p', '', 'hint');
+      status.setAttribute('role', 'status');
+      let fileInput = null, annInput = null, urlInput = null, kindSelect = null, styleSelect = null;
+
+      if (key === 'glb') {
+        fileInput = host.field(form, 'ไฟล์โมเดล 3D (.glb, <= 25 MB)', host.input('file'));
+        fileInput.accept = '.glb';
+        fileInput.required = true;
+        annInput = host.field(form, 'รายชื่อชิ้นส่วน (annotations JSON — สแกนอัตโนมัติเมื่อเลือกไฟล์)', document.createElement('textarea'));
+        annInput.rows = 5;
+        annInput.className = 'mono-input';
+        annInput.value = JSON.stringify({ parts: [] }, null, 2);
+        fileInput.addEventListener('change', async () => {
+          const f = fileInput.files?.[0];
+          if (!f) return;
+          const names = extractGlbMeshNames(await f.arrayBuffer());
+          annInput.value = JSON.stringify({ parts: names.map(mesh => ({ mesh, label_th: mesh, layer: 'default' })) }, null, 2);
+          status.textContent = names.length ? `สแกนพบ ${names.length} ชิ้นส่วนในไฟล์ .glb` : 'ไม่พบชื่อ mesh ย่อยในส่วน JSON ของไฟล์';
+        });
+      } else if (key === 'pdb') {
+        fileInput = host.field(form, 'ไฟล์โครงสร้างโปรตีน/เอนไซม์ (.pdb หรือ .cif, <= 10 MB)', host.input('file'));
+        fileInput.accept = '.pdb,.cif';
+        fileInput.required = true;
+        styleSelect = host.field(form, 'มุมมองเริ่มต้น', host.dropdown([
+          ['cartoon', 'Cartoon'], ['stick', 'Stick'], ['sphere', 'Sphere'], ['surface', 'Surface']
+        ], 'cartoon'));
+      } else if (key === 'link') {
+        kindSelect = host.field(form, 'ประเภทลิงก์', host.dropdown([
+          ['external_link', 'ลิงก์เว็บภายนอก (SampleSize_1, ACS, PhET, GeoGebra, Desmos)'],
+          ['notion_ref', 'หน้า Notion (Reference / Notes)']
+        ], 'external_link'));
+        urlInput = host.field(form, 'URL (https:// หรือ http://)', host.input('url'));
+        urlInput.required = true;
+        urlInput.placeholder = 'https://...';
+      }
+
+      const meta = renderCommonFields(form);
+      const saveBtn = makeEl('button', 'บันทึก Resource', 'primary');
+      saveBtn.type = 'submit';
+      form.append(saveBtn, status);
+
+      form.addEventListener('submit', async ev => {
+        ev.preventDefault();
+        saveBtn.disabled = true;
+        status.textContent = 'กำลังบันทึก...';
+        try {
+          const base = meta.read();
+          let payload;
+          if (key === 'glb' || key === 'pdb') {
+            const f = fileInput.files?.[0];
+            if (!f) throw new Error('กรุณาเลือกไฟล์');
+            const category = key === 'glb' ? 'models3d' : 'pdb';
+            const up = await host.api(
+              '/assets/upload?' + new URLSearchParams({ filename: f.name, category }).toString(),
+              { method: 'POST', headers: { 'content-type': 'application/octet-stream' }, body: f }
+            );
+            payload = {
+              ...base,
+              resource_kind: key === 'glb' ? 'glb_atlas_3d' : 'molecular_3d',
+              asset_path: up.asset_path,
+              asset_mime: up.mime_type,
+              asset_size_bytes: up.size_bytes,
+              asset_sha256: up.sha256,
+              annotations: key === 'glb'
+                ? JSON.parse(annInput.value || '{"parts":[]}')
+                : { default_style: styleSelect.value }
+            };
+          } else {
+            const rk = kindSelect.value;
+            payload = {
+              ...base,
+              resource_kind: rk,
+              ...(rk === 'notion_ref' ? { notion_url: urlInput.value.trim() } : { external_url: urlInput.value.trim() })
+            };
+          }
+          await host.api('/registry', host.requestOptions('POST', payload));
+          dialog.close();
+          host.StemStudyHome?.toast?.('เพิ่ม Resource เรียบร้อยแล้ว');
+          onSaved();
+        } catch (err) {
+          status.textContent = host.message ? host.message(err) : String(err?.message || err);
+        } finally {
+          saveBtn.disabled = false;
+        }
+      });
+
+      panel.append(form);
+    }
+
+    for (const [key, label] of [
+      ['glb', 'อัปโหลด .glb'],
+      ['pdb', 'อัปโหลด .pdb/.cif'],
+      ['link', 'เว็บ / Notion'],
+      ['procedural', 'Procedural / HTML']
+    ]) {
+      const b = makeBtn(label, () => showTab(key), 'chip-btn');
+      b.dataset.tab = key;
+      tabs.append(b);
+    }
+    showTab('glb');
+  }
+
+  const api = {
+    KIND_LABELS,
+    DEPTH_LABELS,
+    ROLE_LABELS,
+    extractGlbMeshNames,
+    acquireActiveStage,
+    releaseActiveStage,
+    launchResourceViewer,
+    renderRegistrySection,
+    openAddResourceModal
+  };
+  host.StemResourceStudio = api;
+  if (typeof module !== 'undefined' && module.exports) module.exports = api;
+})(typeof globalThis !== 'undefined' ? globalThis : window);

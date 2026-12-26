@@ -203,8 +203,12 @@
     const renderer = field(form,'ประเภท Lab',dropdown([
       ['interactive_html','Interactive 2D / HTML Sandbox'],
       ['vibe_xml','Vibe Coding XML (One-Screen Vanilla)'],
-      ['threejs','Interactive 3D (Three.js)']
+      ['threejs','Interactive 3D (Three.js + Stem3D Helper)']
     ]));
+    const threeHint = node('p','โหมด 3D ใช้ window.Stem3D ออฟไลน์ใน Sandbox (Orbit/Zoom/Pan, Play/Reset, Axes/Clipping — 0 CDN; งานชีวะ/กายวิภาคแนะนำอัปโหลด .glb หรือ .pdb/.cif)','hint');
+    threeHint.hidden = true;
+    renderer.addEventListener('change', () => { threeHint.hidden = renderer.value !== 'threejs'; });
+    form.append(threeHint);
     const parameters = field(form,'พารามิเตอร์หรือสไลเดอร์ (ไม่บังคับ)',document.createElement('textarea'));
     parameters.rows = 2;
     parameters.maxLength = 1000;

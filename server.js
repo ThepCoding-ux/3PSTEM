@@ -17,21 +17,23 @@ const WRITE_ROUTES = new RegExp(
 );
 const isBinaryUpload = (method, target) => method === 'POST' && (
   target === '/resources' ||
+  target === '/assets/upload' ||
   /\/freehand$/.test(target) ||
   new RegExp('^/booklets/' + UUID + '/upload$', 'i').test(target)
 );
 const isBookletPdfUpload = (method, target) => method === 'POST' && new RegExp('^/booklets/' + UUID + '/upload$', 'i').test(target);
+const isRegistryAssetGet = (method, target) => method === 'GET' && /^\/assets\/(?:models3d|pdb|animations|audio_cache)\/[a-z0-9_.-]+$/i.test(target);
 
 const HUB_READ = new RegExp(
-  '^/(?:hub/(?:dashboard|graph)|collections|chapters/[a-z0-9._-]+/(?:hub|uncategorized|sheets)|papers(?:/' + UUID + '(?:/sessions/' + UUID + ')?)?|chat/threads(?:/' + UUID + ')?|archive/(?:stats|search|pull-status)|booklets(?:/' + UUID + '(?:/pdf/(?:problem|solution))?)?|sets/recommended|lab-queue|diagrams/(?:unassigned|manage))$',
+  '^/(?:hub/(?:dashboard|graph)|collections|chapters/[a-z0-9._-]+/(?:hub|uncategorized|sheets)|papers(?:/' + UUID + '(?:/sessions/' + UUID + ')?)?|chat/threads(?:/' + UUID + ')?|archive/(?:stats|search|pull-status)|booklets(?:/' + UUID + '(?:/pdf/(?:problem|solution))?)?|sets/recommended|lab-queue|diagrams/(?:unassigned|manage)|registry(?:/(?:facets|' + UUID + '))?|assets/(?:models3d|pdb|animations|audio_cache)/[a-z0-9_.-]+)$',
   'i'
 );
 const HUB_WRITE = new RegExp(
-  '^/(?:hub/(?:prompt|import/(?:preview|commit)|questions|graph/links)|taxonomy/(?:subjects|chapters|subtopics|auto-sync)|question-taxonomy/batch|bulk-import|diagrams/(?:bulk-delete|chapter-prompt)|chapters/[a-z0-9._-]+/(?:bind-tutor|bind-question|sheets)|papers(?:/' + UUID + '/sessions(?:/' + UUID + '/submit)?)?|chat/message|archive/(?:promote|promote-proofs|pull-hf)|booklets(?:/' + UUID + '/(?:upload|extract))?|sets/(?:generate|submit-batch)|lab-queue(?:/(?:batch-prompt|\\d+/generate))?)$',
+  '^/(?:hub/(?:prompt|import/(?:preview|commit)|questions|graph/links)|taxonomy/(?:subjects|chapters|subtopics|auto-sync)|question-taxonomy/batch|bulk-import|diagrams/(?:bulk-delete|chapter-prompt)|chapters/[a-z0-9._-]+/(?:bind-tutor|bind-question|sheets)|papers(?:/' + UUID + '/sessions(?:/' + UUID + '/submit)?)?|chat/message|archive/(?:promote|promote-proofs|pull-hf)|booklets(?:/' + UUID + '/(?:upload|extract))?|sets/(?:generate|submit-batch)|lab-queue(?:/(?:batch-prompt|\\d+/generate))?|registry(?:/' + UUID + '/bind)?|assets/upload)$',
   'i'
 );
-const EDIT_ROUTE = new RegExp('^/(?:notes/' + UUID + '|questions/\\d+/(?:rubric|taxonomy)|diagrams/\\d+|taxonomy/(?:subjects|chapters|subtopics)/[a-z0-9._-]+)$', 'i');
-const DELETE_ROUTE = new RegExp('^/(?:diagrams/\\d+|resources/' + UUID + '|booklets/' + UUID + '|taxonomy/(?:subjects|chapters|subtopics)/[a-z0-9._-]+|hub/graph/links/\\d+|lab-queue/\\d+)$', 'i');
+const EDIT_ROUTE = new RegExp('^/(?:notes/' + UUID + '|questions/\\d+/(?:rubric|taxonomy)|diagrams/\\d+|taxonomy/(?:subjects|chapters|subtopics)/[a-z0-9._-]+|registry/' + UUID + ')$', 'i');
+const DELETE_ROUTE = new RegExp('^/(?:diagrams/\\d+|resources/' + UUID + '|booklets/' + UUID + '|taxonomy/(?:subjects|chapters|subtopics)/[a-z0-9._-]+|hub/graph/links/\\d+|lab-queue/\\d+|registry/' + UUID + '(?:/bind/\\d+)?)$', 'i');
 
 function createApp({ env = process.env, fetchImpl = fetch, katexDir, threeDir } = {}) {
   const app = express();
@@ -67,8 +69,16 @@ function createApp({ env = process.env, fetchImpl = fetch, katexDir, threeDir } 
   try {
     resolvedJsxDir = path.resolve(path.dirname(require.resolve('jsxgraph')), '../distrib');
   } catch {}
+  let resolvedFunctionPlotDir = '';
+  try {
+    resolvedFunctionPlotDir = path.dirname(require.resolve('function-plot/dist/function-plot.js'));
+  } catch {}
+  let resolved3DmolDir = '';
+  try {
+    resolved3DmolDir = path.dirname(require.resolve('3dmol/build/3Dmol-min.js'));
+  } catch {}
 
-  // Serve public open-source libraries for opaque-origin sandboxed srcdoc widgets (no cookies / no user data)
+  // Serve public open-source libraries for opaque-origin sandboxed widgets (no cookies / no user data)
   const sandboxHeaders = res => {
     res.set({
       'Access-Control-Allow-Origin': '*',
@@ -83,8 +93,20 @@ function createApp({ env = process.env, fetchImpl = fetch, katexDir, threeDir } 
   });
   app.use('/sandbox-libs/katex', express.static(resolvedKatexDir, { index: false, setHeaders: sandboxHeaders }));
   if (resolvedThreeDir) {
+    app.use('/sandbox-libs/three/jsm', express.static(path.resolve(resolvedThreeDir, '../examples/jsm'), { index: false, setHeaders: sandboxHeaders }));
+    app.use('/sandbox-libs/three/draco/gltf', express.static(path.resolve(resolvedThreeDir, '../examples/jsm/libs/draco/gltf'), { index: false, setHeaders: sandboxHeaders }));
     app.use('/sandbox-libs/three', express.static(resolvedThreeDir, { index: false, setHeaders: sandboxHeaders }));
   }
+  if (resolvedFunctionPlotDir) {
+    app.use('/sandbox-libs/function-plot', express.static(resolvedFunctionPlotDir, { index: false, setHeaders: sandboxHeaders }));
+  }
+  if (resolved3DmolDir) {
+    app.get('/sandbox-libs/3dmol/3Dmol-min.js', (_req, res) => {
+      sandboxHeaders(res);
+      res.sendFile(path.join(resolved3DmolDir, '3Dmol-min.js'));
+    });
+  }
+  app.use('/sandbox-libs/stem3d', express.static(path.resolve(__dirname, 'sandbox/libs'), { index: false, setHeaders: sandboxHeaders }));
   if (resolvedJsxDir) {
     app.use('/sandbox-libs/jsxgraph', express.static(resolvedJsxDir, { index: false, setHeaders: sandboxHeaders }));
   }
@@ -105,10 +127,11 @@ function createApp({ env = process.env, fetchImpl = fetch, katexDir, threeDir } 
     res.set({
       'Content-Security-Policy': [
         "default-src 'none'",
-        `script-src ${allowedSrc} 'unsafe-inline' blob:`,
+        `script-src ${allowedSrc} 'unsafe-inline' 'wasm-unsafe-eval' blob:`,
         `style-src ${allowedSrc} 'unsafe-inline'`,
         `img-src ${allowedSrc} data: blob:`,
         `font-src ${allowedSrc} data:`,
+        "worker-src blob:",
         "connect-src 'none'",
         "form-action 'none'",
         "frame-ancestors 'self'",
@@ -264,14 +287,17 @@ function createApp({ env = process.env, fetchImpl = fetch, katexDir, threeDir } 
     if (!allowed) return res.status(403).json({ ok: false, error: 'BFF_ROUTE_NOT_ALLOWED' });
 
     const binary = isBinaryUpload(method, target);
+    const stemAssetGet = isRegistryAssetGet(method, target);
     const headers = { authorization: 'Bearer ' + req.ssoToken };
     const pdf = method === 'GET' && (/^\/resources\/[^/]+\/pdf$/.test(target) || /^\/booklets\/[^/]+\/pdf\//.test(target));
     if (pdf && req.get('range')) headers.range = req.get('range');
     if (pdf) headers['accept-encoding'] = 'identity';
+    if (stemAssetGet && req.get('if-none-match')) headers['if-none-match'] = req.get('if-none-match');
+    const maxBinaryBytes = Math.max(25 * 1024 * 1024, Number(env.STEM_ASSET_MAX_BYTES) || 26214400);
 
     let body;
     if (binary) {
-      if (Number(req.get('content-length')) > 25 * 1024 * 1024) return res.status(413).json({ ok: false, error: 'FILE_TOO_LARGE' });
+      if (Number(req.get('content-length')) > maxBinaryBytes) return res.status(413).json({ ok: false, error: 'FILE_TOO_LARGE' });
       const pdfUpload = isBookletPdfUpload(method, target);
       const validType = pdfUpload
         ? (req.is('application/pdf') || req.is('application/octet-stream'))
@@ -312,10 +338,14 @@ function createApp({ env = process.env, fetchImpl = fetch, katexDir, threeDir } 
           upstream_status: upstream.status
         });
       }
-      res.status(upstream.status).set('Cache-Control', 'private, no-store');
-      for (const header of ['content-type', 'content-disposition', 'x-content-type-options', ...(pdf ? ['accept-ranges', 'content-range', 'content-length'] : [])]) {
+      res.status(upstream.status).set('Cache-Control', stemAssetGet ? (upstream.headers.get('cache-control') || 'private, max-age=86400, immutable') : 'private, no-store');
+      for (const header of ['content-type', 'content-disposition', 'x-content-type-options', ...(stemAssetGet ? ['etag', 'content-length'] : []), ...(pdf ? ['accept-ranges', 'content-range', 'content-length'] : [])]) {
         const value = upstream.headers.get(header);
         if (value) res.set(header, value);
+      }
+      if (upstream.status === 304) {
+        await upstream.body?.cancel?.().catch(() => {});
+        return res.status(304).end();
       }
       if (upstream.body) await pipeline(Readable.fromWeb(upstream.body), res);
       else res.end();
