@@ -149,7 +149,12 @@
       }
       render();
     });
-    const endDrag = () => { draggingCurve = null; };
+    const endDrag = ev => {
+      draggingCurve = null;
+      try {
+        if (Number.isFinite(ev?.pointerId)) svg.releasePointerCapture?.(ev.pointerId);
+      } catch {}
+    };
     svg.addEventListener('pointerup', endDrag);
     svg.addEventListener('pointercancel', endDrag);
 
@@ -157,8 +162,10 @@
       draggingCurve = kind;
       dragStartX = ev.clientX;
       dragStartShift = kind === 'D' ? state.shiftD : state.shiftS;
-      svg.setPointerCapture?.(ev.pointerId);
-      ev.preventDefault();
+      try {
+        if (Number.isFinite(ev?.pointerId)) svg.setPointerCapture?.(ev.pointerId);
+      } catch {}
+      ev.preventDefault?.();
     }
 
     function poly(pts, fill, opacity = 0.28) {
@@ -167,6 +174,7 @@
     }
 
     function render() {
+      if (!svg.isConnected) return;
       const m = logic.solveMarket(state);
       const isCream = document.documentElement.dataset.theme === 'cream';
       const pal = isCream

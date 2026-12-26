@@ -121,7 +121,9 @@
       }
 
       window.addEventListener('error', event => {
-        showError('Widget Error: ' + (event.message || 'Unknown error'));
+        const rawMsg = (event && event.error && event.error.message) ? event.error.message : (event && event.message ? event.message : 'Unknown error');
+        if (/^ResizeObserver loop/i.test(String(rawMsg || ''))) return;
+        showError('Widget Error: ' + rawMsg);
       });
       window.addEventListener('unhandledrejection', event => {
         const reason = event.reason && event.reason.message ? event.reason.message : event.reason;

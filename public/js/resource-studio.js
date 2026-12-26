@@ -5,6 +5,7 @@
     procedural_3d: 'Procedural 3D',
     interactive_tool: 'Interactive Tool',
     '2d_problem_lab': '2D Problem Lab',
+    zoomable_chart: 'แผนผังภาพขยายได้ (Zoom Chart)',
     external_link: 'ลิงก์ภายนอก',
     notion_ref: 'หน้า Notion'
   };
@@ -225,6 +226,16 @@
   function launchResourceViewer(item, stageHost) {
     releaseActiveStage();
     let spec;
+    if (item.resource_kind === 'zoomable_chart') {
+      const inst = host.StemZoomableChart?.mount?.(stageHost, item);
+      if (inst) {
+        acquireActiveStage(() => {
+          inst.dispose?.();
+          stageHost.replaceChildren();
+        });
+      }
+      return inst;
+    }
     if (item.resource_kind === 'interactive_tool') {
       const ws = item.workbench_spec || {};
       if (ws.tool_id === 'pathway_engine' && ws.pathway && host.StemFlagshipTools?.buildPathwayToolSpec) {
@@ -283,11 +294,19 @@
     const wrap = makeEl('section', '', 'resource-studio');
     const head = makeEl('div', '', 'resource-studio-head');
     head.append(makeEl('h3', opts.title || 'คลัง Resource 3D, ลิงก์เว็บ & Notion'));
+    const headActions = makeEl('div', '', 'tools');
+    if (host.StemAiLabStudio?.open) {
+      headActions.append(makeBtn('สร้าง Lab ด้วย AI', () => host.StemAiLabStudio.open({
+        subject_id: opts.subject_id || '',
+        chapter_id: opts.chapter_id || ''
+      }, () => renderRegistrySection(container, opts))));
+    }
     const addBtn = makeBtn('+ เพิ่ม Resource', () => openAddResourceModal({
       subject_id: opts.subject_id || '',
       chapter_id: opts.chapter_id || ''
     }, () => renderRegistrySection(container, opts)), 'primary');
-    head.append(addBtn);
+    headActions.append(addBtn);
+    head.append(headActions);
 
     const facetBar = makeEl('div', '', 'resource-studio-facets');
     const stageWrap = makeEl('div', '', 'resource-studio-stage');
@@ -308,14 +327,27 @@
     async function load() {
       status.textContent = 'กำลังโหลด Resource...';
       try {
-        const [facets, listRes] = await Promise.all([
+        const [facets, listRes, prefsRes] = await Promise.all([
           host.api('/registry/facets'),
-          host.api('/registry?' + new URLSearchParams(Object.entries(filter).filter(([, v]) => v)).toString())
+          host.api('/registry?' + new URLSearchParams(Object.entries(filter).filter(([, v]) => v)).toString()),
+          host.api('/registry/preferences').catch(() => ({ hidden_builtin_ids: [] }))
         ]);
+        const hiddenIds = new Set(Array.isArray(prefsRes?.hidden_builtin_ids) ? prefsRes.hidden_builtin_ids : []);
+        const isAdmin = Boolean(host.engineInfo?.is_admin);
+        const hideBuiltin = async builtinId => {
+          const next = [...new Set([...hiddenIds, builtinId])];
+          await host.api('/registry/preferences', host.requestOptions('PUT', { hidden_builtin_ids: next }));
+          host.StemStudyHome?.toast?.('ซ่อน Prebuild แล้ว — กู้คืนได้ในหน้า "จัดการ Lab"');
+          await load();
+        };
 
-        // Dynamic Facets — merge built-in Flagship/3D counts while preserving ZERO empty shells
-        const allBuiltins3d = opts.includeBuiltins ? (host.StemTemplates3D?.TEMPLATES || []) : [];
-        const allFlagships = opts.includeBuiltins ? (host.StemFlagshipTools?.TOOLS || []) : [];
+        // Dynamic Facets — filter hidden builtins BEFORE counting while preserving ZERO empty shells
+        const allBuiltins3d = opts.includeBuiltins
+          ? (host.StemTemplates3D?.TEMPLATES || []).filter(t => !hiddenIds.has(t.id))
+          : [];
+        const allFlagships = opts.includeBuiltins
+          ? (host.StemFlagshipTools?.TOOLS || []).filter(t => !hiddenIds.has(t.id))
+          : [];
         const subjectMap = new Map();
         for (const s of (facets.subjects || [])) subjectMap.set(s.id, { ...s });
         const kindMap = new Map();
@@ -405,6 +437,9 @@
             makeBtn('เปิดใช้งาน', () => launchBuiltinStarter(tool, stageWrap), 'primary'),
             makeBtn('เต็มจอ', () => host.StemDiagrams?.openFullscreenLab?.('interactive_html', tool.buildSpec()))
           );
+          if (isAdmin) {
+            actions.append(makeBtn('ซ่อน / ถอดออก', () => hideBuiltin(tool.id), 'btn-quiet'));
+          }
           if (tool.chapter_id) {
             actions.append(makeBtn('ลองฝึกโจทย์บทนี้ทันที', () => {
               if (typeof host.__startStemPractice === 'function') {
@@ -432,11 +467,18 @@
             makeBtn('เปิดเล่น 3D', () => launchBuiltinStarter(tpl, stageWrap), 'primary'),
             makeBtn('เต็มจอ', () => host.StemDiagrams?.openFullscreenLab?.(tpl.renderer, tpl.spec))
           );
+          if (isAdmin) {
+            actions.append(makeBtn('ซ่อน / ถอดออก', () => hideBuiltin(tpl.id), 'btn-quiet'));
+          }
           if (tpl.chapter_id) {
             actions.append(makeBtn('ลองฝึกโจทย์บทนี้ทันที', () => {
               if (typeof host.__startStemPractice === 'function') {
                 host.__startStemPractice({ subject_id: tpl.subject_id || '', chapter_id: tpl.chapter_id, forceSplit: true });
-              } else if (key === 'pathway') {
+              } else if (key === 'chart') {
+        fileInput = host.field(form, 'ไฟล์ภาพแผนผังความละเอียดสูง (.png, .jpg, .webp <= 20 MB)', host.input('file'));
+        fileInput.accept = '.png,.jpg,.jpeg,.webp';
+        fileInput.required = true;
+      } else if (key === 'pathway') {
             const parsed = JSON.parse(pathwayInput.value || '{}');
             const check = host.StemPathwayEngineLogic?.validatePathwaySpec?.(parsed);
             if (check && !check.ok) throw new Error('Pathway JSON ไม่ถูกต้อง: ' + check.errors.join(' · '));
@@ -477,7 +519,12 @@
           }
 
           const actions = makeEl('div', '', 'tools resource-card-actions');
-          if ((item.resource_kind === 'glb_atlas_3d' || item.resource_kind === 'molecular_3d') && item.asset_path) {
+          if (item.resource_kind === 'zoomable_chart' && item.asset_path) {
+            actions.append(
+              makeBtn('เปิดดูแผนผัง', () => launchResourceViewer(item, stageWrap), 'primary'),
+              makeBtn('เต็มจอ', () => host.StemZoomableChart?.openFullscreen?.(item))
+            );
+          } else if ((item.resource_kind === 'glb_atlas_3d' || item.resource_kind === 'molecular_3d') && item.asset_path) {
             actions.append(makeBtn('เปิดเล่น 3D', () => launchResourceViewer(item, stageWrap), 'primary'));
           } else if (item.resource_kind === 'interactive_tool' && item.workbench_spec?.tool_id === 'pathway_engine') {
             actions.append(
@@ -513,7 +560,11 @@
             actions.append(makeBtn('ลองฝึกโจทย์บทนี้ทันที', () => {
               if (typeof host.__startStemPractice === 'function') {
                 host.__startStemPractice({ subject_id: boundSubj || '', chapter_id: boundChap, forceSplit: true });
-              } else if (key === 'pathway') {
+              } else if (key === 'chart') {
+        fileInput = host.field(form, 'ไฟล์ภาพแผนผังความละเอียดสูง (.png, .jpg, .webp <= 20 MB)', host.input('file'));
+        fileInput.accept = '.png,.jpg,.jpeg,.webp';
+        fileInput.required = true;
+      } else if (key === 'pathway') {
             const parsed = JSON.parse(pathwayInput.value || '{}');
             const check = host.StemPathwayEngineLogic?.validatePathwaySpec?.(parsed);
             if (check && !check.ok) throw new Error('Pathway JSON ไม่ถูกต้อง: ' + check.errors.join(' · '));
@@ -633,6 +684,10 @@
         styleSelect = host.field(form, 'มุมมองเริ่มต้น', host.dropdown([
           ['cartoon', 'Cartoon'], ['stick', 'Stick'], ['sphere', 'Sphere'], ['surface', 'Surface']
         ], 'cartoon'));
+      } else if (key === 'chart') {
+        fileInput = host.field(form, 'ไฟล์ภาพแผนผังความละเอียดสูง (.png, .jpg, .webp <= 20 MB)', host.input('file'));
+        fileInput.accept = '.png,.jpg,.jpeg,.webp';
+        fileInput.required = true;
       } else if (key === 'pathway') {
         const sampleBtn = makeBtn('โหลดโครงร่างตัวอย่าง', () => {
           const sample = host.StemPathwayEngineLogic?.SAMPLE_PATHWAY_TEMPLATE || {};
@@ -678,26 +733,30 @@
         try {
           const base = meta.read();
           let payload;
-          if (key === 'glb' || key === 'pdb') {
+          if (key === 'glb' || key === 'pdb' || key === 'chart') {
             const f = fileInput.files?.[0];
             if (!f) throw new Error('กรุณาเลือกไฟล์');
-            const category = key === 'glb' ? 'models3d' : 'pdb';
+            const category = key === 'glb' ? 'models3d' : (key === 'pdb' ? 'pdb' : 'charts');
             const up = await host.api(
               '/assets/upload?' + new URLSearchParams({ filename: f.name, category }).toString(),
               { method: 'POST', headers: { 'content-type': 'application/octet-stream' }, body: f }
             );
             payload = {
               ...base,
-              resource_kind: key === 'glb' ? 'glb_atlas_3d' : 'molecular_3d',
+              resource_kind: key === 'glb' ? 'glb_atlas_3d' : (key === 'pdb' ? 'molecular_3d' : 'zoomable_chart'),
               asset_path: up.asset_path,
               asset_mime: up.mime_type,
               asset_size_bytes: up.size_bytes,
               asset_sha256: up.sha256,
               annotations: key === 'glb'
                 ? JSON.parse(annInput.value || '{"parts":[]}')
-                : { default_style: styleSelect.value }
+                : (key === 'pdb' ? { default_style: styleSelect.value } : {})
             };
-          } else if (key === 'pathway') {
+          } else if (key === 'chart') {
+        fileInput = host.field(form, 'ไฟล์ภาพแผนผังความละเอียดสูง (.png, .jpg, .webp <= 20 MB)', host.input('file'));
+        fileInput.accept = '.png,.jpg,.jpeg,.webp';
+        fileInput.required = true;
+      } else if (key === 'pathway') {
             const parsed = JSON.parse(pathwayInput.value || '{}');
             const check = host.StemPathwayEngineLogic?.validatePathwaySpec?.(parsed);
             if (check && !check.ok) throw new Error('Pathway JSON ไม่ถูกต้อง: ' + check.errors.join(' · '));
@@ -735,6 +794,7 @@
     for (const [key, label] of [
       ['glb', 'อัปโหลด .glb'],
       ['pdb', 'อัปโหลด .pdb/.cif'],
+      ['chart', 'แผนผังภาพ (.png/.jpg/.webp)'],
       ['pathway', 'Pathway (JSON)'],
       ['link', 'เว็บ / Notion'],
       ['procedural', 'Procedural / HTML']

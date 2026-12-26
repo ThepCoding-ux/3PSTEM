@@ -6,7 +6,7 @@ const { installSSO } = require('./sso');
 
 const UUID = '[a-f0-9-]{36}';
 const READ_ROUTES = new RegExp(
-  '^/(?:resume|taxonomy|presets|overview|ai(?:/models)?|questions(?:/\\d+/(?:figure|diagrams|translation))?|error-logs|freehand/' + UUID +
+  '^/(?:resume|taxonomy|presets|overview|ai(?:/models)?|questions(?:/\\d+/(?:figure|diagrams|translation|labs))?|error-logs|freehand/' + UUID +
   '|resources(?:/' + UUID + '(?:/(?:original|trace|pdf))?)?|notes(?:/' + UUID + '(?:/export/(?:tex|md)|/diagrams)?)?)$',
   'i'
 );
@@ -22,14 +22,14 @@ const isBinaryUpload = (method, target) => method === 'POST' && (
   new RegExp('^/booklets/' + UUID + '/upload$', 'i').test(target)
 );
 const isBookletPdfUpload = (method, target) => method === 'POST' && new RegExp('^/booklets/' + UUID + '/upload$', 'i').test(target);
-const isRegistryAssetGet = (method, target) => method === 'GET' && /^\/assets\/(?:models3d|pdb|animations|audio_cache)\/[a-z0-9_.-]+$/i.test(target);
+const isRegistryAssetGet = (method, target) => method === 'GET' && /^\/assets\/(?:models3d|pdb|animations|audio_cache|charts)\/[a-z0-9_.-]+$/i.test(target);
 
 const HUB_READ = new RegExp(
-  '^/(?:hub/(?:dashboard|graph)|collections|chapters/[a-z0-9._-]+/(?:hub|uncategorized|sheets)|papers(?:/' + UUID + '(?:/sessions/' + UUID + ')?)?|chat/threads(?:/' + UUID + ')?|archive/(?:stats|search|pull-status)|booklets(?:/' + UUID + '(?:/pdf/(?:problem|solution))?)?|sets/recommended|lab-queue|diagrams/(?:unassigned|manage)|registry(?:/(?:facets|' + UUID + '))?|assets/(?:models3d|pdb|animations|audio_cache)/[a-z0-9_.-]+)$',
+  '^/(?:hub/(?:dashboard|graph)|collections|chapters/[a-z0-9._-]+/(?:hub|uncategorized|sheets)|papers(?:/' + UUID + '(?:/sessions/' + UUID + ')?)?|chat/threads(?:/' + UUID + ')?|archive/(?:stats|search|pull-status)|booklets(?:/' + UUID + '(?:/pdf/(?:problem|solution))?)?|sets/recommended|lab-queue|diagrams/(?:unassigned|manage)|registry(?:/(?:facets|preferences|' + UUID + '))?|assets/(?:models3d|pdb|animations|audio_cache|charts)/[a-z0-9_.-]+)$',
   'i'
 );
 const HUB_WRITE = new RegExp(
-  '^/(?:hub/(?:prompt|import/(?:preview|commit)|questions|graph/links)|taxonomy/(?:subjects|chapters|subtopics|auto-sync)|question-taxonomy/batch|bulk-import|diagrams/(?:bulk-delete|chapter-prompt)|chapters/[a-z0-9._-]+/(?:bind-tutor|bind-question|sheets)|papers(?:/' + UUID + '/sessions(?:/' + UUID + '/submit)?)?|chat/message|archive/(?:promote|promote-proofs|pull-hf)|booklets(?:/' + UUID + '/(?:upload|extract))?|sets/(?:generate|submit-batch)|lab-queue(?:/(?:batch-prompt|\\d+/generate))?|registry(?:/' + UUID + '/bind)?|assets/upload)$',
+  '^/(?:hub/(?:prompt|import/(?:preview|commit)|questions|graph/links)|taxonomy/(?:subjects|chapters|subtopics|auto-sync)|question-taxonomy/batch|bulk-import|diagrams/(?:bulk-delete|chapter-prompt)|chapters/[a-z0-9._-]+/(?:bind-tutor|bind-question|sheets)|papers(?:/' + UUID + '/sessions(?:/' + UUID + '/submit)?)?|chat/message|archive/(?:promote|promote-proofs|pull-hf)|booklets(?:/' + UUID + '/(?:upload|extract))?|sets/(?:generate|submit-batch)|lab-queue(?:/(?:batch-prompt|\\d+/generate))?|registry(?:/' + UUID + '/bind)?|studio/(?:build-prompt|validate-paste|generate-lab)|assets/upload)$',
   'i'
 );
 const EDIT_ROUTE = new RegExp('^/(?:notes/' + UUID + '|questions/\\d+/(?:rubric|taxonomy)|diagrams/\\d+|taxonomy/(?:subjects|chapters|subtopics)/[a-z0-9._-]+|registry/' + UUID + ')$', 'i');
@@ -82,6 +82,7 @@ function createApp({ env = process.env, fetchImpl = fetch, katexDir, threeDir } 
   const sandboxHeaders = res => {
     res.set({
       'Access-Control-Allow-Origin': '*',
+      'Vary': 'Origin',
       'Cross-Origin-Resource-Policy': 'cross-origin',
       'X-Content-Type-Options': 'nosniff',
       'Cache-Control': 'public, max-age=86400'
@@ -282,7 +283,7 @@ function createApp({ env = process.env, fetchImpl = fetch, katexDir, threeDir } 
       (method === 'GET' && (READ_ROUTES.test(target) || isHubRead)) ||
       (method === 'POST' && (WRITE_ROUTES.test(target) || HUB_WRITE.test(target))) ||
       (method === 'PATCH' && EDIT_ROUTE.test(target)) ||
-      (method === 'PUT' && target === '/taxonomy/bindings') ||
+      (method === 'PUT' && (target === '/taxonomy/bindings' || target === '/registry/preferences')) ||
       (method === 'DELETE' && DELETE_ROUTE.test(target));
 
     if (!allowed) return res.status(403).json({ ok: false, error: 'BFF_ROUTE_NOT_ALLOWED' });
@@ -314,7 +315,7 @@ function createApp({ env = process.env, fetchImpl = fetch, katexDir, threeDir } 
     }
 
     const isBatchSubmit = target === '/sets/submit-batch';
-    const longRunning = binary || isBatchSubmit || target === '/chat/message' || /\/submit$/.test(target) || /\/check$/.test(target) || /\/extract$/.test(target) || target === '/archive/pull-hf' || /\/translate$/.test(target) || /\/generate$/.test(target);
+    const longRunning = binary || isBatchSubmit || target === '/chat/message' || target === '/studio/generate-lab' || /\/submit$/.test(target) || /\/check$/.test(target) || /\/extract$/.test(target) || target === '/archive/pull-hf' || /\/translate$/.test(target) || /\/generate$/.test(target);
     try {
       // New collection and figure contracts live on the root 3PMock API.
       const rootApi = /^\/questions\/\d+\/figure$/.test(target) ||
