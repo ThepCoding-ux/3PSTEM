@@ -310,8 +310,11 @@
 
   function render(container, signal) {
     const header = node('div','','lab-manager-header');
-    header.append(control('+ สร้างพรอมต์ Lab ประจำบท',()=>openPromptBuilder({},()=>load()),'primary'),
-      control('คิวสร้าง Lab',()=>window.StemStudyHome.navigate('lab',{}, {subview:'queue'})));
+    header.append(control('+ สร้างพรอมต์ Lab ประจำบท',()=>openPromptBuilder({},()=>load()),'primary'));
+    if (window.StemResourceStudio?.openAddModal) {
+      header.append(control('+ เพิ่ม Resource',()=>window.StemResourceStudio.openAddModal({},()=>load())));
+    }
+    header.append(control('คิวสร้าง Lab',()=>window.StemStudyHome.navigate('lab',{}, {subview:'queue'})));
     const tabs = node('nav','','lab-manager-filters');
     tabs.setAttribute('aria-label','กรอง Lab ตามขอบเขต');
     const search = document.createElement('form');

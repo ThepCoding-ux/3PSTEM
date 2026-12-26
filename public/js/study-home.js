@@ -3,9 +3,9 @@
   const names = ['คณิตศาสตร์', 'ฟิสิกส์', 'เคมี', 'ชีววิทยา'];
   const showcase = [
     ['showcase-vectors','เวกเตอร์ในสามมิติ','ปรับเวกเตอร์สองตัว แล้วดูมุมกับเส้นฉายเปลี่ยนตาม','3D'],
-    ['starter-physics-projectile','วิถีโพรเจกไทล์','ปรับมุมยิงและแรงโน้มถ่วง แล้วลองเทียบระยะตก','Interactive'],
+    ['builtin-3d-physics-projectile','โปรเจกไทล์ 3 มิติ & เวกเตอร์','ปรับความเร็วต้น มุมเงย แรงลม และดูเวกเตอร์ความเร็ว/ความเร่ง','3D'],
     ['showcase-molecules','รูปร่างโมเลกุล VSEPR','หมุนโมเลกุลเพื่อสังเกตมุมพันธะและคู่โดดเดี่ยว','3D'],
-    ['showcase-cells','สำรวจเซลล์พืชและเซลล์สัตว์','เลือกออร์แกเนลล์เพื่อดูว่าทำหน้าที่อะไร','3D']
+    ['builtin-3d-geometry-slicer','ระนาบตัดเรขาคณิต 3 มิติ','เลื่อนและเอียงระนาบตัดทรงลูกบาศก์ พีระมิด กระบอก กรวย','3D']
   ];
   const labNames=Object.fromEntries(showcase.map(([id,title])=>[id,title]));
   const icons=[
@@ -18,7 +18,7 @@
     '<g opacity=".21"><path d="M39 140l120 27 126-50-117-27z" fill="#707cf7"/><path d="m39 140 129-50 117 27-126 50zM72 148l132-50m-102 58 133-51m-101 60 131-52M78 125l121 25M114 111l120 25M145 99l119 25" stroke="currentColor" fill="none"/></g><path d="M158 139V32m0 107 116-8m-116 8L74 164" stroke="#667da5" opacity=".7"/><path d="m158 139 78-82m-9 1 9-1-1 10" stroke="#9a95ff" stroke-width="4" fill="none"/><path d="m158 139-61-56m1 11-1-11 11 1" stroke="#5bd8fb" stroke-width="4" fill="none"/><path d="m236 56-20 92m-58-8 58 8" stroke="#f4c881" stroke-width="2" stroke-dasharray="5 5"/>',
     '<path d="M44 43v115h238M44 128h238M44 98h238M44 68h238" fill="none" stroke="currentColor" opacity=".26"/><path d="M48 145Q156-29 269 145" fill="none" stroke="#49e3ed" stroke-width="3"/><path d="M48 145Q146 54 245 145" fill="none" stroke="currentColor" stroke-dasharray="5 6" opacity=".5"/><path d="M144 55v102" stroke="#79cbed" stroke-dasharray="3 5"/><circle cx="144" cy="59" r="8" fill="#98f4ec"/><path d="m143 59 42-7" stroke="#ffd799" stroke-width="2"/>',
     '<g stroke="#a8eacb" stroke-width="7" stroke-linecap="round"><path d="m159 88-69-32m69 32 75-35m-75 35 0 63"/></g><circle cx="159" cy="88" r="29" fill="#76e4b6"/><g fill="#c6ebdf"><circle cx="90" cy="56" r="16"/><circle cx="234" cy="53" r="18"/><circle cx="159" cy="151" r="16"/></g><ellipse cx="156" cy="38" rx="20" ry="9" fill="#d6a9ff" opacity=".75"/><path d="M113 83a53 53 0 0 1 90 2" stroke="#ffc785" stroke-dasharray="4 5" fill="none"/>',
-    '<rect x="57" y="31" width="207" height="133" rx="33" fill="#3d7057" fill-opacity=".36" stroke="#9ad588" stroke-width="3"/><ellipse cx="164" cy="101" rx="62" ry="42" fill="#38a1a3" fill-opacity=".30" stroke="#80d9cd"/><circle cx="183" cy="76" r="24" fill="#bd9ee9"/><circle cx="187" cy="75" r="8" fill="#efcafa"/><ellipse cx="98" cy="80" rx="23" ry="12" fill="#97d289" transform="rotate(-24 98 80)"/><ellipse cx="220" cy="126" rx="26" ry="12" fill="#ffbc77" transform="rotate(17 220 126)"/><path d="M204 126q5-12 10 0t10 0t10 0" fill="none" stroke="#a45f42" stroke-width="2"/>'
+    '<g stroke="#667da5" fill="none" opacity=".7"><path d="M90 60l70-30 70 30v75l-70 30-70-30z"/><path d="M90 60l70 30 70-30M160 90v75"/></g><polygon points="52,102 160,64 268,102 160,140" fill="#38bdf8" fill-opacity=".24" stroke="#38bdf8" stroke-width="2"/><polygon points="90,97 160,72 230,97 160,122" fill="#2dd4bf" fill-opacity=".38" stroke="#2dd4bf" stroke-width="2.5"/>'
   ];
   const modes = [['questions', 'ฝึกโจทย์คู่กับ Lab'], ['lab', 'ห้องทดลอง (Lab)'], ['notes', 'ชีทสรุป & PDF']];
   function graphic(path, box='0 0 24 24') {
@@ -286,19 +286,39 @@
   function renderChapters(container) {
     const selected = state.taxonomy.subjects.find(item => item.id === state.target.subject_id);
     if (!selected) {
+      const toolbar = node('div', '', 'tools study-chapters-toolbar');
+      if (window.StemResourceStudio?.openAddModal) {
+        toolbar.append(button('+ เพิ่ม Resource (.glb / .pdb / ลิงก์ / Notion)', () => {
+          window.StemResourceStudio.openAddModal({}, () => reload());
+        }, 'primary'));
+      }
       const grid = node('div', '', 'study-course-grid');
       renderSubjects(grid);
-      container.append(grid);
+      const studioHost = node('div', '', 'study-resource-studio-host');
+      container.append(toolbar, grid, studioHost);
+      if (window.StemResourceStudio?.mount) {
+        window.StemResourceStudio.mount(studioHost, {
+          title: 'คลัง Resource & 3D Studio',
+          includeBuiltins: true
+        }).catch(() => {});
+      }
       loadGraph().then(() => { if (grid.isConnected) renderSubjects(grid); });
       return;
     }
-    container.append(bindLink('ทุกวิชา','chapters',{}, {},'button'));
+    const subTools = node('div', '', 'tools study-chapters-toolbar');
+    subTools.append(bindLink('ทุกวิชา','chapters',{}, {},'button'));
+    if (window.StemResourceStudio?.openAddModal) {
+      subTools.append(button('+ เพิ่ม Resource', () => {
+        window.StemResourceStudio.openAddModal({ subject_id: selected.id }, () => reload());
+      }, 'primary'));
+    }
     const toggle = button(mapMode ? 'ดูเป็นรายการ' : 'แผนผังบทเรียน', () => {
       mapMode = !mapMode;
       reload();
     });
     toggle.setAttribute('aria-pressed', String(mapMode));
-    container.append(toggle);
+    subTools.append(toggle);
+    container.append(subTools);
     if (mapMode) {
       const map = node('div', '', 'study-map-wrap');
       const entry = node('p', selected.name_th, 'study-map-root');
