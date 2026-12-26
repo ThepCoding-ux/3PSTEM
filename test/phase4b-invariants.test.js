@@ -116,9 +116,9 @@ test('Test 4B-4: Flagship Tools catalog, Resource Studio Pathway JSON tab & inde
   assert.match(studioSrc, /โหลดโครงร่างตัวอย่าง/, 'Pathway tab must offer sample JSON loader');
 
   const indexHtml = fs.readFileSync(path.join(ROOT, 'public/index.html'), 'utf8');
-  assert.match(indexHtml, /\/app\.css\?v=phase4b1/);
-  assert.match(indexHtml, /\/js\/templates-3d\.js\?v=phase4b1/);
-  assert.match(indexHtml, /\/js\/sandbox-runner\.js\?v=phase4b1/);
-  assert.match(indexHtml, /\/js\/flagship-tools\.js\?v=phase4b1/);
-  assert.match(indexHtml, /\/js\/resource-studio\.js\?v=phase4b1/);
+  assert.match(indexHtml, /\/app\.css\?v=phase4[bc]1/);
+  assert.match(indexHtml, /\/js\/templates-3d\.js\?v=phase4[bc]1/);
+  assert.match(indexHtml, /\/js\/sandbox-runner\.js\?v=phase4[bc]1/);
+  assert.match(indexHtml, /\/js\/flagship-tools\.js\?v=phase4[bc]1/);
+  assert.match(indexHtml, /\/js\/resource-studio\.js\?v=phase4[bc]1/);
 });

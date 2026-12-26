@@ -314,6 +314,9 @@
     if (window.StemResourceStudio?.openAddModal) {
       header.append(control('+ เพิ่ม Resource',()=>window.StemResourceStudio.openAddModal({},()=>load())));
     }
+    if (window.StemAiLabStudio?.open) {
+      header.append(control('สร้าง Lab ด้วย AI',()=>window.StemAiLabStudio.open({},()=>{load();loadHiddenPrebuilds();})));
+    }
     header.append(control('คิวสร้าง Lab',()=>window.StemStudyHome.navigate('lab',{}, {subview:'queue'})));
     const tabs = node('nav','','lab-manager-filters');
     tabs.setAttribute('aria-label','กรอง Lab ตามขอบเขต');
@@ -337,7 +340,36 @@
       await removeLabs(items,true);
     },'danger');
     actions.append(remove,clear);
-    container.append(header,tabs,search,actions,status,list,footer);
+    const hiddenPanel = node('section','','callout hidden-prebuilds-panel');
+    hiddenPanel.hidden = true;
+    async function loadHiddenPrebuilds() {
+      try {
+        const prefs = await api('/registry/preferences',{signal});
+        const ids = Array.isArray(prefs?.hidden_builtin_ids) ? prefs.hidden_builtin_ids : [];
+        hiddenPanel.replaceChildren();
+        if (!ids.length) { hiddenPanel.hidden = true; return; }
+        hiddenPanel.hidden = false;
+        hiddenPanel.append(node('h4','','Prebuild ที่ซ่อนไว้ ('+ids.length+')'));
+        const row = node('div','','tools');
+        for (const bid of ids) {
+          const b = control('กู้คืน: '+bid,async()=>{
+            const next = ids.filter(x=>x!==bid);
+            await api('/registry/preferences',requestOptions('PUT',{hidden_builtin_ids:next}));
+            window.StemStudyHome?.toast?.('กู้คืน '+bid+' แล้ว');
+            loadHiddenPrebuilds();
+          },'chip-btn');
+          row.append(b);
+        }
+        row.append(control('กู้คืนทั้งหมด',async()=>{
+          await api('/registry/preferences',requestOptions('PUT',{hidden_builtin_ids:[]}));
+          window.StemStudyHome?.toast?.('กู้คืน Prebuild ทั้งหมดแล้ว');
+          loadHiddenPrebuilds();
+        }));
+        hiddenPanel.append(row);
+      } catch {}
+    }
+    container.append(header,tabs,search,actions,hiddenPanel,status,list,footer);
+    loadHiddenPrebuilds();
 
     function syncSelection() {
       remove.textContent = 'ลบที่เลือก' + (selection.size ? ' ('+selection.size+')' : '');

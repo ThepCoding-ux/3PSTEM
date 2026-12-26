@@ -319,25 +319,29 @@
 
     async function ensureQuestionDiagrams(q) {
       if (!q || !api || loadedDiagramIds.has(q.id)) return;
-      if (Number(q.diagram_count || 0) <= 0) {
-        loadedDiagramIds.add(q.id);
-        return;
-      }
       loadedDiagramIds.add(q.id);
       try {
         const incSol = set.include_solution_diagrams ? '?include_solution=1' : '';
-        const res = await api('/questions/' + encodeURIComponent(q.id) + '/diagrams' + incSol);
+        const tasks = [
+          Number(q.diagram_count || 0) > 0 ? api('/questions/' + encodeURIComponent(q.id) + '/diagrams' + incSol).catch(() => null) : Promise.resolve(null),
+          api('/questions/' + encodeURIComponent(q.id) + '/labs').catch(() => null)
+        ];
+        const [res, dualRes] = await Promise.all(tasks);
         if (Array.isArray(res?.items)) {
           q.diagrams = res.items;
         }
         q.hidden_solution_diagrams = Number(res?.hidden_solution_diagrams || 0);
+        if (dualRes?.ok && Array.isArray(dualRes.items)) {
+          q.dual_labs = dualRes;
+        }
         if (questions[idx]?.id === q.id && !finished && !disposed) {
-          if (q.diagrams?.length && !['pdf','canvas'].includes(leftModes.get(q.id)) && (hasCustomAlwaysLab(q) || set.include_solution_diagrams)) {
+          if ((q.diagrams?.length || q.dual_labs?.items?.length) && !['pdf','canvas'].includes(leftModes.get(q.id)) && (hasCustomAlwaysLab(q) || q.dual_labs?.items?.length || set.include_solution_diagrams)) {
             leftModes.set(q.id, 'custom');
             setSplitState(true, 'custom');
           } else if (splitOpen) {
             renderVisualStage(q);
           }
+          widgets.get(q.id)?.refreshLabControlsPane?.();
         }
       } catch {}
     }
@@ -1317,6 +1321,31 @@
           pbBtn.addEventListener('click', () => openPrompt(q, 'interactive_model'));
           queueActions.append(pbBtn);
         }
+        if (host.StemAiLabStudio?.open) {
+          const hybridBtn = el('button', 'primary', 'สร้าง Dual-Mode Lab (Auto-Fill)');
+          hybridBtn.type = 'button';
+          hybridBtn.addEventListener('click', () => host.StemAiLabStudio.open({
+            question_id: q.id,
+            subject_id: q.stem_subject_id || '',
+            chapter_id: q.stem_chapter_id || '',
+            question: q
+          }, async () => {
+            loadedDiagramIds.delete(q.id);
+            await ensureQuestionDiagrams(q);
+          }));
+          queueActions.append(hybridBtn);
+        }
+        if (Array.isArray(q.dual_labs?.items) && q.dual_labs.items.length && host.StemDualLabViewer?.mount) {
+          const dlBox = el('section', 'callout');
+          dlBox.append(el('h4', '', q.dual_labs.solution_unlocked ? 'Dual-Mode Lab (ปลดล็อก Solution Lab แล้ว)' : 'Dual-Mode Lab (Workbench พร้อมใช้)'));
+          const dlSlot = el('div', '', '');
+          dlBox.append(dlSlot);
+          host.StemDualLabViewer.mount(dlSlot, {
+            ...q.dual_labs.items[0],
+            solution_unlocked: Boolean(q.dual_labs.solution_unlocked)
+          });
+          paneLab.append(dlBox);
+        }
         if (openImport) {
           const impBtn = el('button', '', 'วาง JSON/HTML Lab');
           impBtn.type = 'button';
@@ -1614,6 +1643,20 @@
       }
       if (btnRow.children.length) panel.append(btnRow);
       w.feedbackBox.replaceChildren(panel);
+      if (api && q.dual_labs && !q.dual_labs.solution_unlocked && !q._refreshingDualLabs) {
+        q._refreshingDualLabs = true;
+        api('/questions/' + encodeURIComponent(q.id) + '/labs')
+          .then(dualRes => {
+            if (disposed) return;
+            if (dualRes?.ok && Array.isArray(dualRes.items)) {
+              q.dual_labs = dualRes;
+              widgets.get(q.id)?.refreshLabControlsPane?.();
+              if (splitOpen && questions[idx]?.id === q.id) renderVisualStage(q);
+            }
+          })
+          .catch(() => {})
+          .finally(() => { q._refreshingDualLabs = false; });
+      }
     }
 
     async function checkCurrentPractice(opts = {}) {

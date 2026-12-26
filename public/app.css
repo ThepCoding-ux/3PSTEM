@@ -3129,3 +3129,13 @@ body.is-overview main { max-width: 1250px; padding-bottom: 112px; }
   .sandbox-loading-overlay, .resource-card { transition: none; }
   .resource-card:hover { transform: none; }
 }
+
+/* ==================== PHASE 4C: ZOOMABLE CHART, DUAL-MODE LAB & AI STUDIO ==================== */
+.zc-shell, .dual-lab-shell, .ai-studio-gear, .ai-studio-preview { display: flex; flex-direction: column; gap: 8px; }
+.zc-toolbar, .dual-lab-tabs { display: flex; flex-wrap: wrap; gap: 6px; align-items: center; }
+.dual-lab-tabs [aria-pressed="true"] { border-color: var(--accent); color: var(--accent); }
+.zc-viewport { position: relative; width: 100%; height: 420px; overflow: hidden; border: 1px solid var(--border); border-radius: var(--radius-md); background: var(--bg); touch-action: none; cursor: grab; }
+.zc-viewport:active { cursor: grabbing; }
+.zc-img { transform-origin: 0 0; max-width: none; display: block; user-select: none; -webkit-user-drag: none; }
+.zc-fullscreen-body .zc-viewport { height: 74vh; }
+.hidden-prebuilds-panel { margin-block: 8px; }
