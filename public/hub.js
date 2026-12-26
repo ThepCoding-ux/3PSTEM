@@ -306,11 +306,24 @@ async function loadChapterPanel(container, generation, tab) {
   if (tab === 'lab') {
     const head = node('div', '', 'tools');
     head.append(node('h2', 'Lab และโมเดลประจำบท'), button('อ่าน PDF คู่กับ Lab', () => openChapterPdfPair(target.chapter_id)));
+    if (window.StemResourceStudio) {
+      head.append(button('+ เพิ่ม Resource', () => window.StemResourceStudio.openAddResourceModal(target, () => reload()), 'primary'));
+    }
     head.append(button('+ สร้างพรอมต์ Lab ประจำบท', () => window.StemLabManager.openPromptBuilder(target,()=>reload())));
     if (typeof openImport === 'function') {
       head.append(button('+ นำเข้า Lab จากไฟล์ HTML', () => openImport({ kind: 'diagram' })));
     }
     container.append(head);
+
+    if (window.StemResourceStudio) {
+      const regHost = node('div', '', '');
+      container.append(regHost);
+      window.StemResourceStudio.renderRegistrySection(regHost, {
+        title: 'Resource ของบทนี้ (3D Atlas / โมเลกุล / เว็บ / Notion)',
+        subject_id: target.subject_id,
+        chapter_id: target.chapter_id
+      }).catch(() => {});
+    }
 
     const starters = window.StemStarterLabs ? window.StemStarterLabs.forChapter(target.chapter_id) : [];
     const importedId = String(state.requestedLabId || state.importedDiagramId || '');

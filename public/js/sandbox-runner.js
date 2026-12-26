@@ -26,6 +26,39 @@
     return btn;
   }
 
+  const MAX_ASSET_BYTES = 32 * 1024 * 1024;
+  const MAX_ASSET_TEXT = 12 * 1024 * 1024;
+  let dracoCachePromise = null;
+
+  function loadDracoDecoder() {
+    if (!dracoCachePromise) {
+      dracoCachePromise = Promise.all([
+        fetch('/sandbox-libs/three/draco/gltf/draco_wasm_wrapper.js').then(r => {
+          if (!r.ok) throw new Error('DRACO_JS_FAILED');
+          return r.text();
+        }),
+        fetch('/sandbox-libs/three/draco/gltf/draco_decoder.wasm').then(r => {
+          if (!r.ok) throw new Error('DRACO_WASM_FAILED');
+          return r.arrayBuffer();
+        })
+      ]).then(([dracoJs, dracoWasm]) => ({ dracoJs, dracoWasm }))
+        .catch(err => {
+          dracoCachePromise = null;
+          throw err;
+        });
+    }
+    return dracoCachePromise;
+  }
+
+  function makeLoadingOverlay(label = 'กำลังเตรียมโมเดล 3D และ Sandbox...') {
+    const overlay = document.createElement('div');
+    overlay.className = 'sandbox-loading-overlay';
+    overlay.setAttribute('role', 'status');
+    overlay.setAttribute('aria-live', 'polite');
+    overlay.innerHTML = `<svg class="sandbox-cube-spinner" width="40" height="40" viewBox="0 0 40 40" fill="none" stroke="currentColor" stroke-width="1.5" aria-hidden="true"><polygon points="20 4 35 12 35 28 20 36 5 28 5 12"/><polyline points="5 12 20 20 35 12"/><line x1="20" y1="20" x2="20" y2="36"/></svg><span>${StemMath.escape(label)}</span>`;
+    return overlay;
+  }
+
   function buildFrame(spec, token, initialHeight) {
     const frame = document.createElement('iframe');
     frame.className = 'sandbox-frame';
@@ -86,7 +119,75 @@
     const layout = document.createElement('div');
     layout.className = 'sandbox-layout';
     viewport.append(layout);
-    stage.append(viewport);
+    const loadingOverlay = makeLoadingOverlay(
+      (spec.asset_url || (Array.isArray(spec.libs) && (spec.libs.includes('three') || spec.libs.includes('3dmol'))))
+        ? 'กำลังเตรียมโมเดล 3D และ Sandbox...'
+        : 'กำลังเตรียมวิดเจ็ต...'
+    );
+    stage.append(viewport, loadingOverlay);
+
+    let loadingTimer = null;
+    function hideLoading() {
+      if (loadingTimer) { clearTimeout(loadingTimer); loadingTimer = null; }
+      loadingOverlay.classList?.add?.('is-hidden');
+      loadingOverlay.hidden = true;
+    }
+    function startLoadingTimer() {
+      if (loadingTimer) clearTimeout(loadingTimer);
+      loadingOverlay.hidden = false;
+      loadingOverlay.classList?.remove?.('is-hidden');
+      loadingTimer = setTimeout(() => {
+        if (!disposed && !crashed && !ready) {
+          hideLoading();
+        }
+      }, 15000);
+    }
+    startLoadingTimer();
+
+    async function pushAssetIfNeeded() {
+      if (disposed || crashed || !spec.asset_url) return;
+      const assetUrl = String(spec.asset_url);
+      if (!assetUrl.startsWith('/bff/assets/')) return;
+      const assetKind = String(spec.asset_kind || (assetUrl.endsWith('.glb') ? 'glb' : assetUrl.endsWith('.cif') ? 'cif' : 'pdb')).toLowerCase();
+      try {
+        const res = await fetch(assetUrl);
+        if (!res.ok) throw new Error('ASSET_FETCH_FAILED');
+        if (assetKind === 'glb') {
+          const rawBuf = await res.arrayBuffer();
+          if (rawBuf.byteLength > MAX_ASSET_BYTES) throw new Error('ASSET_TOO_LARGE');
+          const draco = await loadDracoDecoder().catch(() => null);
+          // Guardrail (a): ALWAYS clone cached/reusable buffers with .slice(0) before Transferable postMessage
+          const bufCopy = rawBuf.slice(0);
+          const wasmCopy = draco?.dracoWasm ? draco.dracoWasm.slice(0) : null;
+          const transfer = wasmCopy ? [bufCopy, wasmCopy] : [bufCopy];
+          frame.contentWindow?.postMessage({
+            type: '3pstem:sandbox:asset',
+            token: activeToken,
+            assetKind: 'glb',
+            buffer: bufCopy,
+            dracoJs: draco?.dracoJs || null,
+            dracoWasm: wasmCopy,
+            annotations: spec.annotations || {},
+            meta: spec.meta || {}
+          }, '*', transfer);
+        } else {
+          const text = await res.text();
+          if (text.length > MAX_ASSET_TEXT) throw new Error('ASSET_TOO_LARGE');
+          frame.contentWindow?.postMessage({
+            type: '3pstem:sandbox:asset',
+            token: activeToken,
+            assetKind,
+            text,
+            annotations: spec.annotations || {},
+            meta: spec.meta || {}
+          }, '*');
+        }
+      } catch (err) {
+        if (!disposed && !crashed && typeof options.onAssetError === 'function') {
+          options.onAssetError(err);
+        }
+      }
+    }
 
     const codeDrawer = document.createElement('pre');
     codeDrawer.className = 'sandbox-code';
@@ -121,6 +222,7 @@
       if (disposed || crashed) return;
       crashed = true;
       ready = false;
+      hideLoading();
       stopWatchdog();
       try {
         frame.src = 'about:blank';
@@ -204,6 +306,7 @@
       pushRender = next.pushRender;
       attachListener(frame);
       layout.replaceChildren(frame);
+      startLoadingTimer();
       fitFrame();
       startWatchdog();
     }
@@ -218,15 +321,20 @@
       if (msg.type === '3pstem:sandbox:ready') {
         ready = true;
         pushRender();
+        pushAssetIfNeeded();
+        hideLoading();
         startWatchdog();
       } else if (msg.token !== activeToken) {
         return;
       } else if (msg.type === '3pstem:sandbox:height') {
         const clamped = clampHeight(msg.height);
+        hideLoading();
         if (clamped !== null) {
           contentHeight = clamped;
           fitFrame();
         }
+      } else if (msg.type === '3pstem:sandbox:atlas-result') {
+        if (typeof options.onAtlasResult === 'function') options.onAtlasResult(msg.result);
       } else if (msg.type === '3pstem:sandbox:pong' && msg.seq === awaitingSeq) {
         awaitingSeq = null;
         if (pongTimer) {
@@ -251,6 +359,7 @@
     function dispose() {
       if (disposed) return;
       disposed = true;
+      hideLoading();
       stopWatchdog();
       releaseWidget();
       stageSize.disconnect();

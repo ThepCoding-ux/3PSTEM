@@ -343,15 +343,17 @@
     }
   ];
 
+  const merged = host.StemTemplates3D?.TEMPLATES ? [...host.StemTemplates3D.TEMPLATES, ...LABS] : LABS;
+
   function forSubject(subjectId) {
-    return subjectId ? LABS.filter(item => item.subject_id === subjectId) : LABS;
+    return subjectId ? merged.filter(item => item.subject_id === subjectId) : merged;
   }
 
   function forChapter(chapterId) {
-    return chapterId ? LABS.filter(item => item.chapter_id === chapterId) : [];
+    return chapterId ? merged.filter(item => item.chapter_id === chapterId) : [];
   }
 
-  const api = { LABS, forSubject, forChapter };
+  const api = { LABS: merged, forSubject, forChapter };
   host.StemStarterLabs = api;
   if (typeof module !== 'undefined' && module.exports) module.exports = api;
 })(typeof globalThis !== 'undefined' ? globalThis : window);

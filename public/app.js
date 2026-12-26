@@ -824,8 +824,16 @@ function displayGlobalLab(container) {
 
   const head = node('div', '', 'tools');
   head.append(node('h2', 'ห้องทดลองรวมทุกวิชา'));
+  if (window.StemResourceStudio) {
+    head.append(button('+ เพิ่ม Resource', () => window.StemResourceStudio.openAddResourceModal(state.target, () => displayGlobalLab(container)), 'primary'));
+  }
   if (typeof openImport === 'function') {
     head.append(button('+ นำเข้า Lab จากไฟล์ HTML', () => openImport({ kind: 'diagram' })));
+  }
+
+  const registryHost = node('div', '', '');
+  if (window.StemResourceStudio) {
+    window.StemResourceStudio.renderRegistrySection(registryHost, { title: 'คลัง Resource 3D, โมเลกุล, เว็บภายนอก & Notion' });
   }
 
   const switcher = node('div', '', 'lab-switcher-bar');
@@ -868,7 +876,7 @@ function displayGlobalLab(container) {
       meta.append(node('span', lab.chapter_id, 'pill-tag is-subtle'), node('span', lab.question_title, 'hint'));
       card.append(meta);
     }
-    StemDiagrams.append(card, lab, { revealed: true, eager: true, viewport: true });
+    StemDiagrams.append(card, lab, { revealed: true, eager: !lab.builtin_3d, viewport: true });
     return card;
   };
   if (window.StemLoader?.mountChunkedList) {
@@ -883,7 +891,7 @@ function displayGlobalLab(container) {
     for (const lab of labs) labGrid.append(renderLabCard(lab));
   }
 
-  container.replaceChildren(head, switcher, filterBar, labGrid);
+  container.replaceChildren(head, registryHost, switcher, filterBar, labGrid);
 }
 
 async function displayQuestions(container, generation, before = '', signal = undefined) {

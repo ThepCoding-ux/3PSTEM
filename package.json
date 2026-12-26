@@ -9,6 +9,7 @@
     "test": "node --test test/*.test.js"
   },
   "dependencies": {
+    "3dmol": "^3.0.0",
     "cookie-parser": "^1.4.7",
     "express": "^4.21.2",
     "function-plot": "^1.25.2",

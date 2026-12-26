@@ -72,10 +72,17 @@
     container.replaceChildren(chart);
   }
 
+  const embedPatterns = {
+    phet: /^\/sims\/html\/[a-z0-9-]+\/latest\/[a-z0-9_.-]+\.html$/i,
+    geogebra: /^\/(?:material\/iframe\/id\/[a-z0-9]+(?:\/[a-z0-9/-]*)?|m\/[a-z0-9]+)$/i,
+    desmos: /^\/calculator(?:\/[a-z0-9]+)?$/i
+  };
+
   function verifiedEmbed(kind, value) {
     try {
       const url = new URL(value);
-      return url.protocol === 'https:' && url.host === sources[kind] && !url.username && !url.password ? url.href : null;
+      if (url.protocol !== 'https:' || url.host !== sources[kind] || url.username || url.password) return null;
+      return embedPatterns[kind]?.test(url.pathname) ? url.href : null;
     } catch { return null; }
   }
 
@@ -230,6 +237,7 @@
   }
 
   function openFullscreenLab(renderer, spec, context) {
+    host.StemResourceStudio?.releaseActiveStage?.();
     const dialog = document.createElement('dialog');
     dialog.className = 'hub-dialog is-fullscreen';
     const head = document.createElement('div');
@@ -392,7 +400,7 @@
       }
     }
 
-    if (['threejs', '3d', 'surface_3d', 'graph_2d', 'optics_wave', 'pathway_canvas', 'circuit_sim', 'jsxgraph', 'function_plot', 'interactive_html'].includes(renderer)) {
+    if (['threejs', '3d', 'surface_3d', 'graph_2d', 'optics_wave', 'pathway_canvas', 'circuit_sim', 'jsxgraph', 'function_plot', 'interactive_html', 'phet', 'geogebra', 'desmos'].includes(renderer)) {
       const fsBtn = document.createElement('button');
       fsBtn.type = 'button';
       fsBtn.className = 'btn-quiet';
@@ -402,6 +410,22 @@
         openFullscreenLab(renderer, spec, options.fullscreenContext);
       });
       actions.append(fsBtn);
+    }
+    const chapterId = item.chapter_id || options.chapterId || '';
+    const subjectId = item.subject_id || options.subjectId || '';
+    if (chapterId && !options.hidePracticeCta) {
+      const ctaBtn = document.createElement('button');
+      ctaBtn.type = 'button';
+      ctaBtn.className = 'btn-quiet';
+      ctaBtn.textContent = 'ลองฝึกโจทย์บทนี้ทันที';
+      ctaBtn.addEventListener('click', () => {
+        if (typeof host.__startStemPractice === 'function') {
+          host.__startStemPractice({ subject_id: subjectId, chapter_id: chapterId, forceSplit: true });
+        } else {
+          host.StemStudyHome?.navigate?.('questions', { subject_id: subjectId, chapter_id: chapterId });
+        }
+      });
+      actions.append(ctaBtn);
     }
 
     head.append(titleWrap, actions);
@@ -435,6 +459,35 @@
       });
       gate.append(p, revealBtn);
       target.append(gate);
+      return frame;
+    }
+
+    if (item.builtin_3d === true && options.inline !== true && options.eager !== true) {
+      const renderLazy3DGate = () => {
+        const gate = document.createElement('div');
+        gate.className = 'diagram-hint-gate';
+        const p = document.createElement('p');
+        p.className = 'hint';
+        p.textContent = spec.summary || 'กดเพื่อเปิดแบบจำลอง 3 มิติ (จะปิดฉาก 3 มิติที่เปิดค้างอยู่อัตโนมัติเพื่อประหยัด WebGL context)';
+        const launchBtn = document.createElement('button');
+        launchBtn.type = 'button';
+        launchBtn.className = 'primary';
+        launchBtn.innerHTML = `${icon('play', 14)}<span>เปิดเล่น 3D</span>`;
+        launchBtn.addEventListener('click', () => {
+          options.onOpen?.();
+          const resetToGate = () => {
+            if (instance?.dispose) instance.dispose();
+            else instance?.destroy?.();
+            instance = null;
+            if (!disposed) renderLazy3DGate();
+          };
+          host.StemResourceStudio?.acquireActiveStage?.(resetToGate);
+          mount(target, { ...options, eager: true });
+        });
+        gate.append(p, launchBtn);
+        target.replaceChildren(gate);
+      };
+      renderLazy3DGate();
       return frame;
     }
 
