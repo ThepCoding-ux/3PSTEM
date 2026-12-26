@@ -1,6 +1,21 @@
 (function (host) {
+  const MIN_HEIGHT = 48;
+  const MAX_HEIGHT = 2400;
   const icon = (name, size = 15) => (host.StemIcons ? host.StemIcons.svg(name, size) : '');
   const currentTheme = () => (document.documentElement.dataset.theme === 'cream' ? 'cream' : 'dark');
+
+  function makeToken() {
+    if (typeof crypto !== 'undefined' && typeof crypto.randomUUID === 'function') {
+      return crypto.randomUUID();
+    }
+    return 'tok_' + Math.random().toString(36).slice(2) + Date.now().toString(36);
+  }
+
+  function clampHeight(raw) {
+    const h = Math.round(Number(raw));
+    if (!Number.isFinite(h)) return null;
+    return Math.max(MIN_HEIGHT, Math.min(MAX_HEIGHT, h));
+  }
 
   function makeButton(iconName, label, onClick, cls = 'btn-quiet') {
     const btn = document.createElement('button');
@@ -19,7 +34,8 @@
     frame.loading = 'lazy';
     frame.title = spec.title || 'Interactive AI Widget';
     frame.src = '/widget-sandbox.html';
-    frame.style.height = (Number.isInteger(spec.height) ? spec.height : initialHeight) + 'px';
+    const safeInit = Number.isInteger(spec.height) ? (clampHeight(spec.height) || initialHeight) : initialHeight;
+    frame.style.height = safeInit + 'px';
 
     const pushRender = () => {
       try {
@@ -37,7 +53,10 @@
   }
 
   function mount(container, spec, options = {}) {
-    const token = crypto.randomUUID();
+    const pingIntervalMs = Number.isFinite(options.pingIntervalMs) ? Math.max(10, options.pingIntervalMs) : 5000;
+    const pongTimeoutMs = Number.isFinite(options.pongTimeoutMs) ? Math.max(10, options.pongTimeoutMs) : 4000;
+
+    let activeToken = makeToken();
     const wrap = document.createElement('div');
     wrap.className = 'sandbox-runner';
 
@@ -76,15 +95,80 @@
     codeEl.textContent = String(spec.html || '');
     codeDrawer.append(codeEl);
 
-    let { frame, pushRender } = buildFrame(spec, token, 420);
+    let { frame, pushRender } = buildFrame(spec, activeToken, 420);
     let ready = false;
+    let disposed = false;
+    let crashed = false;
     let contentHeight = parseInt(frame.style.height, 10) || 420;
+    let pingTimer = null;
+    let pongTimer = null;
+    let pingSeq = 0;
+    let awaitingSeq = null;
+
+    function stopWatchdog() {
+      if (pingTimer) {
+        clearInterval(pingTimer);
+        pingTimer = null;
+      }
+      if (pongTimer) {
+        clearTimeout(pongTimer);
+        pongTimer = null;
+      }
+      awaitingSeq = null;
+    }
+
+    function terminateAndShowRecovery() {
+      if (disposed || crashed) return;
+      crashed = true;
+      ready = false;
+      stopWatchdog();
+      try {
+        frame.src = 'about:blank';
+        frame.remove();
+      } catch {}
+
+      const card = document.createElement('div');
+      card.className = 'sandbox-recovery';
+      card.setAttribute('role', 'alert');
+      const msg = document.createElement('p');
+      msg.className = 'hint';
+      msg.textContent = 'วิดเจ็ตหยุดตอบสนองชั่วคราว (อาจเกิดการคำนวณค้าง) ระบบตัดการทำงานเพื่อความปลอดภัยแล้ว';
+      const retryBtn = makeButton('rotateCcw', 'รีโหลดวิดเจ็ต', () => reloadFrame());
+      card.append(msg, retryBtn);
+      layout.replaceChildren(card);
+    }
+
+    function sendPing() {
+      if (disposed || crashed || !ready || document.hidden) return;
+      if (awaitingSeq !== null) return;
+      pingSeq += 1;
+      const currentSeq = pingSeq;
+      awaitingSeq = currentSeq;
+      try {
+        frame.contentWindow?.postMessage({ type: '3pstem:sandbox:ping', token: activeToken, seq: currentSeq }, '*');
+      } catch {
+        terminateAndShowRecovery();
+        return;
+      }
+      pongTimer = setTimeout(() => {
+        if (awaitingSeq === currentSeq) {
+          terminateAndShowRecovery();
+        }
+      }, pongTimeoutMs);
+    }
+
+    function startWatchdog() {
+      stopWatchdog();
+      if (disposed || crashed) return;
+      pingTimer = setInterval(sendPing, pingIntervalMs);
+    }
+
     function fitFrame() {
       const available = stage.clientWidth;
       if (!available) return;
       // Give authored widgets space for their controls and graph labels before scaling the frame.
       const layoutWidth = Math.max(720, available);
-      const scale = Math.max(.75, available / layoutWidth);
+      const scale = Math.max(0.75, available / layoutWidth);
       layout.style.width = layoutWidth + 'px';
       layout.style.height = contentHeight + 'px';
       layout.style.transform = 'scale(' + scale + ')';
@@ -92,66 +176,88 @@
       viewport.style.width = Math.ceil(layoutWidth * scale) + 'px';
       viewport.style.height = Math.ceil(contentHeight * scale) + 'px';
     }
+
     const stageSize = new ResizeObserver(fitFrame);
     const ac = new AbortController();
     const attachListener = target => {
       target.addEventListener('load', () => {
-        if (ready) pushRender();
+        if (ready && !crashed) pushRender();
       }, { signal: ac.signal });
     };
     attachListener(frame);
 
+    function releaseWidget() {
+      try {
+        frame.contentWindow?.postMessage({ type: '3pstem:sandbox:dispose', token: activeToken }, '*');
+      } catch {}
+    }
+
+    function reloadFrame() {
+      if (disposed) return;
+      releaseWidget();
+      stopWatchdog();
+      crashed = false;
+      ready = false;
+      activeToken = makeToken();
+      const next = buildFrame(spec, activeToken, parseInt(frame.style.height, 10) || 420);
+      frame = next.frame;
+      pushRender = next.pushRender;
+      attachListener(frame);
+      layout.replaceChildren(frame);
+      fitFrame();
+      startWatchdog();
+    }
+
     window.addEventListener('message', event => {
       if (!wrap.isConnected) {
-        ac.abort();
+        dispose();
         return;
       }
-      if (event.source !== frame.contentWindow || !event.data || typeof event.data !== 'object') return;
-      if (event.data.type === '3pstem:sandbox:ready') {
+      if (crashed || event.source !== frame.contentWindow || !event.data || typeof event.data !== 'object') return;
+      const msg = event.data;
+      if (msg.type === '3pstem:sandbox:ready') {
         ready = true;
         pushRender();
-      } else if (event.data.type === '3pstem:sandbox:height' && event.data.token === token) {
-        const h = Number(event.data.height);
-        if (Number.isFinite(h) && h >= 200 && h <= 920) {
-          contentHeight = h;
+        startWatchdog();
+      } else if (msg.token !== activeToken) {
+        return;
+      } else if (msg.type === '3pstem:sandbox:height') {
+        const clamped = clampHeight(msg.height);
+        if (clamped !== null) {
+          contentHeight = clamped;
           fitFrame();
+        }
+      } else if (msg.type === '3pstem:sandbox:pong' && msg.seq === awaitingSeq) {
+        awaitingSeq = null;
+        if (pongTimer) {
+          clearTimeout(pongTimer);
+          pongTimer = null;
         }
       }
     }, { signal: ac.signal });
 
     window.addEventListener('3pstem:theme-change', event => {
       if (!wrap.isConnected) {
-        ac.abort();
+        dispose();
         return;
       }
+      if (crashed) return;
       const theme = event.detail?.theme || currentTheme();
       try {
-        frame.contentWindow?.postMessage({ type: '3pstem:sandbox:theme', token, theme }, '*');
+        frame.contentWindow?.postMessage({ type: '3pstem:sandbox:theme', token: activeToken, theme }, '*');
       } catch {}
     }, { signal: ac.signal });
 
-    function releaseWidget() {
-      try { frame.contentWindow?.postMessage({type:'3pstem:sandbox:dispose',token},'*'); } catch {}
-    }
-    let disposed = false;
     function dispose() {
       if (disposed) return;
       disposed = true;
+      stopWatchdog();
       releaseWidget();
       stageSize.disconnect();
       ac.abort();
     }
 
-    const reloadBtn = makeButton('rotateCcw', 'โหลดใหม่', () => {
-      releaseWidget();
-      ready = false;
-      const next = buildFrame(spec, token, parseInt(frame.style.height, 10) || 420);
-      frame = next.frame;
-      pushRender = next.pushRender;
-      attachListener(frame);
-      layout.replaceChildren(frame);
-      fitFrame();
-    });
+    const reloadBtn = makeButton('rotateCcw', 'โหลดใหม่', reloadFrame);
 
     const codeBtn = makeButton('code', 'ดูโค้ด HTML', () => {
       codeDrawer.hidden = !codeDrawer.hidden;
@@ -198,8 +304,9 @@
     fitFrame();
 
     return {
-      dispose, destroy: dispose,
-      reload: () => { if (!disposed) pushRender(); }
+      dispose,
+      destroy: dispose,
+      reload: () => { if (!disposed) reloadFrame(); }
     };
   }
 

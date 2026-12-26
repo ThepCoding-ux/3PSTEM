@@ -95,6 +95,21 @@
   }
 
 
+  function resolveQpcerAutoState(scaffoldingMode) {
+    const allowed = ['LOW_FLOOR_WORKED', 'HIGH_CEILING_FADED_QPOCER', 'WIDE_WALLS_PF_CER', 'MASTERED_TRANSFER_FSRS'];
+    const mode = allowed.includes(scaffoldingMode) ? scaffoldingMode : 'LOW_FLOOR_WORKED';
+    const expanded = mode === 'LOW_FLOOR_WORKED' || mode === 'HIGH_CEILING_FADED_QPOCER';
+    return { mode, expanded };
+  }
+
+  function resolveQpcerDisplayState(scaffoldingMode, manualOverride) {
+    const auto = resolveQpcerAutoState(scaffoldingMode);
+    if (typeof manualOverride === 'boolean') {
+      return { mode: auto.mode, expanded: manualOverride, overridden: true };
+    }
+    return { mode: auto.mode, expanded: auto.expanded, overridden: false };
+  }
+
   function launchSet({
     set = {}, questions = [], api, requestOptions, message,
     onDone, onNextSet, forceSplit = false, practiceLab, openPrompt, openImport
@@ -133,13 +148,34 @@
     const langModes = new Map(); // q.id -> 'th' | 'en'
     const solLangModes = new Map(); // q.id -> 'th' | 'en'
     const chapterHubCache = new Map();
-    const uploadedProofs = new Map(); // q.id -> { file, dataUrl }
+    const uploadedProofs = new Map(); // q.id -> File
+    const writtenTexts = new Map(); // q.id -> string
     const crystallizedIds = new Set();
+    const bktMasteryByTopic = new Map();
+    const qpcerOverrides = new Map(); // q.id -> boolean
+    const readerSegStates = new Map(); // q.id -> boolean
+    const socraticDrafts = new Map(); // q.id -> string
+    let masteryLoaded = false;
     let activeLeftInstance = null;
     let sheetViewer = null;
     const clearSheet = () => { sheetViewer?.dispose(); sheetViewer = null; };
     let disposed = false;
     let lastRecordedQuestion = '';
+
+    // Non-blocking BKT mastery fetch to drive 5E-QPOCER scaffolding automatically
+    if (typeof api === 'function') {
+      Promise.resolve()
+        .then(() => fetch('/bff/learning/mastery', { credentials: 'same-origin' }))
+        .then(r => (r && r.ok ? r.json() : null))
+        .then(data => {
+          if (!data || !Array.isArray(data.items)) return;
+          for (const it of data.items) {
+            if (it?.topic_id) bktMasteryByTopic.set(String(it.topic_id), it);
+          }
+          masteryLoaded = true;
+        })
+        .catch(() => {});
+    }
 
     // HUD Bar
     const hud = el('header', 'fr-hud');
@@ -261,6 +297,7 @@
 
     const cleanup = () => {
       disposed = true;
+      host.StemThaiReader?.stopSpeaking?.();
       clearSheet();
       if (timerId) clearInterval(timerId);
       timerId = null;
@@ -657,7 +694,12 @@
       trQuestionBtn.type = 'button';
 
       const trStatus = el('span', 'hint');
-      solveTopBar.append(trQuestionBtn, trStatus);
+      const segBtn = el('button', 'chip-btn', 'แบ่งคำไทยอ่านง่าย');
+      segBtn.type = 'button';
+      segBtn.setAttribute('aria-pressed', String(Boolean(readerSegStates.get(q.id))));
+      const speakBtn = el('button', 'chip-btn', 'อ่านโจทย์ (th-TH)');
+      speakBtn.type = 'button';
+      solveTopBar.append(trQuestionBtn, segBtn, speakBtn, trStatus);
 
       const stemDiv = el('div', 'fr-stem');
       const answerBox = el('div', 'fr-answer-box');
@@ -694,7 +736,39 @@
 
         if (isDrawn(q)) {
           const uploadWrap = el('div', 'fr-freehand-box');
-          uploadWrap.append(el('p', 'hint', 'เขียนแสดงวิธีทำบนกระดานฝั่งซ้าย หรือแนบภาพ/PDF ลายมือของข้อนี้:'));
+          uploadWrap.append(el('p', 'hint', 'พิมพ์คำตอบ/แสดงวิธีทำ หรือเขียนบนกระดานฝั่งซ้าย หรือแนบภาพ/PDF ลายมือของข้อนี้:'));
+
+          const textInput = document.createElement('textarea');
+          textInput.className = 'fr-written-textarea';
+          textInput.rows = 4;
+          textInput.setAttribute('aria-label', 'พิมพ์คำตอบหรือแสดงวิธีทำ ข้อ ' + (qIdx + 1));
+          textInput.placeholder = runnerMode === 'practice'
+            ? 'พิมพ์คำตอบ แนวคิด หรือวิธีทำ... (กด Enter ขึ้นบรรทัดใหม่ · กด Ctrl/Cmd+Enter เพื่อตรวจ)'
+            : 'พิมพ์คำตอบ แนวคิด หรือแสดงวิธีทำ... (กด Enter ขึ้นบรรทัดใหม่)';
+          textInput.value = writtenTexts.get(q.id) || '';
+          textInput.addEventListener('input', () => {
+            const v = textInput.value.trim();
+            if (v) {
+              writtenTexts.set(q.id, textInput.value);
+              answers.set(q.id, v);
+            } else {
+              writtenTexts.delete(q.id);
+              if (uploadedProofs.has(q.id)) answers.set(q.id, '__file__');
+              else if (scratches.get(q.id)?.ctrl?.hasInk()) answers.set(q.id, '__canvas__');
+              else answers.delete(q.id);
+            }
+            syncBottomActions();
+            renderPalette();
+          });
+          textInput.addEventListener('keydown', e => {
+            if (!e || e.isComposing || e.keyCode === 229) return;
+            // Multi-line textarea: bare Enter inserts newline; only Ctrl/Cmd+Enter submits in practice mode
+            if (e.key === 'Enter' && (e.ctrlKey || e.metaKey) && runnerMode === 'practice' && !results.has(q.id)) {
+              e.preventDefault();
+              handleCenterAction();
+            }
+          });
+          lockedInputs.push(textInput);
 
           const openPadBtn = el('button', 'chip-btn', 'เปิดกระดานเขียนวิธีทำฝั่งซ้าย');
           openPadBtn.type = 'button';
@@ -709,12 +783,13 @@
             const f = fileInput.files?.[0];
             if (!f) return;
             uploadedProofs.set(q.id, f);
-            answers.set(q.id, '__file__');
+            if (!writtenTexts.get(q.id)?.trim()) answers.set(q.id, '__file__');
             fileStatus.textContent = `แนบไฟล์แล้ว: ${f.name}`;
             syncBottomActions();
             renderPalette();
           });
-          uploadWrap.append(openPadBtn, fileInput, fileStatus);
+          lockedInputs.push(fileInput);
+          uploadWrap.append(textInput, openPadBtn, fileInput, fileStatus);
 
           if (runnerMode === 'practice' && !q.has_rubric) {
             const sgRow = el('div', 'tools fr-selfgrade-row');
@@ -734,20 +809,26 @@
           answerBox.append(uploadWrap);
 
           readValue = async () => {
-            if (uploadedProofs.has(q.id)) return { file: uploadedProofs.get(q.id), input_source: 'file_upload' };
+            const text = String(writtenTexts.get(q.id) || '').trim();
+            const file = uploadedProofs.get(q.id) || null;
             const sc = scratches.get(q.id);
+            let canvasPart = null;
             if (sc?.simCtrl?.hasWork()) {
-              return { input_source: 'canvas_draw', request_id: `fr-${Date.now()}-${q.id}`, ...sc.simCtrl.exportSubmission() };
-            }
-            if (sc?.ctrl?.hasInk()) {
-              return {
+              canvasPart = { input_source: 'canvas_draw', request_id: `fr-${Date.now()}-${q.id}`, ...sc.simCtrl.exportSubmission() };
+            } else if (sc?.ctrl?.hasInk()) {
+              canvasPart = {
                 input_source: 'canvas_draw',
                 request_id: `fr-${Date.now()}-${q.id}`,
                 png_data_url: await sc.ctrl.toDataURL(),
                 structured_json: sc.ctrl.exportTelemetry()
               };
             }
-            return null;
+            if (!text && !file && !canvasPart) return null;
+            return {
+              ...(canvasPart || {}),
+              ...(file ? { file, input_source: canvasPart ? canvasPart.input_source : 'file_upload' } : {}),
+              ...(text ? { text } : {})
+            };
           };
           return;
         }
@@ -855,7 +936,10 @@
             syncBottomActions(); renderPalette();
           });
           inp.addEventListener('keydown', e => {
-            if (e.key === 'Enter' && runnerMode === 'practice' && !results.has(q.id)) {
+            if (!e || e.isComposing || e.keyCode === 229) return;
+            const tag = String(e.target?.tagName || '').toLowerCase();
+            if (tag === 'textarea') return;
+            if (e.key === 'Enter' && !e.shiftKey && runnerMode === 'practice' && !results.has(q.id)) {
               e.preventDefault();
               handleCenterAction();
             }
@@ -898,6 +982,132 @@
       renderStemText();
       renderAnswerWidget();
       paneSolve.append(solveTopBar, stemDiv, answerBox, feedbackBox);
+
+      // Phase 3: Thai Reader Assist handlers (DOM Text Node safe, skips .katex/code/pre/svg)
+      segBtn.addEventListener('click', () => {
+        const next = !Boolean(readerSegStates.get(q.id));
+        readerSegStates.set(q.id, next);
+        segBtn.setAttribute('aria-pressed', String(next));
+        if (host.StemThaiReader?.segmentThaiElement) {
+          host.StemThaiReader.segmentThaiElement(stemDiv, { enabled: next });
+        }
+      });
+      speakBtn.addEventListener('click', () => {
+        if (!host.StemThaiReader?.speakThai) {
+          trStatus.textContent = 'เบราว์เซอร์ไม่รองรับตัวช่วยอ่านออกเสียง';
+          return;
+        }
+        const raw = (langModes.get(q.id) === 'th' && q.translation?.content_th) ? q.translation.content_th : q.content;
+        const out = host.StemThaiReader.speakThai(raw || '', { lang: 'th-TH' });
+        trStatus.textContent = out.ok ? 'กำลังอ่านโจทย์ภาษาไทย (th-TH)' : 'อุปกรณ์นี้ไม่รองรับการอ่านออกเสียงภาษาไทย';
+      });
+
+      // Phase 3: BKT-Driven 5E-QPOCER Scaffolding Bar (auto-adapts, manual toggle supported)
+      const topicKey = String(q.syllabus_topic_id || q.obsidian_topic_id || q.stem_subtopic_id || q.stem_chapter_id || q.subject || '');
+      const getScaffoldingMode = () => bktMasteryByTopic.get(topicKey)?.scaffolding_mode || null;
+      const qpcerBar = el('div', 'fr-qpcer-bar');
+      const qpcerToggle = el('button', 'chip-btn', 'โครงคิด 5E-QPOCER');
+      qpcerToggle.type = 'button';
+      const qpcerModeHint = el('span', 'hint');
+      const qpcerBody = el('div', 'callout fr-qpcer-body');
+      const qpcerSteps = el('ul', 'fr-qpcer-list');
+      for (const line of [
+        'Question: โจทย์ต้องการหาปริมาณหรือพิสูจน์อะไร',
+        'Predict: คาดการณ์แนวโน้มคำตอบหรือหน่วยก่อนคำนวณ',
+        'Observe: ระบุข้อมูล/เงื่อนไขที่โจทย์กำหนดให้ครบ',
+        'Claim: เลือกสูตรหรือหลักการที่เชื่อมโยงข้อมูลได้',
+        'Evidence: แทนค่าพร้อมตรวจหน่วยและเครื่องหมาย',
+        'Reasoning: ตรวจความสมเหตุสมผลของผลลัพธ์อีกครั้ง'
+      ]) {
+        qpcerSteps.append(el('li', '', line));
+      }
+      qpcerBody.append(qpcerSteps);
+      const syncQpcer = () => {
+        const state = resolveQpcerDisplayState(getScaffoldingMode(), qpcerOverrides.get(q.id));
+        qpcerToggle.setAttribute('aria-pressed', String(state.expanded));
+        qpcerBody.hidden = !state.expanded;
+        qpcerModeHint.textContent = masteryLoaded
+          ? 'ระดับ BKT: ' + state.mode
+          : 'ระดับเริ่มต้น: ' + state.mode;
+      };
+      qpcerToggle.addEventListener('click', () => {
+        const cur = resolveQpcerDisplayState(getScaffoldingMode(), qpcerOverrides.get(q.id));
+        qpcerOverrides.set(q.id, !cur.expanded);
+        syncQpcer();
+      });
+      syncQpcer();
+      qpcerBar.append(qpcerToggle, qpcerModeHint);
+
+      // Phase 3: Brain-First Socratic Tutor Drawer (locked until >= 15 chars or canvas ink)
+      const socBox = el('section', 'fr-socratic-box');
+      const socHead = el('div', 'tools');
+      socHead.append(el('strong', '', 'ติวเตอร์ Socratic (Brain-First)'));
+      const socHint = el('span', 'hint', '0/15 ตัวอักษร หรือวาดบนกระดานก่อนขอคำชี้แนะ');
+      const socDraft = document.createElement('textarea');
+      socDraft.className = 'fr-written-textarea';
+      socDraft.rows = 2;
+      socDraft.setAttribute('aria-label', 'เขียนแนวคิดเริ่มต้นของคุณ ข้อ ' + (qIdx + 1));
+      socDraft.placeholder = 'ลองเขียนแนวคิดหรือสมการที่จะใช้ (อย่างน้อย 15 ตัวอักษร) หรือวาดวิธีทำบนกระดานฝั่งซ้าย...';
+      socDraft.value = socraticDrafts.get(q.id) || '';
+      const socBtn = el('button', 'chip-btn', 'ขอคำชี้แนะ 1 ก้าว (Socratic)');
+      socBtn.type = 'button';
+      const socOut = el('div', 'callout fr-socratic-reply');
+      socOut.hidden = true;
+      const syncSocGate = () => {
+        const len = socDraft.value.trim().length;
+        const hasInk = Boolean(scratches.get(q.id)?.ctrl?.hasInk?.());
+        socHint.textContent = hasInk
+          ? 'ตรวจพบหมึกบนกระดานแล้ว พร้อมขอคำชี้แนะได้'
+          : len + '/15 ตัวอักษร หรือวาดบนกระดานก่อนขอคำชี้แนะ';
+        socBtn.disabled = len < 15 && !hasInk;
+      };
+      socDraft.addEventListener('input', () => {
+        socraticDrafts.set(q.id, socDraft.value);
+        syncSocGate();
+      });
+      socBtn.addEventListener('click', async () => {
+        const draftVal = socDraft.value.trim();
+        const hasInk = Boolean(scratches.get(q.id)?.ctrl?.hasInk?.());
+        if (draftVal.length < 15 && !hasInk) {
+          syncSocGate();
+          return;
+        }
+        socBtn.disabled = true;
+        try {
+          const resp = await fetch('/bff/socratic-turn', {
+            method: 'POST',
+            credentials: 'same-origin',
+            headers: { 'Content-Type': 'application/json' },
+            body: JSON.stringify({
+              question_id: q.id,
+              brain_first_draft: draftVal,
+              has_canvas_ink: hasInk
+            })
+          });
+          const data = await resp.json().catch(() => ({}));
+          if (!resp.ok || !data.ok) {
+            socOut.hidden = false;
+            socOut.textContent = data.message || data.error || 'ไม่สามารถเรียกผู้ช่วย Socratic ได้ในขณะนี้';
+            return;
+          }
+          const badge = el('div', 'hint', data.ai_transparency_badge?.label_th || 'ผู้ช่วย AI แบบ Socratic (1 ก้าว ไม่เฉลยเต็ม)');
+          const fUp = el('p', '', 'Feed Up: ' + (data.feed_up || ''));
+          const fBack = el('p', '', 'Feed Back: ' + (data.feed_back || ''));
+          const fFwd = el('p', '', 'Feed Forward: ' + (data.feed_forward_question || ''));
+          socOut.replaceChildren(badge, fUp, fBack, fFwd);
+          socOut.hidden = false;
+        } catch (err) {
+          socOut.hidden = false;
+          socOut.textContent = err?.message || 'เชื่อมต่อผู้ช่วย Socratic ไม่สำเร็จ';
+        } finally {
+          syncSocGate();
+        }
+      });
+      syncSocGate();
+      socHead.append(socBtn, socHint);
+      socBox.append(socHead, socDraft, socOut);
+
+      paneSolve.append(qpcerBar, qpcerBody, socBox);
 
       // ---- TAB 2: NOTES & SOLUTION (Lazy Chapter Hub + Stage-2 Solution Translation) ----
       async function refreshNotesAndSolutionPane() {
@@ -1414,7 +1624,7 @@
         const val = await w.readValue();
         const tSec = timings.get(q.id) || 0;
         if (w.isDrawn) {
-          if (q.has_rubric && val && val.file instanceof File) {
+          if (q.has_rubric && val && val.file instanceof File && !val.text && !val.png_data_url) {
             const nonce = `fr-${Date.now()}-${q.id}`;
             const subRes = await api(`/questions/${q.id}/freehand?input_source=file_upload`, {
               method: 'POST',
@@ -1423,13 +1633,37 @@
             });
             results.set(q.id, { status: subRes.submission?.status || 'pending', submission_id: subRes.submission?.id });
             paintQuestionFeedback(q, results.get(q.id));
-          } else if (q.has_rubric && val && typeof val === 'object' && val.png_data_url) {
+          } else if (q.has_rubric && val && typeof val === 'object' && val.png_data_url && !val.text) {
             const subRes = await api(`/questions/${q.id}/interactive-submit`, requestOptions('POST', val));
             results.set(q.id, { status: subRes.submission?.status || 'pending', submission_id: subRes.submission?.id });
             paintQuestionFeedback(q, results.get(q.id));
-          } else if (scratches.get(q.id)?.ctrl?.hasInk()) {
-            await submitCanvasFor4Step(q);
-            return;
+          } else if (val?.text || val?.file || val?.png_data_url || scratches.get(q.id)?.ctrl?.hasInk()) {
+            const attachments = [];
+            if (val?.file) {
+              const rawUrl = await new Promise((resolve, reject) => {
+                const reader = new FileReader();
+                reader.onload = () => resolve(String(reader.result || ''));
+                reader.onerror = () => reject(reader.error);
+                reader.readAsDataURL(val.file);
+              });
+              const compressed = rawUrl.startsWith('data:image/')
+                ? await compressStemCanvasDataUrl(rawUrl, { maxDim: 1600, quality: 0.82 })
+                : { mime_type: val.file.type || 'application/octet-stream', base64_or_url: rawUrl };
+              attachments.push({ ...compressed, source: 'file_upload' });
+            }
+            const canvasUrl = val?.png_data_url || (scratches.get(q.id)?.ctrl?.hasInk() ? await scratches.get(q.id).ctrl.toDataURL() : '');
+            if (canvasUrl) {
+              const compressedCanvas = await compressStemCanvasDataUrl(canvasUrl, { maxDim: 1600, quality: 0.82 });
+              attachments.push({ ...compressedCanvas, source: 'canvas' });
+            }
+            const res = await api(`/questions/${q.id}/check`, requestOptions('POST', {
+              answer: val?.text || '',
+              time_spent_sec: tSec,
+              ...(attachments.length ? { attachments, force_ai: true } : (opts?.forceAi ? { force_ai: true } : {}))
+            }));
+            results.set(q.id, toRunnerGradeResult(q, res));
+            paintQuestionFeedback(q, results.get(q.id));
+            onDone?.();
           } else {
             const res = await api(`/questions/${q.id}/self-grade`, requestOptions('POST', { verdict: 'reveal_only', time_spent_sec: tSec }));
             results.set(q.id, { status: 'reveal_only', correct_answer: res.correct_answer, explanation: res.explanation, explanation_th: res.explanation_th, solution_diagrams: res.solution_diagrams });
@@ -1497,46 +1731,86 @@
           }
           examSnapshot = snapshot;
         }
+
+        const batchItems = [];
+        const batchQuestions = [];
+
         for (const q of questions) {
           if (results.has(q.id)) continue;
           const { val, ink, isDrawn, tSec } = examSnapshot.get(q.id);
-          if (q.has_rubric && val?.file instanceof File && !ink) {
+          if (q.has_rubric && val?.file instanceof File && !ink && !val?.text) {
             const subRes = await api(`/questions/${q.id}/freehand?input_source=file_upload`, {
               method: 'POST',
               headers: { 'content-type': 'application/octet-stream', 'x-stem-request-id': `fr-exam-${set.id || examRequestId}-${q.id}` },
               body: val.file
             });
             results.set(q.id, { status: subRes.submission?.status || 'pending', submission_id: subRes.submission?.id });
-          } else if (isDrawn && val?.png_data_url && q.has_rubric) {
+          } else if (isDrawn && val?.png_data_url && q.has_rubric && !val?.text) {
             const subRes = await api(`/questions/${q.id}/interactive-submit`, requestOptions('POST', val));
             results.set(q.id, { status: subRes.submission?.status || 'pending', submission_id: subRes.submission?.id });
-          } else if (val?.file || val?.png_data_url || val?.structured_json || ink || (!isDrawn && val != null && val !== '' && (typeof val !== 'object' || Object.keys(val).length))) {
+          } else {
             const attachments = [];
             if (val?.file) {
               const data = await new Promise((resolve, reject) => {
                 const reader = new FileReader();
-                reader.onload = () => resolve(reader.result);
+                reader.onload = () => resolve(String(reader.result || ''));
                 reader.onerror = () => reject(reader.error);
                 reader.readAsDataURL(val.file);
               });
-              attachments.push({ mime_type: val.file.type || 'application/octet-stream', base64_or_url: data, source: 'file_upload' });
+              const image = data.startsWith('data:image/')
+                ? await compressStemCanvasDataUrl(data)
+                : { mime_type: val.file.type || 'application/octet-stream', base64_or_url: data };
+              attachments.push({ ...image, source: 'file_upload' });
             }
             if (val?.png_data_url || ink) {
               const image = await compressStemCanvasDataUrl(val?.png_data_url || ink);
               attachments.push({ ...image, source: 'canvas' });
             }
-            const res = await api(`/questions/${q.id}/check`, requestOptions('POST', {
-              answer: isDrawn ? '' : val ?? '',
+            const answerPayload = isDrawn
+              ? (val?.text || '')
+              : (val ?? '');
+            batchItems.push({
+              question_id: q.id,
+              answer: answerPayload,
               time_spent_sec: tSec,
               ...(attachments.length ? { attachments, force_ai: true } : val?.structured_json ? { force_ai: true } : {}),
               ...(val?.structured_json ? { structured_json: val.structured_json } : {})
-            }));
-            results.set(q.id, toRunnerGradeResult(q, res));
-          } else {
-            const res = await api(`/questions/${q.id}/self-grade`, requestOptions('POST', { verdict: 'reveal_only', time_spent_sec: tSec }));
-            results.set(q.id, { status: 'unanswered', correct_answer: res.correct_answer, explanation: res.explanation, explanation_th: res.explanation_th, solution_diagrams: res.solution_diagrams });
+            });
+            batchQuestions.push(q);
           }
         }
+
+        if (batchItems.length > 0) {
+          const batchRes = await api('/sets/submit-batch', requestOptions('POST', {
+            mode: 'exam',
+            idempotency_key: `fr-batch-${set.id || examRequestId}`,
+            items: batchItems
+          }));
+          const byId = batchRes?.results || {};
+          for (const q of batchQuestions) {
+            const res = byId[String(q.id)];
+            if (!res) continue;
+            if (res.status === 'unanswered' || res.verdict === 'unanswered') {
+              results.set(q.id, {
+                status: 'unanswered',
+                verdict: 'unanswered',
+                is_correct: false,
+                score: 0,
+                error_tags: [],
+                error_tag_labels: [],
+                feedback_th: '',
+                rubric_steps: [],
+                correct_answer: res.correct_answer || q.answer || '',
+                explanation: res.explanation || '',
+                explanation_th: res.explanation_th || '',
+                solution_diagrams: res.solution_diagrams
+              });
+            } else {
+              results.set(q.id, toRunnerGradeResult(q, res));
+            }
+          }
+        }
+
         finished = true;
         clearInterval(timerId);
         onDone?.();
@@ -1624,7 +1898,13 @@
         const r = results.get(q.id) || {};
         const li = el('li', '');
         const meta = el('div', 'question-meta');
-        const stLabel = needsReview(r) || ['pending', 'grading'].includes(r.status) ? 'รอตรวจทาน' : (r.status === 'correct' || r.is_correct) ? 'ถูกต้อง' : (r.status === 'partial' ? 'ถูกบางส่วน' : 'ทบทวน');
+        const stLabel = needsReview(r) || ['pending', 'grading'].includes(r.status)
+          ? 'รอตรวจทาน'
+          : (r.status === 'correct' || r.is_correct)
+            ? 'ถูกต้อง'
+            : (r.status === 'partial' || r.verdict === 'partial'
+              ? `ถูกบางส่วน (${Math.round(Number(r.score ?? 0.5) * 100)}%)`
+              : 'ทบทวน');
         meta.append(el('span', 'pill-tag tabular-num', `ข้อที่ ${qIdx + 1}`), el('span', 'pill-tag is-subtle', stLabel));
         if (r.correct_answer) {
           const ansPill = el('span', 'pill-tag', '');
@@ -1634,6 +1914,37 @@
         const bDiv = el('div');
         bDiv.innerHTML = `<div>${renderRichBody(q.translation?.content_th || q.content, q.table_markdown)}</div>`;
         li.append(meta, bDiv);
+        const tagLabels = (Array.isArray(r.error_tag_labels) && r.error_tag_labels.length)
+          ? r.error_tag_labels
+          : (Array.isArray(r.error_tags) ? r.error_tags : []);
+        if (r.feedback_th || r.first_error_step || tagLabels.length || (Array.isArray(r.rubric_steps) && r.rubric_steps.length)) {
+          const g4Summary = el('div', 'fr-grade4-box');
+          if (r.feedback_th) {
+            const fbDiv = el('div', 'fr-explanation');
+            fbDiv.innerHTML = renderRichBody(r.feedback_th);
+            g4Summary.append(fbDiv);
+          }
+          if (r.first_error_step) {
+            const errDiv = el('div', 'fr-grade4-first-err');
+            errDiv.innerHTML = `<strong>จุดเริ่มพลาด:</strong> ${esc(r.first_error_step)}`;
+            g4Summary.append(errDiv);
+          }
+          if (tagLabels.length) {
+            const tagsDiv = el('div', 'fr-grade4-tags');
+            for (const t of tagLabels) tagsDiv.append(el('span', 'fr-grade4-tag', t));
+            g4Summary.append(tagsDiv);
+          }
+          if (Array.isArray(r.rubric_steps) && r.rubric_steps.length) {
+            const ul = el('ul', 'fr-grade4-rubric');
+            for (const st of r.rubric_steps) {
+              const stepLi = el('li', '');
+              stepLi.innerHTML = `<strong>${esc(st.step || 'ขั้นตอน')}:</strong> ${esc(st.note || st.status || '')}`;
+              ul.append(stepLi);
+            }
+            g4Summary.append(ul);
+          }
+          li.append(g4Summary);
+        }
         const solText = r.explanation_th || r.explanation;
         if (solText) {
           const det = document.createElement('details');
@@ -1706,6 +2017,7 @@
 
     function renderActive() {
       if (finished) return;
+      host.StemThaiReader?.stopSpeaking?.();
       const q = questions[idx];
       counterPill.textContent = `ข้อ ${idx + 1} / ${questions.length}`;
       const w = buildQuestionCard(q, idx);
@@ -2176,5 +2488,5 @@
   }
 
   host.StemFocusRunner = { launchSet, renderSetsHub, questionFormat };
-  Object.assign(host.StemFocusRunner, { figureUrl, needsReview, toRunnerGradeResult });
+  Object.assign(host.StemFocusRunner, { figureUrl, needsReview, toRunnerGradeResult, resolveQpcerAutoState, resolveQpcerDisplayState });
 })(window);

@@ -45,7 +45,7 @@
       font: 400 14px/1.6 system-ui, -apple-system, "IBM Plex Sans Thai", sans-serif;
       overflow-x: auto;
     }
-    #root { padding: 12px; min-height: 180px; }
+    #root { padding: 12px; min-height: 48px; }
     #sandbox-error {
       display: none;
       margin: 12px;
@@ -76,16 +76,37 @@
   <div id="sandbox-error" role="alert"></div>
   <script>
     (function () {
+      const TOKEN_RE = /^[a-zA-Z0-9_-]{12,128}$/;
+      const MAX_HTML_BYTES = 256 * 1024;
+      const MIN_HEIGHT = 48;
+      const MAX_HEIGHT = 2400;
+      const ALLOWED_LIBS = new Set(['katex', 'mermaid', 'function-plot', 'jsxgraph', 'three']);
+      const ALLOWED_THEMES = new Set(['dark', 'cream', 'light']);
+
       const root = document.getElementById('root');
       const errBox = document.getElementById('sandbox-error');
       const loadedScripts = new Map();
       const loadedStyles = new Set();
       let activeToken = '';
 
+      function clampHeight(raw) {
+        const n = Math.round(Number(raw) || 0);
+        return Math.max(MIN_HEIGHT, Math.min(MAX_HEIGHT, n));
+      }
+
+      function normalizeTheme(raw) {
+        const val = typeof raw === 'string' && ALLOWED_THEMES.has(raw) ? raw : 'dark';
+        return val === 'cream' || val === 'light' ? 'cream' : 'dark';
+      }
+
       function showError(msg) {
         if (!msg) return;
-        errBox.textContent = String(msg);
+        const text = String(msg);
+        errBox.textContent = text;
         errBox.classList.add('is-visible');
+        if (activeToken) {
+          window.parent.postMessage({ type: '3pstem:sandbox:error', token: activeToken, message: text }, '*');
+        }
         postHeight();
       }
 
@@ -105,7 +126,7 @@
       function postHeight() {
         if (!activeToken) return;
         const measured = Math.max(root.scrollHeight, root.offsetHeight) + (errBox.classList.contains('is-visible') ? errBox.offsetHeight + 24 : 0);
-        const height = Math.max(200, Math.min(900, Math.ceil(measured + 8)));
+        const height = clampHeight(measured + 8);
         window.parent.postMessage({ type: '3pstem:sandbox:height', token: activeToken, height }, '*');
       }
 
@@ -138,12 +159,13 @@
 
       async function ensureLibs(libs) {
         if (!Array.isArray(libs)) return;
-        if (libs.includes('katex')) {
+        const safeLibs = libs.filter(l => typeof l === 'string' && ALLOWED_LIBS.has(l));
+        if (safeLibs.includes('katex')) {
           loadStyle('/sandbox-libs/katex/katex.min.css');
           await loadScript('/sandbox-libs/katex/katex.min.js');
           await loadScript('/sandbox-libs/katex/contrib/mhchem.min.js').catch(() => {});
         }
-        if (libs.includes('jsxgraph')) {
+        if (safeLibs.includes('jsxgraph')) {
           loadStyle('/sandbox-libs/jsxgraph/jsxgraph.css');
           await loadScript('/sandbox-libs/jsxgraph/jsxgraphcore.js');
         }
@@ -159,19 +181,24 @@
         widgetActive = false;
         window.dispatchEvent(new Event('3pstem:dispose'));
       }
-      window.addEventListener('pagehide',disposeWidget);
+      window.addEventListener('pagehide', disposeWidget);
 
       async function renderWidget(payload) {
+        const incomingToken = typeof payload.token === 'string' ? payload.token : '';
+        if (!TOKEN_RE.test(incomingToken)) return;
+        if (activeToken && incomingToken !== activeToken) return;
+        if (typeof payload.html !== 'string' || payload.html.length > MAX_HTML_BYTES) return;
+
         disposeWidget();
-        activeToken = String(payload.token || '');
-        document.documentElement.dataset.theme = payload.theme === 'cream' ? 'cream' : 'dark';
+        activeToken = incomingToken;
+        document.documentElement.dataset.theme = normalizeTheme(payload.theme);
         clearError();
         document.querySelectorAll('[data-sandbox-user="1"]').forEach(el => el.remove());
         root.replaceChildren();
 
         await ensureLibs(payload.libs || []);
 
-        const parsed = new DOMParser().parseFromString(String(payload.html || ''), 'text/html');
+        const parsed = new DOMParser().parseFromString(payload.html, 'text/html');
         parsed.querySelectorAll('base, meta[http-equiv], iframe').forEach(el => el.remove());
 
         const scripts = [];
@@ -230,16 +257,22 @@
 
       window.addEventListener('message', event => {
         if (event.source !== window.parent || !event.data || typeof event.data !== 'object') return;
-        if (event.data.type === '3pstem:sandbox:dispose' && activeToken && event.data.token===activeToken) {
+        const msg = event.data;
+        if (msg.type === '3pstem:sandbox:render') {
+          renderWidget(msg).catch(err => showError(err && err.message ? err.message : err));
+          return;
+        }
+        if (!activeToken || msg.token !== activeToken) return;
+        if (msg.type === '3pstem:sandbox:dispose') {
           disposeWidget();
           return;
         }
-        if (event.data.type === '3pstem:sandbox:theme') {
-          document.documentElement.dataset.theme = event.data.theme === 'cream' ? 'cream' : 'dark';
+        if (msg.type === '3pstem:sandbox:theme') {
+          document.documentElement.dataset.theme = normalizeTheme(msg.theme);
           return;
         }
-        if (event.data.type === '3pstem:sandbox:render') {
-          renderWidget(event.data).catch(err => showError(err && err.message ? err.message : err));
+        if (msg.type === '3pstem:sandbox:ping') {
+          window.parent.postMessage({ type: '3pstem:sandbox:pong', token: activeToken, seq: msg.seq }, '*');
         }
       });
 
