@@ -235,6 +235,15 @@ function createApp({ env = process.env, fetchImpl = fetch, katexDir, threeDir } 
     timeoutMs: 25000,
     injectAppSource: true
   }));
+  // Phase 3 Lean BFF routes: Brain-First Socratic Turn & BKT Mastery Lookup
+  app.post('/bff/socratic-turn', (req, res) => forwardRootApi(req, res, '/api/v1/stem/socratic-turn', {
+    timeoutMs: 35000,
+    injectAppSource: true
+  }));
+  app.get('/bff/learning/mastery', (req, res) => forwardRootApi(req, res, '/api/v1/learning/mastery', {
+    timeoutMs: 5000,
+    fallbackFn: () => ({ ok: true, items: [], fallback: true })
+  }));
   app.get('/bff/crystallization/hub', (req, res) => forwardRootApi(req, res, '/api/v1/crystallization/hub'));
   app.patch('/bff/crystallization/:id', (req, res) => {
     const id = encodeURIComponent(String(req.params.id || '').trim());

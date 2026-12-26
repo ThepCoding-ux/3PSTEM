@@ -95,6 +95,21 @@
   }
 
 
+  function resolveQpcerAutoState(scaffoldingMode) {
+    const allowed = ['LOW_FLOOR_WORKED', 'HIGH_CEILING_FADED_QPOCER', 'WIDE_WALLS_PF_CER', 'MASTERED_TRANSFER_FSRS'];
+    const mode = allowed.includes(scaffoldingMode) ? scaffoldingMode : 'LOW_FLOOR_WORKED';
+    const expanded = mode === 'LOW_FLOOR_WORKED' || mode === 'HIGH_CEILING_FADED_QPOCER';
+    return { mode, expanded };
+  }
+
+  function resolveQpcerDisplayState(scaffoldingMode, manualOverride) {
+    const auto = resolveQpcerAutoState(scaffoldingMode);
+    if (typeof manualOverride === 'boolean') {
+      return { mode: auto.mode, expanded: manualOverride, overridden: true };
+    }
+    return { mode: auto.mode, expanded: auto.expanded, overridden: false };
+  }
+
   function launchSet({
     set = {}, questions = [], api, requestOptions, message,
     onDone, onNextSet, forceSplit = false, practiceLab, openPrompt, openImport
@@ -136,11 +151,31 @@
     const uploadedProofs = new Map(); // q.id -> File
     const writtenTexts = new Map(); // q.id -> string
     const crystallizedIds = new Set();
+    const bktMasteryByTopic = new Map();
+    const qpcerOverrides = new Map(); // q.id -> boolean
+    const readerSegStates = new Map(); // q.id -> boolean
+    const socraticDrafts = new Map(); // q.id -> string
+    let masteryLoaded = false;
     let activeLeftInstance = null;
     let sheetViewer = null;
     const clearSheet = () => { sheetViewer?.dispose(); sheetViewer = null; };
     let disposed = false;
     let lastRecordedQuestion = '';
+
+    // Non-blocking BKT mastery fetch to drive 5E-QPOCER scaffolding automatically
+    if (typeof api === 'function') {
+      Promise.resolve()
+        .then(() => fetch('/bff/learning/mastery', { credentials: 'same-origin' }))
+        .then(r => (r && r.ok ? r.json() : null))
+        .then(data => {
+          if (!data || !Array.isArray(data.items)) return;
+          for (const it of data.items) {
+            if (it?.topic_id) bktMasteryByTopic.set(String(it.topic_id), it);
+          }
+          masteryLoaded = true;
+        })
+        .catch(() => {});
+    }
 
     // HUD Bar
     const hud = el('header', 'fr-hud');
@@ -262,6 +297,7 @@
 
     const cleanup = () => {
       disposed = true;
+      host.StemThaiReader?.stopSpeaking?.();
       clearSheet();
       if (timerId) clearInterval(timerId);
       timerId = null;
@@ -658,7 +694,12 @@
       trQuestionBtn.type = 'button';
 
       const trStatus = el('span', 'hint');
-      solveTopBar.append(trQuestionBtn, trStatus);
+      const segBtn = el('button', 'chip-btn', 'แบ่งคำไทยอ่านง่าย');
+      segBtn.type = 'button';
+      segBtn.setAttribute('aria-pressed', String(Boolean(readerSegStates.get(q.id))));
+      const speakBtn = el('button', 'chip-btn', 'อ่านโจทย์ (th-TH)');
+      speakBtn.type = 'button';
+      solveTopBar.append(trQuestionBtn, segBtn, speakBtn, trStatus);
 
       const stemDiv = el('div', 'fr-stem');
       const answerBox = el('div', 'fr-answer-box');
@@ -941,6 +982,132 @@
       renderStemText();
       renderAnswerWidget();
       paneSolve.append(solveTopBar, stemDiv, answerBox, feedbackBox);
+
+      // Phase 3: Thai Reader Assist handlers (DOM Text Node safe, skips .katex/code/pre/svg)
+      segBtn.addEventListener('click', () => {
+        const next = !Boolean(readerSegStates.get(q.id));
+        readerSegStates.set(q.id, next);
+        segBtn.setAttribute('aria-pressed', String(next));
+        if (host.StemThaiReader?.segmentThaiElement) {
+          host.StemThaiReader.segmentThaiElement(stemDiv, { enabled: next });
+        }
+      });
+      speakBtn.addEventListener('click', () => {
+        if (!host.StemThaiReader?.speakThai) {
+          trStatus.textContent = 'เบราว์เซอร์ไม่รองรับตัวช่วยอ่านออกเสียง';
+          return;
+        }
+        const raw = (langModes.get(q.id) === 'th' && q.translation?.content_th) ? q.translation.content_th : q.content;
+        const out = host.StemThaiReader.speakThai(raw || '', { lang: 'th-TH' });
+        trStatus.textContent = out.ok ? 'กำลังอ่านโจทย์ภาษาไทย (th-TH)' : 'อุปกรณ์นี้ไม่รองรับการอ่านออกเสียงภาษาไทย';
+      });
+
+      // Phase 3: BKT-Driven 5E-QPOCER Scaffolding Bar (auto-adapts, manual toggle supported)
+      const topicKey = String(q.syllabus_topic_id || q.obsidian_topic_id || q.stem_subtopic_id || q.stem_chapter_id || q.subject || '');
+      const getScaffoldingMode = () => bktMasteryByTopic.get(topicKey)?.scaffolding_mode || null;
+      const qpcerBar = el('div', 'fr-qpcer-bar');
+      const qpcerToggle = el('button', 'chip-btn', 'โครงคิด 5E-QPOCER');
+      qpcerToggle.type = 'button';
+      const qpcerModeHint = el('span', 'hint');
+      const qpcerBody = el('div', 'callout fr-qpcer-body');
+      const qpcerSteps = el('ul', 'fr-qpcer-list');
+      for (const line of [
+        'Question: โจทย์ต้องการหาปริมาณหรือพิสูจน์อะไร',
+        'Predict: คาดการณ์แนวโน้มคำตอบหรือหน่วยก่อนคำนวณ',
+        'Observe: ระบุข้อมูล/เงื่อนไขที่โจทย์กำหนดให้ครบ',
+        'Claim: เลือกสูตรหรือหลักการที่เชื่อมโยงข้อมูลได้',
+        'Evidence: แทนค่าพร้อมตรวจหน่วยและเครื่องหมาย',
+        'Reasoning: ตรวจความสมเหตุสมผลของผลลัพธ์อีกครั้ง'
+      ]) {
+        qpcerSteps.append(el('li', '', line));
+      }
+      qpcerBody.append(qpcerSteps);
+      const syncQpcer = () => {
+        const state = resolveQpcerDisplayState(getScaffoldingMode(), qpcerOverrides.get(q.id));
+        qpcerToggle.setAttribute('aria-pressed', String(state.expanded));
+        qpcerBody.hidden = !state.expanded;
+        qpcerModeHint.textContent = masteryLoaded
+          ? 'ระดับ BKT: ' + state.mode
+          : 'ระดับเริ่มต้น: ' + state.mode;
+      };
+      qpcerToggle.addEventListener('click', () => {
+        const cur = resolveQpcerDisplayState(getScaffoldingMode(), qpcerOverrides.get(q.id));
+        qpcerOverrides.set(q.id, !cur.expanded);
+        syncQpcer();
+      });
+      syncQpcer();
+      qpcerBar.append(qpcerToggle, qpcerModeHint);
+
+      // Phase 3: Brain-First Socratic Tutor Drawer (locked until >= 15 chars or canvas ink)
+      const socBox = el('section', 'fr-socratic-box');
+      const socHead = el('div', 'tools');
+      socHead.append(el('strong', '', 'ติวเตอร์ Socratic (Brain-First)'));
+      const socHint = el('span', 'hint', '0/15 ตัวอักษร หรือวาดบนกระดานก่อนขอคำชี้แนะ');
+      const socDraft = document.createElement('textarea');
+      socDraft.className = 'fr-written-textarea';
+      socDraft.rows = 2;
+      socDraft.setAttribute('aria-label', 'เขียนแนวคิดเริ่มต้นของคุณ ข้อ ' + (qIdx + 1));
+      socDraft.placeholder = 'ลองเขียนแนวคิดหรือสมการที่จะใช้ (อย่างน้อย 15 ตัวอักษร) หรือวาดวิธีทำบนกระดานฝั่งซ้าย...';
+      socDraft.value = socraticDrafts.get(q.id) || '';
+      const socBtn = el('button', 'chip-btn', 'ขอคำชี้แนะ 1 ก้าว (Socratic)');
+      socBtn.type = 'button';
+      const socOut = el('div', 'callout fr-socratic-reply');
+      socOut.hidden = true;
+      const syncSocGate = () => {
+        const len = socDraft.value.trim().length;
+        const hasInk = Boolean(scratches.get(q.id)?.ctrl?.hasInk?.());
+        socHint.textContent = hasInk
+          ? 'ตรวจพบหมึกบนกระดานแล้ว พร้อมขอคำชี้แนะได้'
+          : len + '/15 ตัวอักษร หรือวาดบนกระดานก่อนขอคำชี้แนะ';
+        socBtn.disabled = len < 15 && !hasInk;
+      };
+      socDraft.addEventListener('input', () => {
+        socraticDrafts.set(q.id, socDraft.value);
+        syncSocGate();
+      });
+      socBtn.addEventListener('click', async () => {
+        const draftVal = socDraft.value.trim();
+        const hasInk = Boolean(scratches.get(q.id)?.ctrl?.hasInk?.());
+        if (draftVal.length < 15 && !hasInk) {
+          syncSocGate();
+          return;
+        }
+        socBtn.disabled = true;
+        try {
+          const resp = await fetch('/bff/socratic-turn', {
+            method: 'POST',
+            credentials: 'same-origin',
+            headers: { 'Content-Type': 'application/json' },
+            body: JSON.stringify({
+              question_id: q.id,
+              brain_first_draft: draftVal,
+              has_canvas_ink: hasInk
+            })
+          });
+          const data = await resp.json().catch(() => ({}));
+          if (!resp.ok || !data.ok) {
+            socOut.hidden = false;
+            socOut.textContent = data.message || data.error || 'ไม่สามารถเรียกผู้ช่วย Socratic ได้ในขณะนี้';
+            return;
+          }
+          const badge = el('div', 'hint', data.ai_transparency_badge?.label_th || 'ผู้ช่วย AI แบบ Socratic (1 ก้าว ไม่เฉลยเต็ม)');
+          const fUp = el('p', '', 'Feed Up: ' + (data.feed_up || ''));
+          const fBack = el('p', '', 'Feed Back: ' + (data.feed_back || ''));
+          const fFwd = el('p', '', 'Feed Forward: ' + (data.feed_forward_question || ''));
+          socOut.replaceChildren(badge, fUp, fBack, fFwd);
+          socOut.hidden = false;
+        } catch (err) {
+          socOut.hidden = false;
+          socOut.textContent = err?.message || 'เชื่อมต่อผู้ช่วย Socratic ไม่สำเร็จ';
+        } finally {
+          syncSocGate();
+        }
+      });
+      syncSocGate();
+      socHead.append(socBtn, socHint);
+      socBox.append(socHead, socDraft, socOut);
+
+      paneSolve.append(qpcerBar, qpcerBody, socBox);
 
       // ---- TAB 2: NOTES & SOLUTION (Lazy Chapter Hub + Stage-2 Solution Translation) ----
       async function refreshNotesAndSolutionPane() {
@@ -1850,6 +2017,7 @@
 
     function renderActive() {
       if (finished) return;
+      host.StemThaiReader?.stopSpeaking?.();
       const q = questions[idx];
       counterPill.textContent = `ข้อ ${idx + 1} / ${questions.length}`;
       const w = buildQuestionCard(q, idx);
@@ -2320,5 +2488,5 @@
   }
 
   host.StemFocusRunner = { launchSet, renderSetsHub, questionFormat };
-  Object.assign(host.StemFocusRunner, { figureUrl, needsReview, toRunnerGradeResult });
+  Object.assign(host.StemFocusRunner, { figureUrl, needsReview, toRunnerGradeResult, resolveQpcerAutoState, resolveQpcerDisplayState });
 })(window);

@@ -201,7 +201,9 @@
     concept.maxLength = 300;
     concept.placeholder = 'เช่น กฎของเลนส์บาง';
     const renderer = field(form,'ประเภท Lab',dropdown([
-      ['interactive_html','Interactive 2D / HTML Sandbox'],['threejs','Interactive 3D (Three.js)']
+      ['interactive_html','Interactive 2D / HTML Sandbox'],
+      ['vibe_xml','Vibe Coding XML (One-Screen Vanilla)'],
+      ['threejs','Interactive 3D (Three.js)']
     ]));
     const parameters = field(form,'พารามิเตอร์หรือสไลเดอร์ (ไม่บังคับ)',document.createElement('textarea'));
     parameters.rows = 2;
@@ -235,8 +237,13 @@
       const version = ++promptVersion;
       el.disabled = true;
       try {
+        const isVibeXml = renderer.value === 'vibe_xml';
         const data = await api('/diagrams/chapter-prompt',requestOptions('POST',{
-          ...target.read(),concept:concept.value,renderer:renderer.value,parameters:parameters.value
+          ...target.read(),
+          concept:concept.value,
+          renderer:isVibeXml ? 'interactive_html' : renderer.value,
+          ...(isVibeXml ? { mode: 'vibe_xml' } : {}),
+          parameters:parameters.value
         }));
         if (version !== promptVersion || !dialog.open) return;
         promptBox.value = data.prompt;
@@ -269,10 +276,19 @@
         const review = await api('/hub/import/preview',requestOptions('POST',body));
         const invalid = (review.rows || []).filter(row=>row.status!=='valid');
         if (invalid.length) throw new Error(invalid.map(row=>row.hint).join(' · '));
+        const warnings = (review.rows || []).flatMap(row=>Array.isArray(row.warnings) ? row.warnings : []);
+        if (warnings.length) {
+          const warnBox = node('div','','callout');
+          warnBox.setAttribute('role','alert');
+          warnBox.textContent = 'คำเตือน Sandbox CSP: ' + warnings.join(' · ');
+          status.replaceChildren(warnBox);
+        }
         if (!dialog.open) return;
         const saved = await api('/hub/import/commit',requestOptions('POST',body));
         if (!dialog.open) return;
-        status.replaceChildren(node('span','บันทึก Lab ประจำบทแล้ว '));
+        const doneMsg = node('span','บันทึก Lab ประจำบทแล้ว ');
+        if (warnings.length) status.append(doneMsg);
+        else status.replaceChildren(doneMsg);
         for (const item of saved.diagrams || []) if (item.lab_code) status.append(reference(item.lab_code));
         status.append(control('เปิดบทเรียน',()=>{
           dialog.close();
