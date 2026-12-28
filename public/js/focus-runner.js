@@ -87,6 +87,8 @@
       step_trace: res.step_trace || null,
       feedback_th: res.feedback_th || '',
       rubric_steps: Array.isArray(res.rubric_steps) ? res.rubric_steps : [],
+      confidence_rating: res.confidence_rating ?? null,
+      is_high_confidence_miss: Boolean(res.is_high_confidence_miss),
       correct_answer: needsReview(res) ? '' : res.correct_answer || q.answer || '',
       explanation: res.explanation || '',
       explanation_th: res.explanation_th || '',
@@ -155,7 +157,14 @@
     const qpcerOverrides = new Map(); // q.id -> boolean
     const readerSegStates = new Map(); // q.id -> boolean
     const socraticDrafts = new Map(); // q.id -> string
+    const socraticThreads = new Map(); // q.id -> thread_id
+    const socraticModes = new Map(); // q.id -> mode
+    const socraticDepths = new Map(); // q.id -> depth
+    const confidenceRatings = new Map(); // q.id -> 1..5
     let masteryLoaded = false;
+    const microRest = (runnerMode !== 'exam' && host.StemMasteryUI?.createMicroRestController)
+      ? host.StemMasteryUI.createMicroRestController({ focusSec: 2100, breakSec: 300, snoozeSec: 600, enabled: true })
+      : null;
     let activeLeftInstance = null;
     let sheetViewer = null;
     const clearSheet = () => { sheetViewer?.dispose(); sheetViewer = null; };
@@ -290,7 +299,10 @@
     nextBtn.type = 'button';
     foot.append(prevBtn, centerBtn, nextBtn);
 
-    dialog.append(hud, paletteDrawer, bodyWrap, foot);
+    const restBanner = el('div', 'fr-micro-rest-banner');
+    restBanner.hidden = true;
+    restBanner.setAttribute('role', 'status');
+    dialog.append(hud, restBanner, paletteDrawer, bodyWrap, foot);
     document.body.append(dialog);
     dialog.showModal();
     if (host.StemSheets) host.dispatchEvent(new Event('stem:focus-layout'));
@@ -301,6 +313,7 @@
       clearSheet();
       if (timerId) clearInterval(timerId);
       timerId = null;
+      microRest?.reset?.();
       activeLeftInstance?.destroy?.();
       activeLeftInstance = null;
       host.StemDiagrams?.disposeWithin?.(dialog);
@@ -1042,10 +1055,55 @@
       syncQpcer();
       qpcerBar.append(qpcerToggle, qpcerModeHint);
 
-      // Phase 3: Brain-First Socratic Tutor Drawer (locked until >= 15 chars or canvas ink)
+      // Phase 4D: Optional Confidence Calibration (Anti-IOED, 1-5)
+      const confBar = el('div', 'fr-confidence-bar');
+      confBar.append(el('span', 'hint', 'ความมั่นใจก่อนส่ง (ไม่บังคับ): '));
+      const confButtons = [];
+      const syncConfBar = () => {
+        const cur = confidenceRatings.get(q.id) || 0;
+        confButtons.forEach((btn, i) => btn.setAttribute('aria-pressed', String(cur === i + 1)));
+      };
+      for (let level = 1; level <= 5; level++) {
+        const cb = el('button', 'chip-btn fr-conf-btn', String(level));
+        cb.type = 'button';
+        cb.setAttribute('aria-label', 'ความมั่นใจระดับ ' + level + ' จาก 5');
+        cb.addEventListener('click', () => {
+          if (confidenceRatings.get(q.id) === level) confidenceRatings.delete(q.id);
+          else confidenceRatings.set(q.id, level);
+          syncConfBar();
+        });
+        confButtons.push(cb);
+        confBar.append(cb);
+      }
+      syncConfBar();
+
+      // Phase 4D: Socratic Engine 2.0 Drawer (4 Modes + Anti-Loop + L1-L4)
       const socBox = el('section', 'fr-socratic-box');
       const socHead = el('div', 'tools');
-      socHead.append(el('strong', '', 'ติวเตอร์ Socratic (Brain-First)'));
+      socHead.append(el('strong', '', 'ติวเตอร์ Socratic 2.0 (Brain-First)'));
+      const socModeSel = document.createElement('select');
+      socModeSel.className = 'compact-select';
+      socModeSel.setAttribute('aria-label', 'โหมดติวเตอร์ Socratic');
+      for (const [mVal, mLbl] of [
+        ['problem_solving', 'แก้โจทย์ทีละก้าว'],
+        ['what_if_stress_test', 'What-If ทดสอบแนวคิด'],
+        ['feynman_teach_back', 'Feynman ซ้อมอธิบาย']
+      ]) socModeSel.add(new Option(mLbl, mVal));
+      socModeSel.value = socraticModes.get(q.id) || 'problem_solving';
+      socModeSel.addEventListener('change', () => socraticModes.set(q.id, socModeSel.value));
+
+      const socDepthSel = document.createElement('select');
+      socDepthSel.className = 'compact-select';
+      socDepthSel.setAttribute('aria-label', 'ระดับความลึก Socratic');
+      for (const [dVal, dLbl] of [
+        ['L1_BASIC', 'L1 พื้นฐาน'],
+        ['L2_HS', 'L2 ม.ปลาย'],
+        ['L3_OLYMPIAD', 'L3 โอลิมปิก'],
+        ['L4_UNI', 'L4 มหาวิทยาลัย']
+      ]) socDepthSel.add(new Option(dLbl, dVal));
+      socDepthSel.value = socraticDepths.get(q.id) || 'L2_HS';
+      socDepthSel.addEventListener('change', () => socraticDepths.set(q.id, socDepthSel.value));
+
       const socHint = el('span', 'hint', '0/15 ตัวอักษร หรือวาดบนกระดานก่อนขอคำชี้แนะ');
       const socDraft = document.createElement('textarea');
       socDraft.className = 'fr-written-textarea';
@@ -1055,6 +1113,8 @@
       socDraft.value = socraticDrafts.get(q.id) || '';
       const socBtn = el('button', 'chip-btn', 'ขอคำชี้แนะ 1 ก้าว (Socratic)');
       socBtn.type = 'button';
+      const socStuckBtn = el('button', 'btn-quiet', 'ยังติดจุดเดิม');
+      socStuckBtn.type = 'button';
       const socOut = el('div', 'callout fr-socratic-reply');
       socOut.hidden = true;
       const syncSocGate = () => {
@@ -1064,12 +1124,13 @@
           ? 'ตรวจพบหมึกบนกระดานแล้ว พร้อมขอคำชี้แนะได้'
           : len + '/15 ตัวอักษร หรือวาดบนกระดานก่อนขอคำชี้แนะ';
         socBtn.disabled = len < 15 && !hasInk;
+        socStuckBtn.disabled = len < 15 && !hasInk;
       };
       socDraft.addEventListener('input', () => {
         socraticDrafts.set(q.id, socDraft.value);
         syncSocGate();
       });
-      socBtn.addEventListener('click', async () => {
+      async function sendSocraticTurn(isStuck = false) {
         const draftVal = socDraft.value.trim();
         const hasInk = Boolean(scratches.get(q.id)?.ctrl?.hasInk?.());
         if (draftVal.length < 15 && !hasInk) {
@@ -1077,6 +1138,7 @@
           return;
         }
         socBtn.disabled = true;
+        socStuckBtn.disabled = true;
         try {
           const resp = await fetch('/bff/socratic-turn', {
             method: 'POST',
@@ -1084,6 +1146,10 @@
             headers: { 'Content-Type': 'application/json' },
             body: JSON.stringify({
               question_id: q.id,
+              thread_id: socraticThreads.get(q.id) || '',
+              socratic_mode: socModeSel.value,
+              depth_level: socDepthSel.value,
+              is_stuck: isStuck,
               brain_first_draft: draftVal,
               has_canvas_ink: hasInk
             })
@@ -1094,11 +1160,35 @@
             socOut.textContent = data.message || data.error || 'ไม่สามารถเรียกผู้ช่วย Socratic ได้ในขณะนี้';
             return;
           }
-          const badge = el('div', 'hint', data.ai_transparency_badge?.label_th || 'ผู้ช่วย AI แบบ Socratic (1 ก้าว ไม่เฉลยเต็ม)');
-          const fUp = el('p', '', 'Feed Up: ' + (data.feed_up || ''));
-          const fBack = el('p', '', 'Feed Back: ' + (data.feed_back || ''));
-          const fFwd = el('p', '', 'Feed Forward: ' + (data.feed_forward_question || ''));
-          socOut.replaceChildren(badge, fUp, fBack, fFwd);
+          if (data.thread_id) socraticThreads.set(q.id, data.thread_id);
+          const replyNodes = [
+            el('div', 'hint', data.ai_transparency_badge?.label_th || 'ผู้ช่วย AI แบบ Socratic 2.0 (1 ก้าว ไม่เฉลยเต็ม)'),
+            el('p', '', 'Feed Up: ' + (data.feed_up || '')),
+            el('p', '', 'Feed Back: ' + (data.feed_back || '')),
+            el('p', '', 'Feed Forward: ' + (data.feed_forward_question || ''))
+          ];
+          if (data.escape_hatch_triggered) {
+            const escWrap = el('div', 'fr-socratic-escape');
+            escWrap.append(el('strong', '', 'Escape Hatch: เลือกแนวทางคิดที่ต้องการลองก่อน'));
+            const choicesRow = el('div', 'tools');
+            for (const ch of (Array.isArray(data.scaffolded_choices) ? data.scaffolded_choices : [])) {
+              const chBtn = el('button', 'chip-btn', (ch.id || '') + ': ' + (ch.label_th || ''));
+              chBtn.type = 'button';
+              chBtn.title = ch.hint_th || '';
+              chBtn.addEventListener('click', () => {
+                socDraft.value = 'ลองแนวทาง ' + (ch.id || '') + ': ' + (ch.label_th || '');
+                socraticDrafts.set(q.id, socDraft.value);
+                syncSocGate();
+              });
+              choicesRow.append(chBtn);
+            }
+            escWrap.append(choicesRow);
+            if (data.worked_mini_example) {
+              escWrap.append(el('p', 'hint', 'ตัวอย่างย่อ: ' + data.worked_mini_example));
+            }
+            replyNodes.push(escWrap);
+          }
+          socOut.replaceChildren(...replyNodes);
           socOut.hidden = false;
         } catch (err) {
           socOut.hidden = false;
@@ -1106,12 +1196,14 @@
         } finally {
           syncSocGate();
         }
-      });
+      }
+      socBtn.addEventListener('click', () => sendSocraticTurn(false));
+      socStuckBtn.addEventListener('click', () => sendSocraticTurn(true));
       syncSocGate();
-      socHead.append(socBtn, socHint);
+      socHead.append(socModeSel, socDepthSel, socBtn, socStuckBtn, socHint);
       socBox.append(socHead, socDraft, socOut);
 
-      paneSolve.append(qpcerBar, qpcerBody, socBox);
+      paneSolve.append(confBar, qpcerBar, qpcerBody, socBox);
 
       // ---- TAB 2: NOTES & SOLUTION (Lazy Chapter Hub + Stage-2 Solution Translation) ----
       async function refreshNotesAndSolutionPane() {
@@ -1498,6 +1590,16 @@
       }
       panel.append(head);
 
+      const savedConf = res.confidence_rating ?? confidenceRatings.get(q.id) ?? null;
+      const isHcMiss = !needsReview(res) && !res.is_correct && res.status !== 'correct' && res.status !== 'pending' && res.status !== 'reveal_only' &&
+        (Boolean(res.is_high_confidence_miss) || Number(savedConf) >= 4);
+      if (isHcMiss) {
+        const hcBox = el('div', 'callout fr-high-conf-miss');
+        hcBox.append(el('strong', '', 'จุดบอดความมั่นใจสูง (High-Confidence Miss)'));
+        hcBox.append(el('p', 'hint', 'คุณมั่นใจระดับ ' + (savedConf || 4) + '/5 แต่คำตอบยังไม่ถูก — แนะนำให้บันทึกเข้าศูนย์ตกผลึกเพื่อทบทวนจุดที่เข้าใจคลาดเคลื่อน'));
+        panel.append(hcBox);
+      }
+
       // 4-Step diagnostic card when grading metadata is present
       const step = Number(res.resolved_at_step || 0);
       const tokens = Number(res.tokens_used || 0);
@@ -1594,6 +1696,8 @@
               first_error_step: needsReview(res) ? null : res.first_error_step || null,
               ai_diagnosis: res.feedback_th || '',
               key_suspected: Boolean(res.key_suspected),
+              confidence_rating: savedConf,
+              is_high_confidence_miss: isHcMiss,
               status: 'inbox'
             }));
             crystallizedIds.add(q.id);
@@ -1702,6 +1806,7 @@
             const res = await api(`/questions/${q.id}/check`, requestOptions('POST', {
               answer: val?.text || '',
               time_spent_sec: tSec,
+              ...(confidenceRatings.has(q.id) ? { confidence_rating: confidenceRatings.get(q.id) } : {}),
               ...(attachments.length ? { attachments, force_ai: true } : (opts?.forceAi ? { force_ai: true } : {}))
             }));
             results.set(q.id, toRunnerGradeResult(q, res));
@@ -1721,6 +1826,7 @@
           const res = await api(`/questions/${q.id}/check`, requestOptions('POST', {
             answer: val,
             time_spent_sec: tSec,
+            ...(confidenceRatings.has(q.id) ? { confidence_rating: confidenceRatings.get(q.id) } : {}),
             ...(opts?.forceAi ? { force_ai: true } : {})
           }));
           results.set(q.id, toRunnerGradeResult(q, res));
@@ -1739,10 +1845,16 @@
 
     async function submitSelfGrade(q, verdict) {
       const tSec = timings.get(q.id) || 0;
-      const res = await api(`/questions/${q.id}/self-grade`, requestOptions('POST', { verdict, time_spent_sec: tSec }));
+      const res = await api(`/questions/${q.id}/self-grade`, requestOptions('POST', {
+        verdict,
+        time_spent_sec: tSec,
+        ...(confidenceRatings.has(q.id) ? { confidence_rating: confidenceRatings.get(q.id) } : {})
+      }));
       results.set(q.id, {
         status: needsReview(res) ? 'needs_review' : verdict,
         is_correct: !needsReview(res) && verdict === 'correct',
+        confidence_rating: res.confidence_rating ?? confidenceRatings.get(q.id) ?? null,
+        is_high_confidence_miss: Boolean(res.is_high_confidence_miss),
         correct_answer: res.correct_answer,
         explanation: res.explanation,
         explanation_th: res.explanation_th,
@@ -1816,6 +1928,7 @@
               question_id: q.id,
               answer: answerPayload,
               time_spent_sec: tSec,
+              ...(confidenceRatings.has(q.id) ? { confidence_rating: confidenceRatings.get(q.id) } : {}),
               ...(attachments.length ? { attachments, force_ai: true } : val?.structured_json ? { force_ai: true } : {}),
               ...(val?.structured_json ? { structured_json: val.structured_json } : {})
             });
@@ -2140,8 +2253,46 @@
     }
     window.addEventListener('keydown', onKeyDown);
 
+    function syncMicroRestBanner() {
+      if (!microRest) { restBanner.hidden = true; return; }
+      const rs = microRest.getState();
+      if (rs.onBreak) {
+        restBanner.hidden = false;
+        const skipBtn = el('button', 'chip-btn', 'กลับไปฝึกต่อ');
+        skipBtn.type = 'button';
+        skipBtn.addEventListener('click', () => { microRest.skipBreak(); paused = false; pauseBtn.textContent = 'พักเวลา'; syncMicroRestBanner(); });
+        restBanner.replaceChildren(el('span', '', 'กำลังพักสมอง ' + fmtSec(rs.breakRemaining)), skipBtn);
+        return;
+      }
+      if (rs.promptVisible) {
+        restBanner.hidden = false;
+        const startBtn = el('button', 'primary', 'เริ่มพัก 5 นาที');
+        startBtn.type = 'button';
+        startBtn.addEventListener('click', () => { microRest.startBreak(); paused = true; pauseBtn.textContent = 'ทำต่อ'; syncMicroRestBanner(); });
+        const snoozeBtn = el('button', 'chip-btn', 'เลื่อนอีก 10 นาที');
+        snoozeBtn.type = 'button';
+        snoozeBtn.addEventListener('click', () => { microRest.snooze(); syncMicroRestBanner(); });
+        const dismissBtn = el('button', 'btn-quiet', 'ปิดแจ้งเตือน');
+        dismissBtn.type = 'button';
+        dismissBtn.addEventListener('click', () => { microRest.dismiss(); syncMicroRestBanner(); });
+        restBanner.replaceChildren(el('span', '', 'โฟกัสครบ 35 นาทีแล้ว แนะนำพักสายตาสั้นๆ 5 นาที'), startBtn, snoozeBtn, dismissBtn);
+        return;
+      }
+      restBanner.hidden = true;
+    }
+
     timerId = setInterval(() => {
-      if (paused || finished || submittingExam || examSnapshot) return;
+      if (finished || submittingExam || examSnapshot) return;
+      if (microRest?.getState().onBreak) {
+        const after = microRest.tickBreak(1);
+        if (!after.onBreak) {
+          paused = false;
+          pauseBtn.textContent = 'พักเวลา';
+        }
+        syncMicroRestBanner();
+        return;
+      }
+      if (paused) return;
       const q = questions[idx];
       if (q) {
         const nextT = (timings.get(q.id) || 0) + 1;
@@ -2157,6 +2308,10 @@
       } else {
         totalSec += 1;
         timerPill.textContent = fmtSec(totalSec);
+        if (microRest) {
+          const rs = microRest.tick(1);
+          if (rs.promptVisible && restBanner.hidden) syncMicroRestBanner();
+        }
       }
     }, 1000);
 

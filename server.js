@@ -29,7 +29,7 @@ const HUB_READ = new RegExp(
   'i'
 );
 const HUB_WRITE = new RegExp(
-  '^/(?:hub/(?:prompt|import/(?:preview|commit)|questions|graph/links)|taxonomy/(?:subjects|chapters|subtopics|auto-sync)|question-taxonomy/batch|bulk-import|diagrams/(?:bulk-delete|chapter-prompt)|chapters/[a-z0-9._-]+/(?:bind-tutor|bind-question|sheets)|papers(?:/' + UUID + '/sessions(?:/' + UUID + '/submit)?)?|chat/message|archive/(?:promote|promote-proofs|pull-hf)|booklets(?:/' + UUID + '/(?:upload|extract))?|sets/(?:generate|submit-batch)|lab-queue(?:/(?:batch-prompt|\\d+/generate))?|registry(?:/' + UUID + '/bind)?|studio/(?:build-prompt|validate-paste|generate-lab)|assets/upload)$',
+  '^/(?:hub/(?:prompt|import/(?:preview|commit)|questions|graph/links)|taxonomy/(?:subjects|chapters|subtopics|auto-sync)|question-taxonomy/batch|bulk-import|diagrams/(?:bulk-delete|chapter-prompt)|chapters/[a-z0-9._-]+/(?:bind-tutor|bind-question|sheets)|papers(?:/' + UUID + '/sessions(?:/' + UUID + '/submit)?)?|chat/message|archive/(?:promote|promote-proofs|pull-hf)|booklets(?:/' + UUID + '/(?:upload|extract))?|sets/(?:generate|submit-batch)|lab-queue(?:/(?:batch-prompt|\\d+/generate))?|registry(?:/' + UUID + '/bind)?|studio/(?:build-prompt|validate-paste|generate-lab)|audio/synthesize|assets/upload)$',
   'i'
 );
 const EDIT_ROUTE = new RegExp('^/(?:notes/' + UUID + '|questions/\\d+/(?:rubric|taxonomy)|diagrams/\\d+|taxonomy/(?:subjects|chapters|subtopics)/[a-z0-9._-]+|registry/' + UUID + ')$', 'i');
@@ -158,7 +158,7 @@ function createApp({ env = process.env, fetchImpl = fetch, katexDir, threeDir } 
         `img-src 'self' data: blob: https: ${portalOrigins}`,
         "font-src 'self' data: https://fonts.gstatic.com",
         `connect-src 'self' ${portalOrigins}`,
-        "media-src 'self' https://net-link.tpwork.site",
+        "media-src 'self' blob: https://net-link.tpwork.site",
         "frame-src 'self' https://net-link.tpwork.site https://phet.colorado.edu https://www.geogebra.org https://www.desmos.com",
         "frame-ancestors 'none'",
         "object-src 'none'",

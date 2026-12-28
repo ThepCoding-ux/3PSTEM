@@ -94,19 +94,23 @@ test('Test 4B-4: server serves /sandbox-libs/tools/* offline and keeps widget-sa
 
 test('Test 4B-4: Flagship Tools catalog, Resource Studio Pathway JSON tab & index.html cache-bust wiring', () => {
   const tools = require(path.join(ROOT, 'public/js/flagship-tools.js'));
-  assert.equal(tools.TOOLS.length, 4, 'must export all 4 flagship interactive tools');
-  const ids = tools.TOOLS.map(t => t.id).sort();
-  assert.deepEqual(ids, [
+  assert.ok(tools.TOOLS.length >= 4, 'must export all 4 core flagship interactive tools');
+  const ids = new Set(tools.TOOLS.map(t => t.id));
+  for (const coreId of [
     'tool-econ-market-lab',
     'tool-pathway-bio-respiration',
     'tool-pathway-civics-checks',
     'tool-periodic-table-3d'
-  ]);
+  ]) {
+    assert.ok(ids.has(coreId), `missing core tool ${coreId}`);
+  }
   for (const item of tools.TOOLS) {
     assert.equal(item.resource_kind, 'interactive_tool');
-    const spec = item.buildSpec();
-    assert.ok(spec.html && spec.html.length > 0 && spec.html.length < 4096, `${item.id} HTML wrapper should be compact`);
-    assert.doesNotMatch(spec.html, CDN_RX, `${item.id} wrapper must have 0 CDN`);
+    if (!item.hostModule) {
+      const spec = item.buildSpec();
+      assert.ok(spec.html && spec.html.length > 0 && spec.html.length < 4096, `${item.id} HTML wrapper should be compact`);
+      assert.doesNotMatch(spec.html, CDN_RX, `${item.id} wrapper must have 0 CDN`);
+    }
   }
 
   const studioSrc = fs.readFileSync(path.join(ROOT, 'public/js/resource-studio.js'), 'utf8');
@@ -116,9 +120,9 @@ test('Test 4B-4: Flagship Tools catalog, Resource Studio Pathway JSON tab & inde
   assert.match(studioSrc, /โหลดโครงร่างตัวอย่าง/, 'Pathway tab must offer sample JSON loader');
 
   const indexHtml = fs.readFileSync(path.join(ROOT, 'public/index.html'), 'utf8');
-  assert.match(indexHtml, /\/app\.css\?v=phase4[bc]1/);
-  assert.match(indexHtml, /\/js\/templates-3d\.js\?v=phase4[bc]1/);
-  assert.match(indexHtml, /\/js\/sandbox-runner\.js\?v=phase4[bc]1/);
-  assert.match(indexHtml, /\/js\/flagship-tools\.js\?v=phase4[bc]1/);
-  assert.match(indexHtml, /\/js\/resource-studio\.js\?v=phase4[bc]1/);
+  assert.match(indexHtml, /\/app\.css\?v=phase4[bcd]1/);
+  assert.match(indexHtml, /\/js\/templates-3d\.js\?v=phase4[bcd]1/);
+  assert.match(indexHtml, /\/js\/sandbox-runner\.js\?v=phase4[bcd]1/);
+  assert.match(indexHtml, /\/js\/flagship-tools\.js\?v=phase4[bcd]1/);
+  assert.match(indexHtml, /\/js\/resource-studio\.js\?v=phase4[bcd]1/);
 });

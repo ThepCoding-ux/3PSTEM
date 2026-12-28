@@ -371,6 +371,10 @@
         const heading=node('h2');
         heading.append(bindLink(chapter.name_th,'chapter',target));
         card.append(heading);
+        const bktBadge = state.masteryByChapter?.get?.(String(chapter.id));
+        if (bktBadge && window.StemMasteryUI?.renderMasteryMeter) {
+          card.append(window.StemMasteryUI.renderMasteryMeter(bktBadge));
+        }
         const actions=node('div','','study-chapter-actions');
         for (const [view,label,metric] of labels) {
           const link=bindLink('',view,target,{},'study-chapter-action');
