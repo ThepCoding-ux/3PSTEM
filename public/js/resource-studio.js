@@ -277,6 +277,16 @@
 
   function launchBuiltinStarter(tpl, stageHost) {
     releaseActiveStage();
+    if (tpl.hostModule && host[tpl.hostModule]?.mount) {
+      const inst = host[tpl.hostModule].mount(stageHost, tpl);
+      if (inst) {
+        acquireActiveStage(() => {
+          inst.dispose?.();
+          stageHost.replaceChildren();
+        });
+      }
+      return inst;
+    }
     const spec = typeof tpl.buildSpec === 'function'
       ? tpl.buildSpec()
       : { ...tpl.spec, title: tpl.spec?.title || tpl.title || tpl.question_title || '3D Lab' };
@@ -291,6 +301,7 @@
   }
 
   async function renderRegistrySection(container, opts = {}) {
+    releaseActiveStage();
     const wrap = makeEl('section', '', 'resource-studio');
     const head = makeEl('div', '', 'resource-studio-head');
     head.append(makeEl('h3', opts.title || 'คลัง Resource 3D, ลิงก์เว็บ & Notion'));
@@ -398,7 +409,7 @@
           facetBar.append(c);
         }
 
-        const isCrossDisciplinary = filter.subject_id === 'social' || filter.subject_id === 'economics';
+        const isCrossDisciplinary = new Set(['social', 'economics', 'geography', 'astronomy', 'english']).has(filter.subject_id);
         const items = isCrossDisciplinary ? [] : (listRes.items || []);
         const builtins = allBuiltins3d.filter(t =>
           (!filter.subject_id || t.subject_id === filter.subject_id) &&
@@ -434,9 +445,31 @@
           }
           const actions = makeEl('div', '', 'tools resource-card-actions');
           actions.append(
-            makeBtn('เปิดใช้งาน', () => launchBuiltinStarter(tool, stageWrap), 'primary'),
-            makeBtn('เต็มจอ', () => host.StemDiagrams?.openFullscreenLab?.('interactive_html', tool.buildSpec()))
+            makeBtn('เปิดใช้งาน', () => launchBuiltinStarter(tool, stageWrap), 'primary')
           );
+          if (!tool.hostModule) {
+            actions.append(makeBtn('เต็มจอ', () => host.StemDiagrams?.openFullscreenLab?.('interactive_html', tool.buildSpec())));
+          } else if (host[tool.hostModule]?.mount) {
+            actions.append(makeBtn('เต็มจอ', () => {
+              releaseActiveStage();
+              const dlg = document.createElement('dialog');
+              dlg.className = 'modal-dialog audio-lab-fullscreen';
+              const top = makeEl('div', '', 'tools');
+              top.style.justifyContent = 'space-between';
+              top.append(makeEl('strong', tool.title || 'Interactive Tool'));
+              const closeBtn = makeBtn('ปิด', () => dlg.close(), 'btn-quiet');
+              top.append(closeBtn);
+              const body = makeEl('div', '', 'audio-lab-fullscreen-body');
+              dlg.append(top, body);
+              document.body.append(dlg);
+              const inst = host[tool.hostModule].mount(body, tool);
+              dlg.addEventListener('close', () => {
+                try { inst?.dispose?.(); } catch {}
+                dlg.remove();
+              }, { once: true });
+              dlg.showModal();
+            }));
+          }
           if (isAdmin) {
             actions.append(makeBtn('ซ่อน / ถอดออก', () => hideBuiltin(tool.id), 'btn-quiet'));
           }

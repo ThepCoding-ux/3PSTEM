@@ -3139,3 +3139,31 @@ body.is-overview main { max-width: 1250px; padding-bottom: 112px; }
 .zc-img { transform-origin: 0 0; max-width: none; display: block; user-select: none; -webkit-user-drag: none; }
 .zc-fullscreen-body .zc-viewport { height: 74vh; }
 .hidden-prebuilds-panel { margin-block: 8px; }
+
+/* Phase 4D: BKT Mastery Meters, Confidence Calibration, Micro-Rest Banner, Socratic 2.0 & English Audio Lab */
+.bkt-meter { display: inline-flex; align-items: center; gap: 5px; font-size: 0.74rem; color: var(--text-secondary, #a3a9b8); vertical-align: middle; margin-left: 6px; }
+.bkt-meter.is-compact { font-size: 0.68rem; gap: 3px; }
+.bkt-ring { width: 16px; height: 16px; transform: rotate(-90deg); flex-shrink: 0; }
+.bkt-meter.is-compact .bkt-ring { width: 13px; height: 13px; }
+.bkt-ring-track { fill: none; stroke: currentColor; opacity: 0.18; stroke-width: 3; }
+.bkt-ring-fill { fill: none; stroke: var(--accent, #2dd4bf); stroke-width: 3; stroke-linecap: round; transition: stroke-dashoffset 0.25s ease; }
+.bkt-meter.is-low .bkt-ring-fill { stroke: #f59e0b; }
+.bkt-meter.is-mid .bkt-ring-fill { stroke: #38bdf8; }
+.bkt-meter.is-high .bkt-ring-fill { stroke: #2dd4bf; }
+.bkt-meter.is-mastered .bkt-ring-fill { stroke: #4cc38a; }
+.fr-confidence-bar { display: flex; flex-wrap: wrap; align-items: center; gap: 6px; margin-bottom: 10px; }
+.fr-conf-btn { min-width: 32px; text-align: center; }
+.fr-conf-btn[aria-pressed="true"] { border-color: var(--accent, #2dd4bf); color: var(--accent, #2dd4bf); font-weight: 600; }
+.fr-high-conf-miss { border-left: 3px solid #f59e0b; margin-top: 8px; }
+.fr-micro-rest-banner { display: flex; flex-wrap: wrap; align-items: center; justify-content: center; gap: 10px; padding: 8px 16px; border-bottom: 1px solid rgba(45, 212, 191, 0.28); background: color-mix(in srgb, var(--accent, #2dd4bf) 10%, var(--surface, #11141c)); font-size: 0.88rem; }
+.fr-socratic-escape { margin-top: 8px; padding-top: 8px; border-top: 1px dashed rgba(238, 240, 245, 0.18); }
+.audio-lab-shell { display: grid; gap: 12px; padding: 14px; border: 1px solid var(--border, rgba(238, 240, 245, 0.12)); border-radius: 12px; background: var(--surface, #11141c); }
+.audio-lab-controls { justify-content: space-between; }
+.audio-lab-list { display: grid; gap: 6px; max-height: 190px; overflow: auto; }
+.audio-lab-item { text-align: left; justify-content: flex-start; }
+.audio-lab-phrase { font-size: 1.05rem; font-weight: 600; margin: 0 0 4px; }
+.audio-lab-ipa { font-family: var(--font-mono, ui-monospace, monospace); font-size: 0.86rem; color: var(--accent, #2dd4bf); margin: 4px 0; }
+.audio-lab-custom input[type="text"] { flex: 1; min-width: 200px; }
+@media (prefers-reduced-motion: reduce) {
+  .bkt-ring-fill, .fr-micro-rest-banner { transition: none !important; animation: none !important; }
+}

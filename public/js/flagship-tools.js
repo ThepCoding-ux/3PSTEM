@@ -7,7 +7,10 @@
     chemistry: 'เคมี',
     biology: 'ชีววิทยา',
     social: 'สังคมศึกษา / รัฐศาสตร์',
-    economics: 'เศรษฐศาสตร์'
+    economics: 'เศรษฐศาสตร์',
+    geography: 'ภูมิศาสตร์ / โลกศาสตร์',
+    astronomy: 'ดาราศาสตร์',
+    english: 'ภาษาอังกฤษ (Speaking & Audio)'
   };
 
   function buildPeriodicTableSpec(title = '3D Periodic Table (118 Elements)') {
@@ -87,6 +90,46 @@
     return null;
   };
 
+  function buildGeoEarthSpec(title = '3D Earth Relief & Tectonics Globe') {
+    const html = `<!doctype html>
+<html lang="th"><head><meta charset="utf-8"></head>
+<body>
+<div id="geo-root"></div>
+<script src="/sandbox-libs/tools/geo-earth-logic.js"></script>
+<script src="/sandbox-libs/tools/geo-earth-app.js"></script>
+<script type="module">
+  window.StemGeoEarthApp?.mount(document.getElementById('geo-root'));
+</script>
+</body></html>`;
+    return {
+      title,
+      html,
+      libs: ['three', 'stem3d'],
+      height: 560,
+      summary: 'ลูกโลก 3 มิติแสดงแผ่นเปลือกโลก เขตภูมิอากาศ ความสูงภูมิประเทศ และจุดสำคัญระดับ L1-L4'
+    };
+  }
+
+  function buildAstroSkySpec(title = '3D Celestial Sphere & Star Map') {
+    const html = `<!doctype html>
+<html lang="th"><head><meta charset="utf-8"></head>
+<body>
+<div id="astro-root"></div>
+<script src="/sandbox-libs/tools/astro-sky-logic.js"></script>
+<script src="/sandbox-libs/tools/astro-sky-app.js"></script>
+<script type="module">
+  window.StemAstroSkyApp?.mount(document.getElementById('astro-root'));
+</script>
+</body></html>`;
+    return {
+      title,
+      html,
+      libs: ['three', 'stem3d'],
+      height: 580,
+      summary: 'ทรงกลมท้องฟ้า 3 มิติ 8 กลุ่มดาวหลัก เส้นสุริยวิถี สไลเดอร์ละติจูด/LST และโหมด Quiz ทายกลุ่มดาว'
+    };
+  }
+
   const TOOLS = [
     {
       id: 'tool-periodic-table-3d',
@@ -135,6 +178,49 @@
       summary_th: 'ลากเส้นอุปสงค์-อุปทาน ทดสอบภาษี เพดานราคา ราคาขั้นต่ำ และดูพื้นที่ CS, PS, Deadweight Loss แบบเรียลไทม์',
       tags: ['economics', 'demand-supply', 'equilibrium', 'dwl'],
       buildSpec: () => buildEconLabSpec('Demand-Supply & Market Equilibrium Lab')
+    },
+    {
+      id: 'tool-geo-earth-3d',
+      resource_kind: 'interactive_tool',
+      depth_level: 'L2_HS',
+      subject_id: 'geography',
+      subject_name_th: SUBJECT_LABELS.geography,
+      chapter_id: '',
+      title: 'ลูกโลก 3 มิติ & แผ่นเปลือกโลก (3D Earth Relief & Tectonics)',
+      summary_th: 'สำรวจเส้นรุ้ง-แวง แนวแผ่นเปลือกโลก เขตภูมิอากาศ และ 8 จุดสำคัญพร้อมคำอธิบาย L1-L4',
+      tags: ['geography', 'earth', 'tectonics', '3d'],
+      buildSpec: () => buildGeoEarthSpec('3D Earth Relief & Tectonics Globe')
+    },
+    {
+      id: 'tool-astro-sky-3d',
+      resource_kind: 'interactive_tool',
+      depth_level: 'L2_HS',
+      subject_id: 'astronomy',
+      subject_name_th: SUBJECT_LABELS.astronomy,
+      chapter_id: '',
+      title: 'ทรงกลมท้องฟ้า 3 มิติ & แผนที่ดาว (3D Celestial Sphere)',
+      summary_th: 'สำรวจ 8 กลุ่มดาวหลัก เส้นศูนย์สูตรฟ้า เส้นสุริยวิถี ปรับละติจูด/LST และโหมด Quiz ทายกลุ่มดาว',
+      tags: ['astronomy', 'constellations', 'celestial-sphere', '3d', 'quiz'],
+      buildSpec: () => buildAstroSkySpec('3D Celestial Sphere & Star Map')
+    },
+    {
+      id: 'tool-english-audio-lab',
+      resource_kind: 'interactive_tool',
+      depth_level: 'L2_HS',
+      subject_id: 'english',
+      subject_name_th: SUBJECT_LABELS.english,
+      chapter_id: '',
+      title: 'English Audio & Speaking Lab (US / UK / AU + Shadowing)',
+      summary_th: 'ฝึกฟังแยกสำเนียง US/UK/AU ปรับความเร็ว 0.75x-1.25x ดู IPA/จุดสังเกต และฝึก Shadowing พร้อมอัดเสียงเทียบ',
+      tags: ['english', 'audio', 'accent', 'shadowing', 'ipa'],
+      hostModule: 'StemEnglishAudioLab',
+      buildSpec: () => ({
+        title: 'English Audio & Speaking Lab',
+        html: '',
+        libs: [],
+        height: 520,
+        summary: 'Host-side audio lab (MediaRecorder + Web Speech fallback + content-hash cache)'
+      })
     }
   ];
 
@@ -148,6 +234,8 @@
     buildPeriodicTableSpec,
     buildPathwayToolSpec,
     buildEconLabSpec,
+    buildGeoEarthSpec,
+    buildAstroSkySpec,
     findById
   };
   host.StemFlagshipTools = api;

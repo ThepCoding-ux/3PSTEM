@@ -40,6 +40,8 @@ const messages = {
 const state = {
   taxonomy: null,
   dashboard: null,
+  masteryItems: [],
+  masteryByChapter: new Map(),
   target: {},
   tab: 'overview',
   overviewView: 'path',
@@ -519,6 +521,10 @@ function buildTaxonomy() {
     for (const chapter of visibleChapters) {
       const chapterTarget = { subject_id: subject.id, chapter_id: chapter.id };
       const chBtn = entry(chapter.name_th, chapterTarget);
+      const bktEntry = state.masteryByChapter?.get?.(String(chapter.id));
+      if (bktEntry && window.StemMasteryUI?.renderMasteryMeter) {
+        chBtn.append(window.StemMasteryUI.renderMasteryMeter(bktEntry, { compact: true }));
+      }
       if (state.taxonomyManageMode) {
         const wrap = node('div', '', 'tax-row-wrap');
         const cTools = node('div', '', 'tax-mini-tools');
@@ -1434,6 +1440,23 @@ window.__stemCopilot = window.StemCopilot?.create({
 });
 $('copilot-toggle')?.addEventListener('click', () => window.__stemCopilot?.toggle());
 
+async function loadMasteryOverview() {
+  try {
+    const resp = await fetch('/bff/learning/mastery', { credentials: 'same-origin' });
+    if (!resp.ok) return;
+    const data = await resp.json().catch(() => null);
+    if (!data || !Array.isArray(data.items)) return;
+    state.masteryItems = data.items;
+    if (window.StemMasteryUI?.buildChapterMasteryMap) {
+      state.masteryByChapter = window.StemMasteryUI.buildChapterMasteryMap(data.items, state.taxonomy);
+    }
+    if (state.taxonomy) buildTaxonomy();
+    if (state.tab === 'chapters' && typeof reload === 'function') reload().catch(() => {});
+  } catch {
+    // Non-blocking: degrade silently if mastery endpoint is unavailable
+  }
+}
+
 async function bootTaxonomy() {
   const cached = loadTaxonomyCache();
   if (cached && !state.taxonomy) {
@@ -1441,11 +1464,15 @@ async function bootTaxonomy() {
     buildTaxonomy();
     window.StemStudyHome.showLocation();
     window.StemStudyHome.refreshBadge();
+    loadMasteryOverview();
     window.StemLoader?.setTopLoading?.(false);
     api('/taxonomy?source_pool=curated').then(fresh => {
       if (!fresh) return;
       state.taxonomy = fresh;
       saveTaxonomyCache(fresh);
+      if (state.masteryItems.length && window.StemMasteryUI?.buildChapterMasteryMap) {
+        state.masteryByChapter = window.StemMasteryUI.buildChapterMasteryMap(state.masteryItems, fresh);
+      }
       buildTaxonomy();
       if (['overview', 'chapters'].includes(state.tab)) reload().catch(() => {});
     }).catch(() => {});
@@ -1463,6 +1490,7 @@ async function bootTaxonomy() {
     buildTaxonomy();
     window.StemStudyHome.showLocation();
     window.StemStudyHome.refreshBadge();
+    loadMasteryOverview();
   } catch (error) {
     $('taxonomy').replaceChildren(node('p', 'โหลดสารบัญไม่สำเร็จ', 'hint'));
     $('status').textContent = message(error);
