@@ -85,13 +85,27 @@
     svg.appendChild(bg);
     if (badge.pct !== null) {
       const circ = 2 * Math.PI * 9;
+      const targetOffset = (circ * (1 - badge.pct / 100)).toFixed(2);
       const fg = document.createElementNS(ns, 'circle');
       fg.setAttribute('cx', '12');
       fg.setAttribute('cy', '12');
       fg.setAttribute('r', '9');
       fg.setAttribute('class', 'bkt-ring-fill');
       fg.setAttribute('stroke-dasharray', circ.toFixed(2));
-      fg.setAttribute('stroke-dashoffset', (circ * (1 - badge.pct / 100)).toFixed(2));
+      const reduced = Boolean(host.StemMotionUX?.isReducedMotion?.());
+      if (reduced || opts.animate === false) {
+        fg.setAttribute('stroke-dashoffset', targetOffset);
+      } else {
+        fg.setAttribute('stroke-dashoffset', circ.toFixed(2));
+        const raf = host.window?.requestAnimationFrame;
+        if (typeof raf === 'function') {
+          raf(() => {
+            fg.setAttribute('stroke-dashoffset', targetOffset);
+          });
+        } else {
+          fg.setAttribute('stroke-dashoffset', targetOffset);
+        }
+      }
       svg.appendChild(fg);
     }
     wrap.appendChild(svg);

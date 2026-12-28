@@ -1,0 +1,90 @@
+{
+  "schemaVersion": 2,
+  "generatedAt": "2026-12-28T17:55:00+07:00",
+  "title": "Design System: 3PSTEM Scientific Lab",
+  "extensions": {
+    "colorMeta": {
+      "teal-accent": {
+        "role": "primary",
+        "displayName": "Teal Instrument Accent",
+        "canonical": "#2dd4bf",
+        "tonalRamp": ["#071210", "#0f3d38", "#0f766e", "#14b8a6", "#2dd4bf", "#5eead4", "#99f6e4", "#ccfbf1"]
+      },
+      "terracotta-dark": {
+        "role": "secondary",
+        "displayName": "Editorial Terracotta (3PLibrary DNA)",
+        "canonical": "#e0804f",
+        "tonalRamp": ["#241008", "#5c2614", "#8a3c1f", "#b9562f", "#e0804f", "#eea47e", "#f6cbb4", "#fce9de"]
+      },
+      "ink-canvas": {
+        "role": "neutral",
+        "displayName": "Ink Lab Dark Ramp",
+        "canonical": "#0b0d14",
+        "tonalRamp": ["#07080d", "#0b0d14", "#11141c", "#1a1e28", "#32414d", "#7a8296", "#a3a9b8", "#eef0f5"]
+      },
+      "cream-canvas": {
+        "role": "neutral",
+        "displayName": "Warm Parchment Ramp (3PLibrary DNA)",
+        "canonical": "#f7f4ee",
+        "tonalRamp": ["#1f1b16", "#2b2420", "#5e554a", "#7b7266", "#d8cdb8", "#efe9df", "#f7f4ee", "#fdfbf7"]
+      }
+    },
+    "typographyMeta": {
+      "display": { "displayName": "Editorial Display Serif", "purpose": "Page titles and overview headers." },
+      "headline": { "displayName": "Editorial Headline", "purpose": "Section and chapter headings." },
+      "body": { "displayName": "Thai/Latin Body Sans", "purpose": "Primary reading and interface text." },
+      "mono": { "displayName": "Tabular Monospace", "purpose": "Counters, quantum numbers, and timers." }
+    },
+    "shadows": [
+      { "name": "shadow-float", "value": "0 12px 32px rgba(0, 0, 0, 0.36)", "purpose": "Floating popovers, modals, and drawers only." }
+    ],
+    "motion": [
+      { "name": "ease-standard", "value": "cubic-bezier(0.22, 1, 0.36, 1)", "purpose": "Single unified deceleration curve across all UI transitions." }
+    ],
+    "breakpoints": [
+      { "name": "sm", "value": "680px" },
+      { "name": "md", "value": "960px" },
+      { "name": "lg", "value": "1240px" }
+    ]
+  },
+  "components": [
+    {
+      "name": "Primary Button",
+      "kind": "button",
+      "refersTo": "button-primary",
+      "description": "Primary high-contrast action button without colored glow.",
+      "html": "<button class=\"ds-btn-primary\" type=\"button\">เริ่มทำโจทย์</button>",
+      "css": ".ds-btn-primary { background: var(--accent, #2dd4bf); color: var(--accent-ink, #071210); padding: 8px 16px; border-radius: 8px; border: 1px solid transparent; font-weight: 500; transition: transform 140ms cubic-bezier(0.22, 1, 0.36, 1), background-color 140ms; } .ds-btn-primary:active { transform: scale(0.98); }"
+    },
+    {
+      "name": "Socratic 2.0 Declarative Card",
+      "kind": "card",
+      "refersTo": "socratic-card",
+      "description": "Structured OpenUI-inspired response card separating Concept, Step, Choices, and Worked Example.",
+      "html": "<article class=\"ds-soc-card\"><header class=\"ds-soc-head\"><span>แก้โจทย์ทีละก้าว</span><span>L2 ม.ปลาย</span></header><div class=\"ds-soc-block\"><strong>แก่นแนวคิด</strong><p>เริ่มจากระบุแรงลัพธ์บนแกนเอียง</p></div></article>",
+      "css": ".ds-soc-card { background: var(--surface, #11141c); border: 1px solid var(--border, rgba(238,240,245,0.09)); border-radius: 12px; padding: 16px; display: grid; gap: 12px; } .ds-soc-head { display: flex; justify-content: space-between; font-size: 12px; color: var(--secondary, #a3a9b8); } .ds-soc-block { background: var(--raised, #1a1e28); border: 1px solid var(--border, rgba(238,240,245,0.09)); border-radius: 8px; padding: 12px; }"
+    }
+  ],
+  "narrative": {
+    "northStar": "The Archival Lab Bench & Editorial Instrument Console",
+    "overview": "3PSTEM merges quiet Ink-Dark laboratory precision with Warm Editorial 3D Minimalism inspired by 3PLibrary.",
+    "keyCharacteristics": [
+      "100% offline typography without overused AI-default sans families or external font CDNs",
+      "Neutral tonal steps with 1px hairlines and zero side-tab stripes or dark-glow halos",
+      "GPU-composited Expressive Motion with complete prefers-reduced-motion compliance"
+    ],
+    "rules": [
+      { "name": "The Quiet Chrome Rule", "body": "Navigation, cards, and containers stay neutral; never paint multi-hue gradients or zero-offset colored glows onto routine chrome.", "section": "colors" },
+      { "name": "The Weight-Restraint Rule", "body": "Keep headings at weight 400-500 (600 max on brand wordmark and element symbols).", "section": "typography" },
+      { "name": "The Full-Border Rule", "body": "Never use one-sided border-left stripes on rounded containers; use a complete 1px hairline border.", "section": "elevation" }
+    ],
+    "dos": [
+      "Do keep all spacing on the 4px grid and enforce tabular-nums on numeric readouts.",
+      "Do clean up all event listeners, ResizeObservers, and Three.js resources on re-render."
+    ],
+    "donts": [
+      "Don't use emoji characters, external CDNs, Google Fonts, or overused AI-default sans families.",
+      "Don't use border-left side-tab stripes, colored box-shadow glows, or looping decorative motion."
+    ]
+  }
+}

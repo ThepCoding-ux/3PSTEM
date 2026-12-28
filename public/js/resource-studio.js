@@ -384,29 +384,48 @@
         }
 
         facetBar.replaceChildren();
+        facetBar.classList.add('resource-facet-groups');
         if (!opts.chapter_id && subjectMap.size) {
-          facetBar.append(makeBtn('ทุกวิชา', () => { filter.subject_id = ''; filter.chapter_id = ''; load(); }, 'chip-btn'));
+          const subjRow = makeEl('div', '', 'resource-facet-row');
+          subjRow.append(makeEl('span', 'วิชา', 'resource-facet-label'));
+          const allBtn = makeBtn('ทุกวิชา', () => { filter.subject_id = ''; filter.chapter_id = ''; load(); }, 'chip-btn');
+          allBtn.setAttribute('aria-pressed', String(!filter.subject_id));
+          subjRow.append(allBtn);
           for (const s of subjectMap.values()) {
             const c = makeBtn(`${s.name_th} (${s.count})`, () => { filter.subject_id = s.id; filter.chapter_id = ''; load(); }, 'chip-btn');
             c.setAttribute('aria-pressed', String(filter.subject_id === s.id));
-            facetBar.append(c);
+            subjRow.append(c);
           }
+          facetBar.append(subjRow);
+          host.StemMotionUX?.bindSlidingIndicator?.(subjRow, 'button');
         }
-        for (const k of kindMap.values()) {
-          const c = makeBtn(`${KIND_LABELS[k.kind] || k.kind} (${k.count})`, () => {
-            filter.resource_kind = filter.resource_kind === k.kind ? '' : k.kind;
-            load();
-          }, 'chip-btn');
-          c.setAttribute('aria-pressed', String(filter.resource_kind === k.kind));
-          facetBar.append(c);
+        if (kindMap.size) {
+          const kindRow = makeEl('div', '', 'resource-facet-row');
+          kindRow.append(makeEl('span', 'ประเภท', 'resource-facet-label'));
+          for (const k of kindMap.values()) {
+            const c = makeBtn(`${KIND_LABELS[k.kind] || k.kind} (${k.count})`, () => {
+              filter.resource_kind = filter.resource_kind === k.kind ? '' : k.kind;
+              load();
+            }, 'chip-btn');
+            c.setAttribute('aria-pressed', String(filter.resource_kind === k.kind));
+            kindRow.append(c);
+          }
+          facetBar.append(kindRow);
+          host.StemMotionUX?.bindSlidingIndicator?.(kindRow, 'button');
         }
-        for (const d of depthMap.values()) {
-          const c = makeBtn(`${DEPTH_LABELS[d.level] || d.level} (${d.count})`, () => {
-            filter.depth_level = filter.depth_level === d.level ? '' : d.level;
-            load();
-          }, 'chip-btn');
-          c.setAttribute('aria-pressed', String(filter.depth_level === d.level));
-          facetBar.append(c);
+        if (depthMap.size) {
+          const depthRow = makeEl('div', '', 'resource-facet-row');
+          depthRow.append(makeEl('span', 'ระดับ', 'resource-facet-label'));
+          for (const d of depthMap.values()) {
+            const c = makeBtn(`${DEPTH_LABELS[d.level] || d.level} (${d.count})`, () => {
+              filter.depth_level = filter.depth_level === d.level ? '' : d.level;
+              load();
+            }, 'chip-btn');
+            c.setAttribute('aria-pressed', String(filter.depth_level === d.level));
+            depthRow.append(c);
+          }
+          facetBar.append(depthRow);
+          host.StemMotionUX?.bindSlidingIndicator?.(depthRow, 'button');
         }
 
         const isCrossDisciplinary = new Set(['social', 'economics', 'geography', 'astronomy', 'english']).has(filter.subject_id);

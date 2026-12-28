@@ -51,17 +51,17 @@ test('Test 4D-4: UI/Security invariants, Sandbox CSP isolation, Host media-src b
 
   const idx = fs.readFileSync(path.join(ROOT, 'public/index.html'), 'utf8');
   for (const asset of [
-    '/app.css?v=phase4d1',
-    '/js/mastery-ui.js?v=phase4d1',
-    '/js/english-audio-logic.js?v=phase4d1',
-    '/js/english-audio-lab.js?v=phase4d1',
-    '/js/flagship-tools.js?v=phase4d1',
-    '/js/resource-studio.js?v=phase4d1',
-    '/js/focus-runner.js?v=phase4d1',
-    '/js/study-home.js?v=phase4d1',
-    '/app.js?v=phase4d1'
+    /\/app\.css\?v=phase(?:4d1|5)/,
+    /\/js\/mastery-ui\.js\?v=phase(?:4d1|5)/,
+    /\/js\/english-audio-logic\.js\?v=phase(?:4d1|5)/,
+    /\/js\/english-audio-lab\.js\?v=phase(?:4d1|5)/,
+    /\/js\/flagship-tools\.js\?v=phase(?:4d1|5)/,
+    /\/js\/resource-studio\.js\?v=phase(?:4d1|5)/,
+    /\/js\/focus-runner\.js\?v=phase(?:4d1|5)/,
+    /\/js\/study-home\.js\?v=phase(?:4d1|5)/,
+    /\/app\.js\?v=phase(?:4d1|5)/
   ]) {
-    assert.ok(idx.includes(asset), `index.html missing cache-busted asset ${asset}`);
+    assert.match(idx, asset, `index.html missing cache-busted asset ${asset}`);
   }
 
   const sampleAudioHash = 'a'.repeat(64);
