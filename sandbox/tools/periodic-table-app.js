@@ -23,7 +23,9 @@
 
     const elements = data.ELEMENTS;
     const byZ = new Map(elements.map(e => [e.z, e]));
-    let selectedZ = 6; // Carbon default
+    let selectedZ = 24; // Chromium highlights real Aufbau exception & rich oxidation states
+    let hoveredZ = null;
+    let tableMode = 'properties'; // properties | electrons
     let view3d = 'bohr'; // bohr | orbital | crystal
     let infoTab = 'basic'; // basic | advanced
     let heatmapMode = 'category';
@@ -31,6 +33,9 @@
     let query = '';
     let catFilter = '';
     let blockFilter = '';
+    let oxFilter = null;
+    let showAllSubshells = false;
+    let selectedOrbital = null; // { n, l, subshell, m }
     let quizOpen = false;
     let quizMode = 'property_guess';
     let quizInstance = null;
@@ -43,46 +48,80 @@
     const root = el('section', '', 'pt-shell');
     const style = document.createElement('style');
     style.textContent = `
-      .pt-shell { display: flex; flex-direction: column; gap: 10px; color: var(--text); font: 400 13px/1.45 system-ui, -apple-system, "IBM Plex Sans Thai", sans-serif; }
-      .pt-bar { display: flex; flex-wrap: wrap; gap: 8px; align-items: center; padding: 8px 10px; border: 1px solid var(--border); border-radius: 10px; background: var(--surface); }
-      .pt-bar label { display: inline-flex; align-items: center; gap: 6px; font-size: 12px; color: var(--secondary); }
-      .pt-bar input[type="search"] { min-width: 150px; }
-      .pt-temp-row { display: flex; flex-wrap: wrap; gap: 8px; align-items: center; width: 100%; }
+      .pt-shell { display: flex; flex-direction: column; gap: 12px; color: var(--text); font: 400 14px/1.45 "IBM Plex Sans Thai", system-ui, sans-serif; }
+      .pt-bar { display: flex; flex-wrap: wrap; gap: 8px; align-items: center; padding: 12px; border: 1px solid var(--border); border-radius: 12px; background: var(--surface); }
+      .pt-mode-row { display: flex; flex-wrap: wrap; gap: 8px; align-items: center; width: 100%; justify-content: space-between; padding-bottom: 8px; border-bottom: 1px solid var(--border); }
+      .pt-bar label { display: inline-flex; align-items: center; gap: 8px; font-size: 13px; color: var(--secondary); }
+      .pt-bar input[type="search"] { min-width: 160px; }
+      .pt-temp-row, .pt-ox-bar { display: flex; flex-wrap: wrap; gap: 8px; align-items: center; width: 100%; }
       .pt-temp-row input[type="range"] { flex: 1; min-width: 140px; }
-      .pt-btn { cursor: pointer; font-size: 12px; padding: 4px 8px; }
-      .pt-btn[aria-pressed="true"] { border-color: var(--accent); color: var(--accent); }
-      .pt-grid-scroll { width: 100%; max-width: 100%; overflow-x: auto; padding-bottom: 4px; border: 1px solid var(--border); border-radius: 10px; background: var(--surface); }
-      .pt-grid { display: grid; grid-template-columns: repeat(18, minmax(46px, 1fr)); grid-template-rows: repeat(7, 46px) 10px repeat(2, 46px); gap: 3px; min-width: 860px; padding: 8px; }
-      .pt-cell { display: flex; flex-direction: column; align-items: center; justify-content: center; border-radius: 6px; border: 1px solid transparent; padding: 2px; cursor: pointer; position: relative; transition: transform 120ms ease, border-color 120ms ease; line-height: 1.1; }
+      .pt-btn { cursor: pointer; font-size: 13px; padding: 6px 12px; border-radius: 8px; border: 1px solid var(--border); background: var(--raised); color: var(--text); touch-action: manipulation; transition: background-color 140ms cubic-bezier(0.22, 1, 0.36, 1), border-color 140ms cubic-bezier(0.22, 1, 0.36, 1), color 140ms cubic-bezier(0.22, 1, 0.36, 1); }
+      .pt-btn[aria-pressed="true"] { border-color: var(--accent); color: var(--accent); background: var(--surface); }
+      .pt-grid-scroll { width: 100%; max-width: 100%; overflow-x: auto; padding-bottom: 4px; border: 1px solid var(--border); border-radius: 12px; background: var(--surface); }
+      .pt-grid { display: grid; grid-template-columns: repeat(18, minmax(52px, 1fr)); grid-template-rows: repeat(7, 54px) 12px repeat(2, 54px); gap: 4px; min-width: 960px; padding: 12px; }
+      .pt-cell { display: flex; flex-direction: column; align-items: center; justify-content: center; border-radius: 6px; border: 1px solid transparent; padding: 2px 3px; cursor: pointer; position: relative; transition: transform 140ms cubic-bezier(0.22, 1, 0.36, 1), border-color 140ms cubic-bezier(0.22, 1, 0.36, 1), opacity 140ms cubic-bezier(0.22, 1, 0.36, 1); line-height: 1.12; min-width: 0; }
       .pt-cell:hover { transform: translateY(-1px); }
-      .pt-cell.is-dim { opacity: 0.22; }
+      .pt-cell.is-dim { opacity: 0.2; }
       .pt-cell.is-selected { outline: 2px solid var(--accent); outline-offset: 1px; z-index: 2; }
-      .pt-cell-z { font-size: 9px; opacity: 0.85; align-self: flex-start; padding-left: 2px; }
-      .pt-cell-sym { font-size: 14px; font-weight: 600; }
-      .pt-cell-phase { position: absolute; top: 2px; right: 3px; font-size: 8px; font-weight: 600; opacity: 0.9; }
-      .pt-cell-sub { font-size: 8px; opacity: 0.8; max-width: 100%; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
-      .pt-gap-label { display: flex; align-items: center; justify-content: flex-end; font-size: 10px; color: var(--muted); padding-right: 4px; }
-      .pt-inspector { display: grid; grid-template-columns: minmax(0, 1.35fr) minmax(240px, 1fr); gap: 10px; }
-      .pt-stage-panel, .pt-info-panel, .pt-quiz-panel { border: 1px solid var(--border); border-radius: 10px; background: var(--surface); padding: 10px; display: flex; flex-direction: column; gap: 8px; min-width: 0; }
+      .pt-cell-z { font-size: 10px; font-family: ui-monospace, monospace; font-variant-numeric: tabular-nums; opacity: 0.85; align-self: flex-start; padding-left: 2px; }
+      .pt-cell-sym { font-size: 15px; font-weight: 600; }
+      .pt-cell-phase { position: absolute; top: 2px; right: 3px; font-size: 10px; font-family: ui-monospace, monospace; font-weight: 500; opacity: 0.85; }
+      .pt-cell-sub { font-size: 10px; opacity: 0.85; max-width: 100%; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+      .pt-cell-ox { display: flex; flex-wrap: wrap; justify-content: center; gap: 2px; max-width: 100%; overflow: hidden; max-height: 20px; font-family: ui-monospace, monospace; font-size: 10px; line-height: 1.05; }
+      .pt-ox-common { font-weight: 600; opacity: 1; }
+      .pt-ox-minor { font-weight: 400; opacity: 0.56; }
+      .pt-gap-label { display: flex; align-items: center; justify-content: flex-end; font-size: 11px; font-family: ui-monospace, monospace; color: var(--muted); padding-right: 4px; }
+      .pt-orbital-panel { border: 1px solid var(--border); border-radius: 12px; background: var(--surface); padding: 12px 16px; display: flex; flex-direction: column; gap: 12px; }
+      .pt-orbital-head { display: flex; flex-wrap: wrap; align-items: center; justify-content: space-between; gap: 8px; }
+      .pt-orbital-head h3 { margin: 0; font-size: 15px; font-weight: 500; }
+      .pt-orbital-meta { display: flex; flex-wrap: wrap; gap: 8px; align-items: center; font-size: 12px; color: var(--secondary); font-family: ui-monospace, monospace; font-variant-numeric: tabular-nums; }
+      .pt-orbital-strip { display: flex; flex-wrap: wrap; gap: 12px; align-items: flex-end; }
+      .pt-subshell { display: flex; flex-direction: column; gap: 4px; padding: 8px; border-radius: 8px; border: 1px solid var(--border); background: var(--bg); }
+      .pt-subshell.is-valence { border-color: var(--accent); }
+      .pt-subshell-label { font-size: 12px; font-family: ui-monospace, monospace; color: var(--secondary); display: flex; justify-content: space-between; gap: 8px; }
+      .pt-boxes { display: flex; gap: 4px; }
+      .pt-box { display: flex; flex-direction: column; align-items: center; justify-content: center; width: 32px; min-height: 36px; border-radius: 4px; border: 1px solid var(--border); background: var(--surface); color: var(--text); cursor: pointer; padding: 2px; font-family: ui-monospace, monospace; transition: border-color 140ms cubic-bezier(0.22, 1, 0.36, 1), background-color 140ms cubic-bezier(0.22, 1, 0.36, 1); }
+      .pt-box:hover, .pt-box[aria-pressed="true"] { border-color: var(--accent); background: var(--raised); }
+      .pt-box-arrows { font-size: 14px; line-height: 1.1; letter-spacing: 1px; }
+      .pt-box-m { font-size: 10px; color: var(--muted); }
+      .pt-exception-note { margin: 0; padding: 8px 12px; border-radius: 8px; border: 1px solid var(--border); background: var(--bg); font-size: 13px; color: var(--text); }
+      .pt-inspector { display: grid; grid-template-columns: minmax(0, 1.35fr) minmax(260px, 1fr); gap: 12px; }
+      .pt-stage-panel, .pt-info-panel, .pt-quiz-panel { border: 1px solid var(--border); border-radius: 12px; background: var(--surface); padding: 12px; display: flex; flex-direction: column; gap: 8px; min-width: 0; }
       .pt-stage3d { width: 100%; height: 320px; border: 1px solid var(--border); border-radius: 8px; overflow: hidden; background: var(--bg); }
-      .pt-tabs { display: flex; flex-wrap: wrap; gap: 6px; align-items: center; }
-      .pt-note { margin: 0; font-size: 12px; color: var(--secondary); }
-      .pt-kv { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 6px; margin: 0; }
-      .pt-kv div { padding: 6px 8px; border: 1px solid var(--border); border-radius: 6px; background: var(--bg); }
-      .pt-kv dt { font-size: 10px; color: var(--muted); }
-      .pt-kv dd { margin: 2px 0 0; font-size: 12px; font-family: ui-monospace, monospace; word-break: break-word; }
-      .pt-hero { display: flex; align-items: baseline; justify-content: space-between; gap: 8px; }
-      .pt-hero h2 { margin: 0; font-size: 18px; }
-      .pt-badge { font-size: 11px; padding: 2px 8px; border-radius: 999px; border: 1px solid var(--border); color: var(--accent); }
-      .pt-quiz-opts { display: grid; grid-template-columns: repeat(auto-fit, minmax(180px, 1fr)); gap: 6px; }
-      .pt-legend { display: flex; flex-wrap: wrap; gap: 10px; font-size: 11px; color: var(--secondary); }
-      @media (max-width: 680px) { .pt-inspector { grid-template-columns: 1fr; } .pt-stage3d { height: 260px; } }
-      @media (prefers-reduced-motion: reduce) { .pt-cell { transition: none; } .pt-cell:hover { transform: none; } }
+      .pt-tabs { display: flex; flex-wrap: wrap; gap: 8px; align-items: center; }
+      .pt-note { margin: 0; font-size: 13px; color: var(--secondary); }
+      .pt-kv { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 8px; margin: 0; }
+      .pt-kv div { padding: 8px; border: 1px solid var(--border); border-radius: 8px; background: var(--bg); }
+      .pt-kv dt { font-size: 12px; color: var(--muted); }
+      .pt-kv dd { margin: 4px 0 0; font-size: 13px; font-family: ui-monospace, monospace; font-variant-numeric: tabular-nums; word-break: break-word; }
+      .pt-hero { display: flex; align-items: baseline; justify-content: space-between; gap: 8px; flex-wrap: wrap; }
+      .pt-hero h2 { margin: 0; font-size: 18px; font-weight: 500; }
+      .pt-badge { font-size: 12px; font-family: ui-monospace, monospace; font-variant-numeric: tabular-nums; padding: 2px 8px; border-radius: 6px; border: 1px solid var(--border); color: var(--accent); background: var(--bg); }
+      .pt-phase-key { display: inline-flex; align-items: center; gap: 8px; font-size: 12px; color: var(--secondary); }
+      .pt-swatch { display: inline-block; width: 10px; height: 10px; border-radius: 4px; vertical-align: middle; margin-right: 4px; }
+      .pt-quiz-opts { display: grid; grid-template-columns: repeat(auto-fit, minmax(180px, 1fr)); gap: 8px; }
+      .pt-legend { display: flex; flex-wrap: wrap; gap: 12px; font-size: 12px; color: var(--secondary); }
+      @media (max-width: 720px) { .pt-inspector { grid-template-columns: 1fr; } .pt-stage3d { height: 260px; } }
+      @media (prefers-reduced-motion: reduce) { .pt-cell, .pt-btn, .pt-box { transition: none; } .pt-cell:hover { transform: none; } }
     `;
     root.appendChild(style);
 
-    // Controls Bar
+    // Top Controls Bar
     const bar = el('div', '', 'pt-bar');
+    const modeRow = el('div', '', 'pt-mode-row');
+    const modeTabs = el('div', '', 'pt-tabs');
+    const modePropBtn = el('button', 'สมบัติ & สถานะ (Properties)', 'pt-btn');
+    modePropBtn.type = 'button';
+    modePropBtn.setAttribute('aria-pressed', 'true');
+    const modeElecBtn = el('button', 'อิเล็กตรอน & เลขออกซิเดชัน (Electrons & Oxidation)', 'pt-btn');
+    modeElecBtn.type = 'button';
+    modeElecBtn.setAttribute('aria-pressed', 'false');
+    const quizToggle = el('button', 'Quiz Mode', 'pt-btn');
+    quizToggle.type = 'button';
+    quizToggle.setAttribute('aria-pressed', 'false');
+    modeTabs.append(modePropBtn, modeElecBtn, quizToggle);
+    modeRow.append(modeTabs);
+
     const searchInput = document.createElement('input');
     searchInput.type = 'search';
     searchInput.placeholder = 'ค้นหา: ชื่อไทย / EN / สัญลักษณ์ / Z';
@@ -108,11 +147,8 @@
       heatSel.appendChild(new Option(m.label_th + (m.unit ? ` (${m.unit})` : ''), m.id));
     }
 
-    const quizToggle = el('button', 'Quiz Mode', 'pt-btn');
-    quizToggle.type = 'button';
-    quizToggle.setAttribute('aria-pressed', 'false');
-
-    bar.append(searchInput, catSel, blockSel, heatSel, quizToggle);
+    const filterRow = el('div', '', 'pt-tabs');
+    filterRow.append(searchInput, catSel, blockSel, heatSel);
 
     const tempRow = el('div', '', 'pt-temp-row');
     const tempLbl = el('label', 'อุณหภูมิ: ');
@@ -139,13 +175,69 @@
     const legend = el('div', '', 'pt-legend');
     legend.append(el('span', 'S = ของแข็ง'), el('span', 'L = ของเหลว'), el('span', 'G = แก๊ส'), el('span', '? = ไม่ทราบข้อมูล'));
     tempRow.appendChild(legend);
-    bar.appendChild(tempRow);
+
+    // Oxidation State Quick-Filter Bar (visible in Electrons & Oxidation States mode)
+    const oxBar = el('div', '', 'pt-ox-bar');
+    oxBar.hidden = true;
+    oxBar.append(el('span', 'กรองเลขออกซิเดชัน:', 'pt-note'));
+    const oxButtons = new Map();
+    const oxAllBtn = el('button', 'ทั้งหมด', 'pt-btn');
+    oxAllBtn.type = 'button';
+    oxAllBtn.setAttribute('aria-pressed', 'true');
+    oxAllBtn.addEventListener('click', () => {
+      oxFilter = null;
+      syncOxButtons();
+      paintCells();
+    });
+    oxBar.append(oxAllBtn);
+    for (const val of [-4, -3, -2, -1, 0, 1, 2, 3, 4, 5, 6, 7]) {
+      const btn = el('button', logic.formatOxidationState(val), 'pt-btn');
+      btn.type = 'button';
+      btn.setAttribute('aria-pressed', 'false');
+      btn.addEventListener('click', () => {
+        oxFilter = oxFilter === val ? null : val;
+        syncOxButtons();
+        paintCells();
+      });
+      oxButtons.set(val, btn);
+      oxBar.append(btn);
+    }
+    function syncOxButtons() {
+      oxAllBtn.setAttribute('aria-pressed', String(oxFilter === null));
+      for (const [val, btn] of oxButtons.entries()) {
+        btn.setAttribute('aria-pressed', String(oxFilter === val));
+      }
+    }
+
+    bar.append(modeRow, filterRow, tempRow, oxBar);
 
     // Quiz Panel
     const quizPanel = el('section', '', 'pt-quiz-panel');
     quizPanel.hidden = true;
 
-    // 18-Column Scrollable Grid (Guardrail a)
+    // Live Spin Orbital Box Diagram Panel (1s..7p, 4f, 5f)
+    const orbitalPanel = el('section', '', 'pt-orbital-panel');
+    orbitalPanel.setAttribute('aria-label', 'แผนภาพกล่องออร์บิทัลและสปินอิเล็กตรอน');
+    const orbitalHead = el('div', '', 'pt-orbital-head');
+    const orbitalTitle = el('h3', 'Spin Orbital Box Diagram (1s–7p, 4f, 5f)');
+    const orbitalHeadTools = el('div', '', 'pt-tabs');
+    const toggleAllSubBtn = el('button', 'แสดงครบ 1s–7p', 'pt-btn');
+    toggleAllSubBtn.type = 'button';
+    toggleAllSubBtn.setAttribute('aria-pressed', 'false');
+    toggleAllSubBtn.addEventListener('click', () => {
+      showAllSubshells = !showAllSubshells;
+      toggleAllSubBtn.setAttribute('aria-pressed', String(showAllSubshells));
+      paintOrbitalBoxes();
+    });
+    orbitalHeadTools.append(toggleAllSubBtn);
+    orbitalHead.append(orbitalTitle, orbitalHeadTools);
+    const orbitalMeta = el('div', '', 'pt-orbital-meta');
+    const orbitalException = el('p', '', 'pt-exception-note');
+    orbitalException.hidden = true;
+    const orbitalStrip = el('div', '', 'pt-orbital-strip');
+    orbitalPanel.append(orbitalHead, orbitalMeta, orbitalException, orbitalStrip);
+
+    // 18-Column Scrollable Grid
     const gridScroll = el('div', '', 'pt-grid-scroll');
     const gridEl = el('div', '', 'pt-grid');
     gridScroll.appendChild(gridEl);
@@ -154,10 +246,12 @@
     const inspector = el('div', '', 'pt-inspector');
     const stagePanel = el('div', '', 'pt-stage-panel');
     const viewTabs = el('div', '', 'pt-tabs');
+    const quantumBar = el('div', '', 'pt-tabs');
+    quantumBar.hidden = true;
     const stageHost = el('div', '', 'pt-stage3d');
     const stageCaption = el('p', '', 'pt-note');
     const toolbarHost = el('div', '', 'pt-tabs');
-    stagePanel.append(viewTabs, stageHost, stageCaption, toolbarHost);
+    stagePanel.append(viewTabs, quantumBar, stageHost, stageCaption, toolbarHost);
 
     const infoPanel = el('div', '', 'pt-info-panel');
     const infoHeader = el('div', '', 'pt-hero');
@@ -166,11 +260,30 @@
     infoPanel.append(infoHeader, infoTabs, infoBody);
 
     inspector.append(stagePanel, infoPanel);
-    root.append(bar, quizPanel, gridScroll, inspector);
+    root.append(bar, quizPanel, orbitalPanel, gridScroll, inspector);
     container.replaceChildren(root);
 
     const cellMap = new Map();
     const themeNow = () => (document.documentElement.dataset.theme === 'cream' ? 'cream' : 'dark');
+    const activeElement = () => byZ.get(hoveredZ ?? selectedZ) || byZ.get(selectedZ) || elements[0];
+
+    function setTableMode(nextMode) {
+      tableMode = nextMode === 'electrons' ? 'electrons' : 'properties';
+      modePropBtn.setAttribute('aria-pressed', String(tableMode === 'properties'));
+      modeElecBtn.setAttribute('aria-pressed', String(tableMode === 'electrons'));
+      tempRow.hidden = tableMode === 'electrons';
+      heatSel.hidden = tableMode === 'electrons';
+      oxBar.hidden = tableMode !== 'electrons';
+      if (tableMode === 'electrons' && view3d === 'bohr') {
+        view3d = 'orbital';
+      }
+      paintCells();
+      paintOrbitalBoxes();
+      rebuild3D();
+    }
+
+    modePropBtn.addEventListener('click', () => setTableMode('properties'));
+    modeElecBtn.addEventListener('click', () => setTableMode('electrons'));
 
     function buildGrid() {
       gridEl.replaceChildren();
@@ -194,36 +307,134 @@
         const pEl = el('span', '', 'pt-cell-phase');
         const symEl = el('span', item.symbol, 'pt-cell-sym');
         const subEl = el('span', item.name_en, 'pt-cell-sub');
-        btn.append(zEl, pEl, symEl, subEl);
+        const oxEl = el('span', '', 'pt-cell-ox');
+        oxEl.hidden = true;
+        btn.append(zEl, pEl, symEl, subEl, oxEl);
+
         btn.addEventListener('click', () => {
           selectedZ = item.z;
+          hoveredZ = null;
+          selectedOrbital = null;
           paintSelectionAndInfo();
+          paintOrbitalBoxes();
           rebuild3D();
         });
+        btn.addEventListener('pointerenter', () => {
+          hoveredZ = item.z;
+          paintOrbitalBoxes();
+        });
+        btn.addEventListener('focus', () => {
+          hoveredZ = item.z;
+          paintOrbitalBoxes();
+        });
         gridEl.appendChild(btn);
-        cellMap.set(item.z, { btn, pEl, subEl, item });
+        cellMap.set(item.z, { btn, pEl, subEl, oxEl, item });
       }
+      gridEl.addEventListener('pointerleave', () => {
+        if (hoveredZ !== null) {
+          hoveredZ = null;
+          paintOrbitalBoxes();
+        }
+      });
       paintCells();
     }
 
     function paintCells() {
       const th = themeNow();
-      const scale = logic.computeHeatmapScale(elements, heatmapMode);
+      const effectiveHeat = tableMode === 'electrons' ? 'category' : heatmapMode;
+      const scale = logic.computeHeatmapScale(elements, effectiveHeat);
       const matched = new Set(logic.filterElements(elements, { query, category: catFilter, block: blockFilter }).map(e => e.z));
       const phaseChar = { solid: 'S', liquid: 'L', gas: 'G', unknown: '?' };
 
       for (const [z, entry] of cellMap.entries()) {
-        const c = logic.getElementHeatColor(entry.item, heatmapMode, th, scale);
+        const c = logic.getElementHeatColor(entry.item, effectiveHeat, th, scale);
         entry.btn.style.background = c.bg;
         entry.btn.style.borderColor = c.border;
         entry.btn.style.color = c.text;
-        entry.btn.classList.toggle('is-dim', !matched.has(z));
+        const oxMatches = oxFilter === null || entry.item.oxidation_states.includes(oxFilter);
+        entry.btn.classList.toggle('is-dim', !matched.has(z) || !oxMatches);
         entry.btn.classList.toggle('is-selected', z === selectedZ);
-        const phase = logic.getPhaseAtTemperature(entry.item, tempK);
-        entry.pEl.textContent = phaseChar[phase] || '?';
-        entry.subEl.textContent = heatmapMode === 'category'
-          ? entry.item.name_en
-          : (c.value === null ? 'N/A' : String(c.value));
+
+        if (tableMode === 'electrons') {
+          entry.pEl.textContent = entry.item.block;
+          entry.subEl.hidden = true;
+          entry.oxEl.hidden = false;
+          entry.oxEl.replaceChildren();
+          const oxDisp = logic.getOxidationDisplay(entry.item);
+          const shown = oxDisp.entries.slice(0, 6);
+          for (const o of shown) {
+            entry.oxEl.appendChild(el('span', o.label, o.isCommon ? 'pt-ox-common' : 'pt-ox-minor'));
+          }
+        } else {
+          const phase = logic.getPhaseAtTemperature(entry.item, tempK);
+          entry.pEl.textContent = phaseChar[phase] || '?';
+          entry.subEl.hidden = false;
+          entry.oxEl.hidden = true;
+          entry.subEl.textContent = heatmapMode === 'category'
+            ? entry.item.name_en
+            : (c.value === null ? 'N/A' : String(c.value));
+        }
+      }
+    }
+
+    function paintOrbitalBoxes() {
+      const item = activeElement();
+      const diag = logic.computeSpinOrbitalDiagram(item);
+      const oxDisp = logic.getOxidationDisplay(item);
+      orbitalTitle.textContent = `${item.z} ${item.symbol} (${item.name_th}) · ${item.config}`;
+
+      orbitalMeta.replaceChildren(
+        el('span', `e- รวม: ${diag.totalElectrons}`, 'pt-badge'),
+        el('span', `Unpaired: ${diag.unpairedCount} (${diag.magneticType === 'paramagnetic' ? 'Paramagnetic' : 'Diamagnetic'})`, 'pt-badge'),
+        el('span', `Last e-: (n=${diag.lastElectron.n}, l=${diag.lastElectron.l}, m=${diag.lastElectron.m}, s=${diag.lastElectron.s > 0 ? '+1/2' : '-1/2'})`, 'pt-badge'),
+        el('span', `Oxidation เด่น: ${oxDisp.compactText}`, 'pt-badge')
+      );
+
+      if (diag.isAufbauException) {
+        orbitalException.hidden = false;
+        orbitalException.textContent = `Aufbau Exception: ${diag.exceptionReason_th}`;
+      } else {
+        orbitalException.hidden = true;
+      }
+
+      const visibleSubshells = showAllSubshells
+        ? diag.subshells
+        : diag.subshells.filter(s => s.isValence);
+      orbitalStrip.replaceChildren();
+
+      const curOrb = selectedOrbital || {
+        n: diag.lastElectron.n,
+        l: diag.lastElectron.l_symbol,
+        subshell: `${diag.lastElectron.n}${diag.lastElectron.l_symbol}`,
+        m: diag.lastElectron.m
+      };
+
+      for (const sub of visibleSubshells) {
+        const subWrap = el('div', '', 'pt-subshell' + (sub.isValence ? ' is-valence' : ''));
+        const lbl = el('div', '', 'pt-subshell-label');
+        lbl.append(el('strong', sub.subshell), el('span', `${sub.count}/${sub.capacity}`));
+        const boxesRow = el('div', '', 'pt-boxes');
+        for (const box of sub.boxes) {
+          const bBtn = el('button', '', 'pt-box');
+          bBtn.type = 'button';
+          const arrows = box.spins.map(s => (s === 'up' ? '↑' : '↓')).join('') || '·';
+          bBtn.append(el('span', arrows, 'pt-box-arrows'), el('span', String(box.m), 'pt-box-m'));
+          const isCur = curOrb.subshell === sub.subshell && curOrb.m === box.m;
+          bBtn.setAttribute('aria-pressed', String(isCur));
+          bBtn.title = `แสดงออร์บิทัล 3 มิติ ${sub.subshell} (n=${sub.n}, l=${sub.l}, m=${box.m})`;
+          bBtn.addEventListener('click', () => {
+            selectedZ = item.z;
+            hoveredZ = null;
+            selectedOrbital = { n: sub.n, l: sub.l_symbol, subshell: sub.subshell, m: box.m };
+            view3d = 'orbital';
+            paintSelectionAndInfo();
+            paintOrbitalBoxes();
+            rebuild3D();
+          });
+          boxesRow.appendChild(bBtn);
+        }
+        subWrap.append(lbl, boxesRow);
+        orbitalStrip.appendChild(subWrap);
       }
     }
 
@@ -260,24 +471,58 @@
       });
     }
 
+    function renderQuantumControls(spec, outerObj) {
+      quantumBar.hidden = view3d !== 'orbital';
+      if (view3d !== 'orbital') return;
+      quantumBar.replaceChildren();
+      const q = spec.quantum;
+      quantumBar.append(el('span', `(n=${q.n}, l=${q.l}, m=${q.m}) · ${q.orbital_name}`, 'pt-badge'));
+      for (let mVal = -q.l; mVal <= q.l; mVal++) {
+        const b = el('button', `m=${mVal > 0 ? '+' + mVal : mVal}`, 'pt-btn');
+        b.type = 'button';
+        b.setAttribute('aria-pressed', String(q.m === mVal));
+        b.addEventListener('click', () => {
+          selectedOrbital = { n: outerObj.n, l: outerObj.l, subshell: outerObj.subshell, m: mVal };
+          paintOrbitalBoxes();
+          rebuild3D();
+        });
+        quantumBar.appendChild(b);
+      }
+      const key = el('span', '', 'pt-phase-key');
+      const swPos = el('span', '', 'pt-swatch');
+      swPos.style.background = spec.phaseColors.pos;
+      const swNeg = el('span', '', 'pt-swatch');
+      swNeg.style.background = spec.phaseColors.neg;
+      const posWrap = el('span');
+      posWrap.append(swPos, document.createTextNode('เฟส +'));
+      const negWrap = el('span');
+      negWrap.append(swNeg, document.createTextNode('เฟส -'));
+      key.append(posWrap, negWrap);
+      quantumBar.appendChild(key);
+    }
+
     function rebuild3D() {
       const item = byZ.get(selectedZ) || elements[0];
+      const diag = logic.computeSpinOrbitalDiagram(item);
       for (const b of viewTabs.querySelectorAll('button')) {
         b.setAttribute('aria-pressed', String(b.dataset.view === view3d));
       }
       initStage();
       if (!stage || !host.THREE) {
+        quantumBar.hidden = true;
         stageCaption.textContent = 'WebGL / Stem3D ไม่พร้อมใช้งานในบริบทนี้';
         return;
       }
       const T = host.THREE;
+      // Guardrail (d): always dispose previous Three.js group/geometries/materials before building next
       clearActiveGroup();
       const group = new T.Group();
       activeModelGroup = group;
 
       if (view3d === 'bohr') {
+        quantumBar.hidden = true;
         const nucGeo = new T.SphereGeometry(0.44 + Math.min(0.32, item.z * 0.0025), 24, 18);
-        const nucMat = new T.MeshStandardMaterial({ color: 0xf59e0b, roughness: 0.32, metalness: 0.15 });
+        const nucMat = new T.MeshStandardMaterial({ color: 0xe0804f, roughness: 0.32, metalness: 0.15 });
         group.add(new T.Mesh(nucGeo, nucMat));
 
         const numShells = item.shells.length;
@@ -307,10 +552,18 @@
         });
         stageCaption.textContent = `แบบจำลอง Bohr 3 มิติ: ${item.symbol} (${item.shells.join(', ')}) อิเล็กตรอนทั้งหมด ${item.z}`;
       } else if (view3d === 'orbital') {
-        const spec = logic.getOrbitalVisualSpec(item.outer_orbital);
+        const outerObj = selectedOrbital || {
+          n: diag.lastElectron.n,
+          l: diag.lastElectron.l_symbol,
+          subshell: `${diag.lastElectron.n}${diag.lastElectron.l_symbol}`
+        };
+        const mVal = selectedOrbital ? selectedOrbital.m : diag.lastElectron.m;
+        const spec = logic.getOrbitalVisualSpec(outerObj, mVal, themeNow());
+        renderQuantumControls(spec, outerObj);
+
         group.add(host.Stem3D.createAxes(2.4));
-        const posMat = new T.MeshStandardMaterial({ color: 0x2dd4bf, transparent: true, opacity: 0.76, roughness: 0.25 });
-        const negMat = new T.MeshStandardMaterial({ color: 0x38bdf8, transparent: true, opacity: 0.76, roughness: 0.25 });
+        const posMat = new T.MeshStandardMaterial({ color: spec.phaseColors.pos, transparent: true, opacity: 0.82, roughness: 0.22, metalness: 0.08 });
+        const negMat = new T.MeshStandardMaterial({ color: spec.phaseColors.neg, transparent: true, opacity: 0.82, roughness: 0.22, metalness: 0.08 });
         const coreGeo = new T.SphereGeometry(0.14, 16, 12);
         const coreMat = new T.MeshStandardMaterial({ color: 0xf59e0b });
         group.add(new T.Mesh(coreGeo, coreMat));
@@ -321,8 +574,15 @@
           mesh.scale.set(...lobe.scale);
           group.add(mesh);
         }
-        stageCaption.textContent = spec.label_th + ' (สีต่างกันแทนเฟส + และ - ของฟังก์ชันคลื่น)';
+        if (spec.torus) {
+          const torusGeo = new T.TorusGeometry(spec.torus.radius, spec.torus.tube, 18, 48);
+          const torusMesh = new T.Mesh(torusGeo, spec.torus.phase >= 0 ? posMat : negMat);
+          torusMesh.rotation.x = Math.PI / 2;
+          group.add(torusMesh);
+        }
+        stageCaption.textContent = `${spec.label_th} · คลิกกล่องออร์บิทัลหรือปุ่ม m เพื่อเปลี่ยนทิศทาง`;
       } else {
+        quantumBar.hidden = true;
         const spec = logic.getCrystalLatticeSpec(item.crystal);
         if (!spec.atoms.length) {
           const noteGeo = new T.OctahedronGeometry(0.8, 0);
@@ -330,7 +590,7 @@
           group.add(new T.Mesh(noteGeo, noteMat));
           stageCaption.textContent = `${item.symbol}: ${spec.label_th}`;
         } else {
-          const roleColors = { corner: 0x38bdf8, face: 0x2dd4bf, center: 0xf59e0b };
+          const roleColors = { corner: 0x38bdf8, face: 0x2dd4bf, center: 0xe0804f };
           for (const atom of spec.atoms) {
             const g = new T.SphereGeometry(atom.role === 'center' ? 0.26 : 0.2, 18, 14);
             const m = new T.MeshStandardMaterial({ color: roleColors[atom.role] || 0x2dd4bf, roughness: 0.28, metalness: 0.25 });
@@ -346,7 +606,7 @@
             group.add(new T.Line(lg, lineMat));
           }
           if (Array.isArray(spec.bonds)) {
-            const bondMat = new T.LineBasicMaterial({ color: 0xf59e0b });
+            const bondMat = new T.LineBasicMaterial({ color: 0xe0804f });
             for (const [i, j] of spec.bonds) {
               if (!spec.atoms[i] || !spec.atoms[j]) continue;
               const bg = new T.BufferGeometry().setFromPoints([new T.Vector3(...spec.atoms[i].pos), new T.Vector3(...spec.atoms[j].pos)]);
@@ -378,6 +638,7 @@
 
     function paintInfo() {
       const item = byZ.get(selectedZ) || elements[0];
+      const oxDisp = logic.getOxidationDisplay(item);
       const phaseLabel = { solid: 'ของแข็ง (S)', liquid: 'ของเหลว (L)', gas: 'แก๊ส (G)', unknown: 'ไม่ทราบสถานะ' };
       const curPhase = phaseLabel[logic.getPhaseAtTemperature(item, tempK)];
       const catLabel = logic.CATEGORIES[item.category]?.label_th || item.category;
@@ -397,8 +658,8 @@
             ['คาบ / หมู่ / บล็อก', `${item.period} / ${item.group} / ${item.block}`],
             ['อิเล็กตรอนในแต่ละชั้น', item.shells.join(', ')],
             ['เวเลนซ์อิเล็กตรอน', item.valence],
+            ['เลขออกซิเดชันที่พบบ่อย', oxDisp.compactText],
             [`สถานะที่ ${tempK} K`, curPhase],
-            ['สถานะที่ 298 K', phaseLabel[logic.getPhaseAtTemperature(item, 298)]],
             ['โครงสร้างผลึก', item.crystal],
             ['การใช้งานหลัก', item.uses_th]
           ])
@@ -408,10 +669,10 @@
           kv([
             ['การจัดเรียงอิเล็กตรอน', item.config],
             ['ออร์บิทัลชั้นนอกสุด', item.outer_orbital.subshell],
+            ['เลขออกซิเดชันทั้งหมด', oxDisp.entries.map(e => e.label + (e.isCommon ? '*' : '')).join(', ')],
             ['รัศมีอะตอม (pm)', item.radius_pm],
             ['IE1 (kJ/mol)', item.ie1_kj],
             ['EN (Pauling)', item.en_pauling],
-            ['เลขออกซิเดชัน', item.oxidation_states.join(', ')],
             ['จุดหลอมเหลว', item.melt_k !== null ? `${item.melt_k} K (${(item.melt_k - 273.15).toFixed(1)} C)` : 'N/A'],
             ['จุดเดือด', item.boil_k !== null ? `${item.boil_k} K (${(item.boil_k - 273.15).toFixed(1)} C)` : 'N/A'],
             ['ความหนาแน่น (g/cm3)', item.density],
@@ -494,7 +755,10 @@
     });
 
     const mo = typeof MutationObserver === 'function'
-      ? new MutationObserver(() => paintCells())
+      ? new MutationObserver(() => {
+        paintCells();
+        if (view3d === 'orbital') rebuild3D();
+      })
       : null;
     try { mo?.observe(document.documentElement, { attributes: true, attributeFilter: ['data-theme'] }); } catch {}
 
@@ -508,6 +772,7 @@
 
     buildGrid();
     syncTemp();
+    paintOrbitalBoxes();
     rebuild3D();
     return { dispose };
   }

@@ -1115,7 +1115,68 @@
       socBtn.type = 'button';
       const socStuckBtn = el('button', 'btn-quiet', 'ยังติดจุดเดิม');
       socStuckBtn.type = 'button';
-      const socOut = el('div', 'callout fr-socratic-reply');
+      const SOC_MODE_LABELS = {
+        problem_solving: 'แก้โจทย์ทีละก้าว',
+        what_if_stress_test: 'What-If ทดสอบแนวคิด',
+        feynman_teach_back: 'Feynman ซ้อมอธิบาย',
+        scaffolded_escape: 'Escape Hatch'
+      };
+      const SOC_DEPTH_LABELS = {
+        L1_BASIC: 'L1 พื้นฐาน',
+        L2_HS: 'L2 ม.ปลาย',
+        L3_OLYMPIAD: 'L3 โอลิมปิก',
+        L4_UNI: 'L4 มหาวิทยาลัย'
+      };
+
+      function renderSocraticResponseCard(data, onChoose) {
+        const card = el('article', 'soc-card');
+        const head = el('header', 'soc-card-head');
+        const badges = el('div', 'soc-card-badges');
+        badges.append(
+          el('span', 'soc-pill is-accent', SOC_MODE_LABELS[data.socratic_mode] || data.socratic_mode || 'Socratic 2.0'),
+          el('span', 'soc-pill', SOC_DEPTH_LABELS[data.depth_level] || data.depth_level || 'L2 ม.ปลาย')
+        );
+        head.append(badges, el('span', 'hint', data.ai_transparency_badge?.label_th || 'ผู้ช่วย AI แบบ Socratic 2.0 (1 ก้าว ไม่เฉลยเต็ม)'));
+        card.append(head);
+
+        if (data.feed_up) {
+          const conceptBlock = el('section', 'soc-block is-concept');
+          conceptBlock.append(el('span', 'soc-block-label', 'Concept · เป้าหมายแนวคิด'), el('p', '', data.feed_up));
+          card.append(conceptBlock);
+        }
+
+        const stepBlock = el('section', 'soc-block is-step');
+        stepBlock.append(el('span', 'soc-block-label', 'Step · จุดตรวจและก้าวถัดไป'));
+        if (data.feed_back) stepBlock.append(el('p', '', data.feed_back));
+        if (data.feed_forward_question) stepBlock.append(el('p', 'soc-prompt-q', data.feed_forward_question));
+        card.append(stepBlock);
+
+        const choices = Array.isArray(data.scaffolded_choices) ? data.scaffolded_choices : [];
+        if (data.escape_hatch_triggered && choices.length) {
+          const choicesBlock = el('section', 'soc-block is-choices fr-socratic-escape');
+          choicesBlock.append(el('span', 'soc-block-label', 'Choices · เลือกแนวทางคิด (Escape Hatch)'));
+          const grid = el('div', 'soc-choice-grid');
+          for (const ch of choices) {
+            const chBtn = el('button', 'soc-choice-btn', '');
+            chBtn.type = 'button';
+            chBtn.append(el('strong', '', (ch.id ? ch.id + ': ' : '') + (ch.label_th || '')));
+            if (ch.hint_th) chBtn.append(el('small', '', ch.hint_th));
+            chBtn.addEventListener('click', () => onChoose(ch));
+            grid.append(chBtn);
+          }
+          choicesBlock.append(grid);
+          card.append(choicesBlock);
+        }
+
+        if (data.worked_mini_example) {
+          const exBlock = el('section', 'soc-block is-example');
+          exBlock.append(el('span', 'soc-block-label', 'Worked Example · ตัวอย่างเทียบเคียง'), el('p', '', data.worked_mini_example));
+          card.append(exBlock);
+        }
+        return card;
+      }
+
+      const socOut = el('div', 'fr-socratic-reply');
       socOut.hidden = true;
       const syncSocGate = () => {
         const len = socDraft.value.trim().length;
@@ -1161,34 +1222,12 @@
             return;
           }
           if (data.thread_id) socraticThreads.set(q.id, data.thread_id);
-          const replyNodes = [
-            el('div', 'hint', data.ai_transparency_badge?.label_th || 'ผู้ช่วย AI แบบ Socratic 2.0 (1 ก้าว ไม่เฉลยเต็ม)'),
-            el('p', '', 'Feed Up: ' + (data.feed_up || '')),
-            el('p', '', 'Feed Back: ' + (data.feed_back || '')),
-            el('p', '', 'Feed Forward: ' + (data.feed_forward_question || ''))
-          ];
-          if (data.escape_hatch_triggered) {
-            const escWrap = el('div', 'fr-socratic-escape');
-            escWrap.append(el('strong', '', 'Escape Hatch: เลือกแนวทางคิดที่ต้องการลองก่อน'));
-            const choicesRow = el('div', 'tools');
-            for (const ch of (Array.isArray(data.scaffolded_choices) ? data.scaffolded_choices : [])) {
-              const chBtn = el('button', 'chip-btn', (ch.id || '') + ': ' + (ch.label_th || ''));
-              chBtn.type = 'button';
-              chBtn.title = ch.hint_th || '';
-              chBtn.addEventListener('click', () => {
-                socDraft.value = 'ลองแนวทาง ' + (ch.id || '') + ': ' + (ch.label_th || '');
-                socraticDrafts.set(q.id, socDraft.value);
-                syncSocGate();
-              });
-              choicesRow.append(chBtn);
-            }
-            escWrap.append(choicesRow);
-            if (data.worked_mini_example) {
-              escWrap.append(el('p', 'hint', 'ตัวอย่างย่อ: ' + data.worked_mini_example));
-            }
-            replyNodes.push(escWrap);
-          }
-          socOut.replaceChildren(...replyNodes);
+          const card = renderSocraticResponseCard(data, ch => {
+            socDraft.value = 'ลองแนวทาง ' + (ch.id || '') + ': ' + (ch.label_th || '');
+            socraticDrafts.set(q.id, socDraft.value);
+            syncSocGate();
+          });
+          socOut.replaceChildren(card);
           socOut.hidden = false;
         } catch (err) {
           socOut.hidden = false;
@@ -1583,6 +1622,9 @@
       const panel = el('div', `callout fr-feedback-card ${toneClass}`);
       const head = el('div', 'fr-feedback-head');
       head.append(el('strong', '', statusLabel));
+      if (toneClass === 'is-correct') {
+        window.StemMotionUX?.triggerCelebrationBurst?.(head, { levelUp: Boolean(res.mastery_leveled_up) });
+      }
       if (res.correct_answer) {
         const ansSpan = el('span', 'pill-tag', '');
         ansSpan.innerHTML = `เฉลย: ${renderMath(res.correct_answer)}`;

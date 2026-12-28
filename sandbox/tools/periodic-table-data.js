@@ -143,10 +143,55 @@
     [118,'Og','โอกาเนสซอน','Oganesson',294,7,18,7,18,'p','ng','[Rn] 5f14 6d10 7s2 7p6',[2,8,18,32,32,18,8],8,'7p',null,null,null,null,null,null,[0],'Unknown','294Og','ธาตุสังเคราะห์หนักสุดในตารางธาตุปัจจุบัน']
   ];
 
+  // Extended IUPAC/ptable oxidation states (minor states merged with RAW common states; common subset bolded)
+  const OX_ENRICH = {
+    1:  { all: [-1, 1], common: [-1, 1] },
+    6:  { all: [-4, -3, -2, -1, 0, 1, 2, 3, 4], common: [-4, 4] },
+    7:  { all: [-3, -2, -1, 1, 2, 3, 4, 5], common: [-3, 3, 5] },
+    8:  { all: [-2, -1, 1, 2], common: [-2] },
+    14: { all: [-4, -3, -2, -1, 1, 2, 3, 4], common: [-4, 4] },
+    15: { all: [-3, -2, -1, 1, 2, 3, 4, 5], common: [-3, 3, 5] },
+    16: { all: [-2, -1, 1, 2, 3, 4, 5, 6], common: [-2, 4, 6] },
+    17: { all: [-1, 1, 2, 3, 4, 5, 6, 7], common: [-1, 1, 3, 5, 7] },
+    22: { all: [-1, 1, 2, 3, 4], common: [2, 3, 4] },
+    23: { all: [-1, 1, 2, 3, 4, 5], common: [2, 3, 4, 5] },
+    24: { all: [-2, -1, 1, 2, 3, 4, 5, 6], common: [2, 3, 6] },
+    25: { all: [-3, -2, -1, 1, 2, 3, 4, 5, 6, 7], common: [2, 4, 7] },
+    26: { all: [-2, -1, 1, 2, 3, 4, 5, 6], common: [2, 3] },
+    27: { all: [-1, 1, 2, 3, 4, 5], common: [2, 3] },
+    28: { all: [-1, 1, 2, 3, 4], common: [2] },
+    29: { all: [1, 2, 3, 4], common: [1, 2] },
+    33: { all: [-3, 2, 3, 5], common: [-3, 3, 5] },
+    34: { all: [-2, 1, 2, 4, 6], common: [-2, 4, 6] },
+    35: { all: [-1, 1, 3, 4, 5, 7], common: [-1, 1, 5] },
+    42: { all: [-2, -1, 1, 2, 3, 4, 5, 6], common: [4, 6] },
+    44: { all: [-2, 1, 2, 3, 4, 5, 6, 7, 8], common: [3, 4] },
+    46: { all: [1, 2, 4], common: [2, 4] },
+    47: { all: [1, 2, 3], common: [1] },
+    50: { all: [-4, 2, 4], common: [2, 4] },
+    53: { all: [-1, 1, 3, 4, 5, 7], common: [-1, 1, 5, 7] },
+    54: { all: [0, 2, 4, 6, 8], common: [0, 2, 4, 6] },
+    74: { all: [-2, -1, 1, 2, 3, 4, 5, 6], common: [4, 6] },
+    75: { all: [-3, -1, 1, 2, 3, 4, 5, 6, 7], common: [4, 7] },
+    76: { all: [-2, -1, 1, 2, 3, 4, 5, 6, 7, 8], common: [4, 8] },
+    78: { all: [2, 4, 5, 6], common: [2, 4] },
+    79: { all: [-1, 1, 2, 3, 5], common: [1, 3] },
+    80: { all: [1, 2], common: [1, 2] },
+    82: { all: [-4, 2, 4], common: [2, 4] },
+    92: { all: [3, 4, 5, 6], common: [4, 6] }
+  };
+
   const ELEMENTS = RAW.map(r => {
     const outerStr = r[14];
     const outerN = Number.parseInt(outerStr, 10) || r[5];
     const outerL = outerStr.replace(/^\d+/, '') || r[9];
+    const oxSpec = OX_ENRICH[r[0]];
+    const oxAll = oxSpec
+      ? Array.from(new Set([...oxSpec.all, ...r[21]])).sort((a, b) => a - b)
+      : [...r[21]].sort((a, b) => a - b);
+    const oxCommon = oxSpec
+      ? [...oxSpec.common]
+      : [...r[21]];
     return Object.freeze({
       z: r[0],
       symbol: r[1],
@@ -169,7 +214,8 @@
       melt_k: r[18],
       boil_k: r[19],
       density: r[20],
-      oxidation_states: Object.freeze([...r[21]]),
+      oxidation_states: Object.freeze(oxAll),
+      common_oxidation_states: Object.freeze(oxCommon),
       crystal: r[22],
       isotopes: r[23],
       uses_th: r[24]

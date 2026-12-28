@@ -279,7 +279,14 @@
       if (!collections.length) packGrid.append(node('p','ยังไม่มีชุดข้อสอบพร้อมฝึก','hint'));
     }).catch(() => { if (packGrid.isConnected) packGrid.replaceChildren(node('p','โหลดชุดข้อสอบไม่สำเร็จ · เปิดคลังเพื่อลองใหม่','hint')); });
     container.append(top,course,packs,labs);
-    loadGraph().then(() => { if (row.isConnected) renderSubjects(row); });
+    window.StemMotionUX?.applyStaggerReveal?.(container, '.study-feature, .study-subject, .study-showcase');
+    window.StemMotionUX?.bindTiltCards?.(container, '.study-feature, .study-subject, .study-showcase');
+    loadGraph().then(() => {
+      if (row.isConnected) {
+        renderSubjects(row);
+        window.StemMotionUX?.bindTiltCards?.(row, '.study-subject');
+      }
+    });
     initProfile();
   }
 
@@ -413,6 +420,7 @@
       if (view === state.tab) link.setAttribute('aria-current', 'page');
       nav.append(link);
     }
+    window.StemMotionUX?.bindSlidingIndicator?.(nav, 'a');
   }
 
   function refreshBadge() {
@@ -452,6 +460,8 @@
   window.addEventListener('stem:resume', event => remember(event.detail));
   document.addEventListener('DOMContentLoaded',()=>{
     document.querySelectorAll('#study-manage-panel button').forEach((item,i)=>item.prepend(icon(i%4)));
+    const mainNav = $('sections');
+    if (mainNav) window.StemMotionUX?.bindSlidingIndicator?.(mainNav, 'a');
   },{once:true});
   window.StemStudyHome = { subjectCounts, focusedLabContext: (item,question,runner) => {
     if(!question?.stem_chapter_id || item.visibility==='solution_only') return null;
