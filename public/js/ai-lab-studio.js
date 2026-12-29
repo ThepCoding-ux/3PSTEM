@@ -26,11 +26,29 @@
     tabs.append(gear2Btn, gear1Btn);
 
     const ctxForm = el('div', '', 'lab-manager-form');
+    const initialScope = ['question', 'chapter', 'general'].includes(initial.scope)
+      ? initial.scope
+      : (initial.question_id ? 'question' : (initial.chapter_id ? 'chapter' : 'general'));
+    const scopeSel = host.field(ctxForm, 'ขอบเขตการผูก Lab (Scope)', host.dropdown([
+      ['question', 'แล็บประจำข้อ (Question Lab) — ผูกเฉพาะโจทย์ข้อนี้'],
+      ['chapter', 'แล็บประจำบท (Chapter Lab) — ใช้ร่วมกันทั้งบท'],
+      ['general', 'เครื่องมือทั่วไป / Lab Studio — แสดงในคลังกลาง']
+    ], initialScope));
+
     const picker = host.targetPicker(ctxForm, {
       subject_id: initial.subject_id || '',
       chapter_id: initial.chapter_id || ''
     }, { chapterOnly: true });
-    const qIdIn = host.field(ctxForm, 'รหัสโจทย์ (question_id, ถ้ามี)', host.input('number', initial.question_id || ''));
+    const qIdIn = host.field(ctxForm, 'รหัสโจทย์ (question_id สำหรับแล็บประจำข้อ)', host.input('number', initialScope === 'question' ? (initial.question_id || '') : ''));
+    const qIdRow = qIdIn.closest('label') || qIdIn;
+    const syncScopeVisibility = () => {
+      const sc = scopeSel.value;
+      qIdRow.hidden = sc !== 'question';
+      if (sc !== 'question') qIdIn.value = '';
+      else if (!qIdIn.value && initial.question_id) qIdIn.value = String(initial.question_id);
+    };
+    scopeSel.addEventListener('change', syncScopeVisibility);
+    syncScopeVisibility();
     const depthSel = host.field(ctxForm, 'ระดับความลึก', host.dropdown([
       ['L1_BASIC', 'L1 พื้นฐาน'],
       ['L2_HS', 'L2 ม.ปลาย'],
@@ -59,11 +77,13 @@
 
     function readContext() {
       const target = picker.read();
+      const scope = scopeSel.value || 'question';
       const qVal = Number(qIdIn.value);
       return {
+        scope,
         subject_id: target.subject_id || '',
         chapter_id: target.chapter_id || '',
-        question_id: Number.isSafeInteger(qVal) && qVal > 0 ? qVal : null,
+        question_id: (scope === 'question' && Number.isSafeInteger(qVal) && qVal > 0) ? qVal : null,
         depth_level: depthSel.value,
         lab_kind: kindSel.value,
         concept: conceptIn.value.trim(),
@@ -88,17 +108,47 @@
       latestCandidate = candidate;
       if (!candidate) return;
 
-      const head = el('div', '', 'tools');
+      const head = el('div', '', 'tools ai-studio-preview-head');
       head.append(el('h4', 'Live Split Preview: ' + (candidate.title || 'Dual-Mode Lab')));
       const saveBtn = makeBtn('ยืนยันและบันทึกเข้าคลัง', async btn => {
         btn.disabled = true;
         status.textContent = 'กำลังบันทึก...';
         try {
           const ctx = readContext();
+          if (ctx.scope === 'chapter' && !ctx.chapter_id) {
+            throw new Error('กรุณาเลือกบทเรียนสำหรับแล็บประจำบท');
+          }
+          if (ctx.scope === 'question' && !ctx.question_id) {
+            throw new Error('กรุณาระบุรหัสโจทย์สำหรับแล็บประจำข้อ หรือสลับขอบเขตเป็นแล็บประจำบท');
+          }
           const bindings = [];
-          if (ctx.question_id) bindings.push({ question_id: ctx.question_id, binding_role: 'workbench' });
-          else if (ctx.chapter_id) bindings.push({ subject_id: ctx.subject_id || null, chapter_id: ctx.chapter_id, binding_role: 'chapter_lab' });
-          await host.api('/registry', host.requestOptions('POST', {
+          if (ctx.scope === 'question' && ctx.question_id) {
+            bindings.push({
+              question_id: ctx.question_id,
+              subject_id: ctx.subject_id || null,
+              chapter_id: ctx.chapter_id || null,
+              binding_role: 'workbench'
+            });
+          } else if (ctx.scope === 'chapter' && ctx.chapter_id) {
+            bindings.push({
+              subject_id: ctx.subject_id || null,
+              chapter_id: ctx.chapter_id,
+              question_id: null,
+              binding_role: 'chapter_lab'
+            });
+          } else if (ctx.subject_id || ctx.chapter_id) {
+            bindings.push({
+              subject_id: ctx.subject_id || null,
+              chapter_id: ctx.chapter_id || null,
+              question_id: null,
+              binding_role: 'reference'
+            });
+          }
+          const saved = await host.api('/registry', host.requestOptions('POST', {
+            scope: ctx.scope,
+            subject_id: ctx.subject_id || null,
+            chapter_id: ctx.chapter_id || null,
+            question_id: ctx.scope === 'question' ? ctx.question_id : null,
             resource_kind: candidate.resource_kind || ctx.lab_kind || '2d_problem_lab',
             depth_level: candidate.depth_level || ctx.depth_level || 'L2_HS',
             title: candidate.title,
@@ -107,8 +157,21 @@
             solution_spec: candidate.solution_spec || {},
             bindings
           }));
-          host.StemStudyHome?.toast?.('บันทึก Dual-Mode Lab เรียบร้อยแล้ว');
-          onSaved();
+          if (ctx.scope === 'question' && ctx.question_id) {
+            if (host.StemLabQueueSync?.setStatus) {
+              host.StemLabQueueSync.setStatus(ctx.question_id, 'has_lab', { resource: saved?.resource });
+            } else if (typeof host.dispatchEvent === 'function' && typeof CustomEvent === 'function') {
+              host.dispatchEvent(new CustomEvent('3pstem:lab-queue-changed', {
+                detail: { question_id: ctx.question_id, status: 'has_lab', resource: saved?.resource }
+              }));
+            }
+          } else if (typeof host.dispatchEvent === 'function' && typeof CustomEvent === 'function') {
+            host.dispatchEvent(new CustomEvent('3pstem:lab-queue-changed', {
+              detail: { chapter_id: ctx.chapter_id, scope: ctx.scope, status: 'chapter_lab', resource: saved?.resource }
+            }));
+          }
+          host.StemStudyHome?.toast?.(ctx.scope === 'chapter' ? 'บันทึกแล็บประจำบทเรียบร้อยแล้ว' : 'บันทึก Dual-Mode Lab เรียบร้อยแล้ว');
+          onSaved(saved);
           dialog.close();
         } catch (err) {
           status.textContent = host.message ? host.message(err) : String(err?.message || err);

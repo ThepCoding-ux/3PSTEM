@@ -109,8 +109,8 @@ test('Test 5.2-1 (3PSTEM): First-Class /study, /lab, /bank routes (including tra
   assert.ok(html.includes('id="cmd-palette-trigger"'), 'index.html must include topbar Command Palette trigger');
   assert.ok(html.includes('/css/motion.css?v=phase52'), 'index.html must load /css/motion.css?v=phase52');
   assert.ok(html.includes('/js/command-palette.js?v=phase52'), 'index.html must load /js/command-palette.js?v=phase52');
-  assert.ok(html.includes('/app.css?v=phase52'), 'index.html must bump app.css to ?v=phase52');
-  assert.ok(html.includes('/js/motion-ux.js?v=phase52'), 'index.html must bump motion-ux.js to ?v=phase52');
+  assert.match(html, /\/app\.css\?v=phase5[23]/, 'index.html must bump app.css to ?v=phase52+');
+  assert.match(html, /\/js\/motion-ux\.js\?v=phase5[23]/, 'index.html must bump motion-ux.js to ?v=phase52+');
 
   // Verify every stylesheet/script src in index.html is either root-relative '/' or https://tpwork.site
   for (const m of html.matchAll(/(?:href|src)="([^"]+)"/g)) {

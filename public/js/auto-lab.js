@@ -129,10 +129,16 @@
       if (starter) return { renderer: starter.renderer, spec: starter.spec, label: 'ห้องจำลองฟิสิกส์ (Sim)', isAutoTool: true, extractedExprs: [] };
     }
 
-    // 3. Biology pathway
-    if (sub === 'biology' && !/ecology/.test(ch)) {
-      const starter = starterForChapter(ch || 'biology.cell', 'pathway_canvas');
-      if (starter) return { renderer: starter.renderer, spec: starter.spec, label: 'แผนผังชีววิทยา (Pathway)', isAutoTool: true, extractedExprs: [] };
+    // 3. Biology / Chemistry strict subject guard: NEVER fall through to Math 2D Parametric Grapher
+    if (sub === 'biology' || ch.startsWith('biology.')) {
+      if (!/ecology/.test(ch)) {
+        const starter = starterForChapter(ch || 'biology.cell', 'pathway_canvas');
+        if (starter) return { renderer: starter.renderer, spec: starter.spec, label: 'แผนผังชีววิทยา (Pathway)', isAutoTool: true, extractedExprs: [] };
+      }
+      return null;
+    }
+    if (sub === 'chemistry' || ch.startsWith('chemistry.')) {
+      return null;
     }
 
     // 4. 3D surface if multivariable or explicitly 3D calculus

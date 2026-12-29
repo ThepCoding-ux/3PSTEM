@@ -21,6 +21,103 @@
     interactive_html: 'AI Sandbox Widget'
   };
 
+  // Shared 1-click idempotent Lab Queue state store across /bank, /study, /lab, and Focus Runner
+  const queueStatusCache = new Map();
+  const normalizeQueueStatus = raw => (raw === 'has_lab' || raw === 'ready' ? 'has_lab' : (raw === 'queued' ? 'queued' : 'none'));
+
+  function getQuestionQueueStatus(q) {
+    const qid = Number(q?.id || 0);
+    if (qid > 0 && queueStatusCache.has(qid)) return queueStatusCache.get(qid);
+    if (q?.lab_queue_status) return normalizeQueueStatus(q.lab_queue_status);
+    if (q?.has_lab || Number(q?.diagram_count || 0) > 0 || Number(q?.dual_lab_count || 0) > 0 || q?.queue_status === 'ready') return 'has_lab';
+    if (q?.in_lab_queue || q?._queuedLab || q?.queue_status === 'queued') return 'queued';
+    return 'none';
+  }
+
+  function applyQueueButtonVisual(btn, status, idleLabel = '+ ส่งเข้าคิว Lab') {
+    if (!btn) return;
+    btn.dataset.labQueueStatus = status;
+    btn.classList.toggle('is-queued', status === 'queued');
+    btn.classList.toggle('is-has-lab', status === 'has_lab');
+    if (status === 'has_lab') {
+      btn.textContent = 'มี Lab แล้ว';
+      btn.disabled = false;
+      btn.removeAttribute('aria-disabled');
+    } else if (status === 'queued') {
+      btn.textContent = 'อยู่ในคิวแล้ว';
+      btn.disabled = true;
+      btn.setAttribute('aria-disabled', 'true');
+    } else {
+      btn.textContent = idleLabel;
+      btn.disabled = false;
+      btn.removeAttribute('aria-disabled');
+    }
+  }
+
+  function setQuestionQueueStatus(questionId, rawStatus, extra = {}) {
+    const qid = Number(questionId);
+    if (!Number.isSafeInteger(qid) || qid < 1) return;
+    const status = normalizeQueueStatus(rawStatus);
+    queueStatusCache.set(qid, status);
+    if (typeof document !== 'undefined') {
+      document.querySelectorAll(`[data-lab-queue-qid="${qid}"]`).forEach(btn => {
+        applyQueueButtonVisual(btn, status, btn.dataset.labQueueIdleLabel || '+ ส่งเข้าคิว Lab');
+      });
+    }
+    if (typeof host.dispatchEvent === 'function' && typeof CustomEvent === 'function') {
+      host.dispatchEvent(new CustomEvent('3pstem:lab-queue-changed', {
+        detail: { question_id: qid, status, ...extra }
+      }));
+    }
+  }
+
+  function bindQueueButton(btn, q, { api, requestOptions, onOpenLab, onError, toast, idleLabel = '+ ส่งเข้าคิว Lab' } = {}) {
+    const qid = Number(q?.id || 0);
+    btn.type = 'button';
+    btn.dataset.labQueueQid = String(qid);
+    btn.dataset.labQueueIdleLabel = idleLabel;
+    const initial = getQuestionQueueStatus(q);
+    if (qid > 0 && initial !== 'none') queueStatusCache.set(qid, initial);
+    applyQueueButtonVisual(btn, initial, idleLabel);
+
+    btn.addEventListener('click', async () => {
+      const current = getQuestionQueueStatus(q);
+      if (current === 'has_lab') {
+        onOpenLab?.(q);
+        return;
+      }
+      if (current === 'queued' || btn.disabled) return;
+      btn.disabled = true;
+      btn.setAttribute('aria-disabled', 'true');
+      btn.textContent = 'กำลังส่งเข้าคิว...';
+      try {
+        const res = await api('/lab-queue/enqueue', requestOptions('POST', { question_id: qid }));
+        const nextStatus = res?.already_has_lab || res?.status === 'has_lab' ? 'has_lab' : 'queued';
+        q.lab_queue_status = nextStatus;
+        q.in_lab_queue = nextStatus === 'queued';
+        q.has_lab = nextStatus === 'has_lab' ? true : Boolean(q.has_lab);
+        q._queuedLab = nextStatus === 'queued';
+        setQuestionQueueStatus(qid, nextStatus);
+        if (toast) {
+          if (res?.already_has_lab) toast('ข้อนี้มี Lab พร้อมใช้งานแล้ว');
+          else if (res?.already_queued) toast('ข้อนี้อยู่ในคิวสร้าง Lab แล้ว');
+          else toast('เพิ่มเข้าคิวสร้าง Lab แล้ว');
+        }
+      } catch (err) {
+        applyQueueButtonVisual(btn, 'none', idleLabel);
+        onError?.(err);
+      }
+    });
+    return btn;
+  }
+
+  host.StemLabQueueSync = {
+    getStatus: getQuestionQueueStatus,
+    setStatus: setQuestionQueueStatus,
+    applyVisual: applyQueueButtonVisual,
+    bindButton: bindQueueButton
+  };
+
   async function render(container, { target = {}, api, requestOptions, message, taxonomy, openImport, openPrompt, onLaunchQuestion, onRefresh }) {
     const shell = el('div', 'lq-shell');
     container.replaceChildren(shell);
@@ -270,7 +367,10 @@
           const chLabel = window.StemFocusRunner?.formatChapterLabel?.(item.stem_chapter_id, taxonomy) || item.stem_chapter_id;
           leftMeta.append(el('span', 'pill-tag is-subtle', chLabel));
         }
-        if (item.diagram_count > 0) leftMeta.append(el('span', 'pill-tag', `มี ${item.diagram_count} Lab`));
+        if (item.diagram_count > 0) leftMeta.append(el('span', 'pill-tag', `Lab ประจำข้อ (${item.diagram_count})`));
+        if (Array.isArray(item.dual_labs) && item.dual_labs.length > 0) {
+          leftMeta.append(el('span', 'pill-tag is-accent', `Dual-Mode Lab (${item.dual_labs.length})`));
+        }
 
         const langWrap = el('div', 'tools');
         const hasTh = Boolean(item.translation?.content_th);
@@ -387,12 +487,41 @@
           actRow.append(select,codeHost,promote,link,remove,status);
         }
 
+        if (Array.isArray(item.dual_labs) && item.dual_labs.length > 0) {
+          const previewDualBtn = el('button', 'chip-btn', `เปิดดู Dual-Mode Lab (${item.dual_labs[0].title || 'Lab'})`);
+          previewDualBtn.type = 'button';
+          previewDualBtn.addEventListener('click', async () => {
+            previewDualBtn.disabled = true;
+            try {
+              const labsRes = await api(`/questions/${item.id}/labs?admin_preview=1`);
+              const firstLab = (labsRes?.question_labs || labsRes?.items || [])[0];
+              if (firstLab && host.StemDualLabViewer?.mount && host.drawer) {
+                const { body, dialog } = host.drawer(`Dual-Mode Lab: ${firstLab.title || 'Q#' + item.id}`);
+                const slot = el('div', '');
+                body.append(slot);
+                const inst = host.StemDualLabViewer.mount(slot, { ...firstLab, solution_unlocked: Boolean(labsRes.solution_unlocked) });
+                dialog.addEventListener('close', () => inst?.dispose?.(), { once: true });
+              } else {
+                await onLaunchQuestion?.(item);
+              }
+            } catch (err) {
+              statusLine.textContent = message ? message(err) : err.message;
+            } finally {
+              previewDualBtn.disabled = false;
+            }
+          });
+          actRow.append(previewDualBtn);
+        }
+
         if (state.tab === 'recommended') {
           const qBtn = el('button', 'btn-quiet', '+ ใส่คิว');
-          qBtn.type = 'button';
-          qBtn.addEventListener('click', async () => {
-            await api('/lab-queue', requestOptions('POST', { question_id: item.id, status: 'queued' }));
-            await loadList(false);
+          bindQueueButton(qBtn, item, {
+            api,
+            requestOptions,
+            idleLabel: '+ ใส่คิว',
+            onOpenLab: () => onLaunchQuestion?.(item),
+            onError: err => { statusLine.textContent = message ? message(err) : err.message; },
+            toast: msg => host.StemStudyHome?.toast?.(msg)
           });
           const skBtn = el('button', 'btn-quiet', 'ข้าม');
           skBtn.type = 'button';
@@ -406,6 +535,7 @@
           rmBtn.type = 'button';
           rmBtn.addEventListener('click', async () => {
             await api('/lab-queue/' + item.id, { method: 'DELETE' });
+            setQuestionQueueStatus(item.id, 'none');
             await loadList(false);
           });
           actRow.append(rmBtn);
@@ -437,6 +567,15 @@
       state.collectionId = colSel.value;
       loadList(true).catch(err => { statusLine.textContent = message(err); });
     });
+
+    const onExternalQueueChange = () => {
+      if (!shell.isConnected) {
+        host.removeEventListener('3pstem:lab-queue-changed', onExternalQueueChange);
+        return;
+      }
+      loadList(false).catch(() => {});
+    };
+    host.addEventListener('3pstem:lab-queue-changed', onExternalQueueChange);
 
     await loadList(true);
   }

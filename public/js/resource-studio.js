@@ -634,24 +634,7 @@
             actions.append(makeBtn('ลองฝึกโจทย์บทนี้ทันที', () => {
               if (typeof host.__startStemPractice === 'function') {
                 host.__startStemPractice({ subject_id: boundSubj || '', chapter_id: boundChap, forceSplit: true });
-              } else if (key === 'chart') {
-        fileInput = host.field(form, 'ไฟล์ภาพแผนผังความละเอียดสูง (.png, .jpg, .webp <= 20 MB)', host.input('file'));
-        fileInput.accept = '.png,.jpg,.jpeg,.webp';
-        fileInput.required = true;
-      } else if (key === 'pathway') {
-            const parsed = JSON.parse(pathwayInput.value || '{}');
-            const check = host.StemPathwayEngineLogic?.validatePathwaySpec?.(parsed);
-            if (check && !check.ok) throw new Error('Pathway JSON ไม่ถูกต้อง: ' + check.errors.join(' · '));
-            payload = {
-              ...base,
-              resource_kind: 'interactive_tool',
-              workbench_spec: {
-                tool_id: 'pathway_engine',
-                schema_version: 1,
-                pathway: check ? check.spec : parsed
-              }
-            };
-          } else {
+              } else {
                 host.StemStudyHome?.navigate?.('questions', { subject_id: boundSubj || '', chapter_id: boundChap });
               }
             }));
@@ -683,7 +666,9 @@
       credit_text: '',
       subject_id: initial.subject_id || '',
       chapter_id: initial.chapter_id || '',
-      binding_role: initial.chapter_id ? 'chapter_lab' : 'reference'
+      question_id: initial.question_id || '',
+      scope: initial.question_id ? 'question' : (initial.chapter_id ? 'chapter' : 'general'),
+      binding_role: initial.question_id ? 'workbench' : (initial.chapter_id ? 'chapter_lab' : 'reference')
     };
 
     function renderCommonFields(form) {
@@ -695,15 +680,41 @@
       const depthSelect = host.field(form, 'ระดับความลึก', host.dropdown(Object.entries(DEPTH_LABELS), common.depth_level));
       const tagsInput = host.field(form, 'แท็ก (คั่นด้วยจุลภาค)', host.input('text', common.tags));
       const creditInput = host.field(form, 'เครดิต / แหล่งที่มา', host.input('text', common.credit_text));
+      const scopeSelect = host.field(form, 'ขอบเขตการผูก (Scope)', host.dropdown([
+        ['question', 'แล็บประจำข้อ (Question Lab)'],
+        ['chapter', 'แล็บประจำบท (Chapter Lab)'],
+        ['general', 'เครื่องมือทั่วไป / Lab Studio']
+      ], common.scope));
       const picker = host.targetPicker(form, { subject_id: common.subject_id, chapter_id: common.chapter_id }, { chapterOnly: true });
+      const questionInput = host.field(form, 'รหัสโจทย์ (question_id สำหรับแล็บประจำข้อ)', host.input('number', common.question_id));
+      const questionRow = questionInput.closest('label') || questionInput;
       const roleSelect = host.field(form, 'บทบาทการผูก', host.dropdown(Object.entries(ROLE_LABELS), common.binding_role));
+      const syncScopeFields = () => {
+        const sc = scopeSelect.value;
+        questionRow.hidden = sc !== 'question';
+        if (sc === 'chapter') roleSelect.value = 'chapter_lab';
+        else if (sc === 'question') roleSelect.value = 'workbench';
+        else roleSelect.value = 'reference';
+      };
+      scopeSelect.addEventListener('change', syncScopeFields);
+      syncScopeFields();
       return {
         read: () => {
           const target = picker.read();
-          const bindings = (target.subject_id || target.chapter_id)
-            ? [{ subject_id: target.subject_id || null, chapter_id: target.chapter_id || null, binding_role: roleSelect.value }]
-            : [];
+          const sc = scopeSelect.value;
+          const qNum = Number(questionInput.value);
+          if (sc === 'chapter' && !target.chapter_id) throw new Error('กรุณาเลือกบทเรียนสำหรับแล็บประจำบท');
+          if (sc === 'question' && (!Number.isSafeInteger(qNum) || qNum < 1)) throw new Error('กรุณาระบุรหัสโจทย์สำหรับแล็บประจำข้อ');
+          const bindings = [];
+          if (sc === 'question') {
+            bindings.push({ subject_id: target.subject_id || null, chapter_id: target.chapter_id || null, question_id: qNum, binding_role: roleSelect.value || 'workbench' });
+          } else if (sc === 'chapter') {
+            bindings.push({ subject_id: target.subject_id || null, chapter_id: target.chapter_id, question_id: null, binding_role: 'chapter_lab' });
+          } else if (target.subject_id || target.chapter_id) {
+            bindings.push({ subject_id: target.subject_id || null, chapter_id: target.chapter_id || null, question_id: null, binding_role: 'reference' });
+          }
           return {
+            scope: sc,
             title: titleInput.value.trim(),
             summary_th: summaryInput.value.trim(),
             depth_level: depthSelect.value,
@@ -826,11 +837,7 @@
                 ? JSON.parse(annInput.value || '{"parts":[]}')
                 : (key === 'pdb' ? { default_style: styleSelect.value } : {})
             };
-          } else if (key === 'chart') {
-        fileInput = host.field(form, 'ไฟล์ภาพแผนผังความละเอียดสูง (.png, .jpg, .webp <= 20 MB)', host.input('file'));
-        fileInput.accept = '.png,.jpg,.jpeg,.webp';
-        fileInput.required = true;
-      } else if (key === 'pathway') {
+          } else if (key === 'pathway') {
             const parsed = JSON.parse(pathwayInput.value || '{}');
             const check = host.StemPathwayEngineLogic?.validatePathwaySpec?.(parsed);
             if (check && !check.ok) throw new Error('Pathway JSON ไม่ถูกต้อง: ' + check.errors.join(' · '));
