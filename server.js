@@ -113,6 +113,30 @@ function createApp({ env = process.env, fetchImpl = fetch, katexDir, threeDir } 
     app.use('/sandbox-libs/jsxgraph', express.static(resolvedJsxDir, { index: false, setHeaders: sandboxHeaders }));
   }
 
+  // Self-hosted offline .woff2 fonts (@fontsource/*) — immutable 1-year cache + CORS for sandbox iframe
+  const fontHeaders = res => {
+    res.set({
+      'Access-Control-Allow-Origin': '*',
+      'Vary': 'Origin',
+      'Cross-Origin-Resource-Policy': 'cross-origin',
+      'X-Content-Type-Options': 'nosniff',
+      'Cache-Control': 'public, max-age=31536000, immutable'
+    });
+  };
+  const mountFontPackage = (routeSlug, pkgName) => {
+    try {
+      const filesDir = path.join(path.dirname(require.resolve(`${pkgName}/package.json`)), 'files');
+      app.use(`/fonts/${routeSlug}`, (req, res, next) => {
+        if (!/\.woff2$/i.test(req.path)) return res.status(404).end();
+        fontHeaders(res);
+        next();
+      }, express.static(filesDir, { index: false, setHeaders: fontHeaders }));
+    } catch {}
+  };
+  mountFontPackage('anuphan', '@fontsource/anuphan');
+  mountFontPackage('noto-serif-thai', '@fontsource/noto-serif-thai');
+  mountFontPackage('jetbrains-mono', '@fontsource/jetbrains-mono');
+
   let publicOrigin = 'https://stem.tpwork.site';
   try {
     publicOrigin = new URL(env.PUBLIC_BASE_URL || 'https://stem.tpwork.site').origin;
@@ -154,9 +178,9 @@ function createApp({ env = process.env, fetchImpl = fetch, katexDir, threeDir } 
       'Content-Security-Policy': [
         "default-src 'self'",
         `script-src 'self' ${portalOrigins}`,
-        `style-src 'self' 'unsafe-inline' ${portalOrigins} https://fonts.googleapis.com`,
+        `style-src 'self' 'unsafe-inline' ${portalOrigins}`,
         `img-src 'self' data: blob: https: ${portalOrigins}`,
-        "font-src 'self' data: https://fonts.gstatic.com",
+        "font-src 'self' data:",
         `connect-src 'self' ${portalOrigins}`,
         "media-src 'self' blob: https://net-link.tpwork.site",
         "frame-src 'self' https://net-link.tpwork.site https://phet.colorado.edu https://www.geogebra.org https://www.desmos.com",

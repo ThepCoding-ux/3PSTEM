@@ -97,6 +97,85 @@
   }
 
 
+  const SCAFFOLDING_LABELS_TH = {
+    LOW_FLOOR_WORKED: 'ฝึกพื้นฐาน',
+    HIGH_CEILING_FADED_QPOCER: 'เริ่มคล่อง',
+    WIDE_WALLS_PF_CER: 'ประยุกต์ได้',
+    MASTERED_TRANSFER_FSRS: 'ชำนาญ'
+  };
+
+  const SUBJECT_LABELS_TH = {
+    math: 'คณิตศาสตร์',
+    physics: 'ฟิสิกส์',
+    chemistry: 'เคมี',
+    biology: 'ชีววิทยา',
+    social: 'สังคมศึกษา',
+    economics: 'เศรษฐศาสตร์',
+    geography: 'ภูมิศาสตร์',
+    astronomy: 'ดาราศาสตร์',
+    english: 'ภาษาอังกฤษ'
+  };
+
+  const CHAPTER_LABELS_TH = {
+    'math.algebra': 'คณิตศาสตร์ · พีชคณิต',
+    'math.calculus': 'คณิตศาสตร์ · แคลคูลัส',
+    'math.geometry': 'คณิตศาสตร์ · เรขาคณิต',
+    'math.trigonometry': 'คณิตศาสตร์ · ตรีโกณมิติ',
+    'math.vectors': 'คณิตศาสตร์ · เวกเตอร์และเมทริกซ์',
+    'math.probability': 'คณิตศาสตร์ · ความน่าจะเป็นและสถิติ',
+    'math.number_theory': 'คณิตศาสตร์ · ทฤษฎีจำนวน',
+    'physics.mechanics': 'ฟิสิกส์ · กลศาสตร์',
+    'physics.waves': 'ฟิสิกส์ · คลื่นและแสง',
+    'physics.electricity': 'ฟิสิกส์ · ไฟฟ้าและแม่เหล็ก',
+    'physics.thermo': 'ฟิสิกส์ · อุณหพลศาสตร์และของไหล',
+    'physics.modern': 'ฟิสิกส์ · ฟิสิกส์ยุคใหม่',
+    'chemistry.structure': 'เคมี · โครงสร้างอะตอมและพันธะ',
+    'chemistry.stoichiometry': 'เคมี · ปริมาณสารสัมพันธ์',
+    'chemistry.kinetics': 'เคมี · จลนพลศาสตร์และสมดุล',
+    'chemistry.organic': 'เคมี · เคมีอินทรีย์',
+    'biology.cell': 'ชีววิทยา · เซลล์และพันธุศาสตร์',
+    'biology.physiology': 'ชีววิทยา · สรีรวิทยาและระบบนิเวศ'
+  };
+
+  function formatScaffoldingLabel(mode) {
+    return SCAFFOLDING_LABELS_TH[mode] || SCAFFOLDING_LABELS_TH.LOW_FLOOR_WORKED;
+  }
+
+  function formatChapterLabel(chapterId, taxonomy = null) {
+    const raw = String(chapterId || '').trim();
+    if (!raw) return '';
+    const tax = taxonomy || host.state?.taxonomy;
+    if (tax && Array.isArray(tax.subjects)) {
+      for (const subj of tax.subjects) {
+        const ch = (subj.chapters || []).find(item => item.id === raw);
+        if (ch) return `${subj.name_th || subj.id} · ${ch.name_th || ch.id}`;
+      }
+    }
+    if (Object.hasOwn(CHAPTER_LABELS_TH, raw)) return CHAPTER_LABELS_TH[raw];
+    const [subjKey, chKey] = raw.split('.');
+    if (subjKey && Object.hasOwn(SUBJECT_LABELS_TH, subjKey)) {
+      return chKey ? `${SUBJECT_LABELS_TH[subjKey]} · ${chKey.replace(/[_-]+/g, ' ')}` : SUBJECT_LABELS_TH[subjKey];
+    }
+    return raw.replace(/[._-]+/g, ' ');
+  }
+
+  function formatDifficultyLabel(score) {
+    if (score === null || score === undefined || score === '') return '';
+    const num = Number(score);
+    if (!Number.isFinite(num) || num <= 0) return '';
+    const normalized = num > 5 ? Math.min(5, Math.max(1, Math.round((num / 2) * 10) / 10)) : Math.min(5, Math.max(1, Math.round(num * 10) / 10));
+    const display = Number.isInteger(normalized) ? String(normalized) : String(normalized);
+    return `ระดับความยาก ${display}/5`;
+  }
+
+  function renderDifficultyPill(score) {
+    const label = formatDifficultyLabel(score);
+    if (!label) return null;
+    const num = Number(score);
+    const tier = num >= 4.5 ? 'is-t5' : num >= 3.5 ? 'is-t4' : num >= 2.5 ? 'is-t3' : num >= 1.5 ? 'is-t2' : 'is-t1';
+    return el('span', `diff-badge ${tier} tabular-num`, label);
+  }
+
   function resolveQpcerAutoState(scaffoldingMode) {
     const allowed = ['LOW_FLOOR_WORKED', 'HIGH_CEILING_FADED_QPOCER', 'WIDE_WALLS_PF_CER', 'MASTERED_TRANSFER_FSRS'];
     const mode = allowed.includes(scaffoldingMode) ? scaffoldingMode : 'LOW_FLOOR_WORKED';
@@ -652,10 +731,10 @@
       const reference = host.StemLabManager?.questionRef(q.id);
       if (reference) mLeft.append(reference);
       mLeft.append(el('span', 'pill-tag', FORMAT_LABELS[fmt] || fmt));
-      const dBadge = host.StemExamArena?.renderDifficultyBadge?.(q.difficulty_score);
+      const dBadge = renderDifficultyPill(q.difficulty_score);
       if (dBadge) mLeft.append(dBadge);
       if (q.contest_name) mLeft.append(el('span', 'pill-tag is-subtle', q.contest_name));
-      if (q.stem_chapter_id) mLeft.append(el('span', 'pill-tag is-subtle', q.stem_chapter_id));
+      if (q.stem_chapter_id) mLeft.append(el('span', 'pill-tag is-subtle', formatChapterLabel(q.stem_chapter_id)));
 
       const mRight = el('div', 'question-meta');
       const qTimerEl = el('span', 'hint tabular-num', `ใช้เวลาข้อนี้ ${timings.get(q.id) || 0}s`);
@@ -704,19 +783,19 @@
       const hasQuestionTh = Boolean(q.translation?.content_th);
       if (!langModes.has(q.id)) langModes.set(q.id, hasQuestionTh ? 'th' : 'en');
 
-      const solveTopBar = el('div', 'fr-translate-bar');
+      const solveTopBar = el('div', 'fr-utility-dock');
       const trQuestionBtn = el('button', 'chip-btn', hasQuestionTh
         ? (langModes.get(q.id) === 'th' ? 'แสดงต้นฉบับ (EN)' : 'ดูฉบับแปล (ไทย)')
-        : 'แปลไทย (ข้อนี้)');
+        : 'แปลไทย');
       trQuestionBtn.type = 'button';
 
       const trStatus = el('span', 'hint');
-      const segBtn = el('button', 'chip-btn', 'แบ่งคำไทยอ่านง่าย');
+      const segBtn = el('button', 'chip-btn', 'แบ่งคำไทย');
       segBtn.type = 'button';
       segBtn.setAttribute('aria-pressed', String(Boolean(readerSegStates.get(q.id))));
-      const speakBtn = el('button', 'chip-btn', 'อ่านโจทย์ (th-TH)');
+      const speakBtn = el('button', 'chip-btn', 'อ่านโจทย์');
       speakBtn.type = 'button';
-      solveTopBar.append(trQuestionBtn, segBtn, speakBtn, trStatus);
+      solveTopBar.append(trQuestionBtn, segBtn, speakBtn);
 
       const stemDiv = el('div', 'fr-stem');
       const answerBox = el('div', 'fr-answer-box');
@@ -1019,13 +1098,12 @@
         trStatus.textContent = out.ok ? 'กำลังอ่านโจทย์ภาษาไทย (th-TH)' : 'อุปกรณ์นี้ไม่รองรับการอ่านออกเสียงภาษาไทย';
       });
 
-      // Phase 3: BKT-Driven 5E-QPOCER Scaffolding Bar (auto-adapts, manual toggle supported)
+      // Phase 3: BKT-Driven 5E-QPOCER Scaffolding (integrated cleanly in single-row .fr-utility-dock)
       const topicKey = String(q.syllabus_topic_id || q.obsidian_topic_id || q.stem_subtopic_id || q.stem_chapter_id || q.subject || '');
       const getScaffoldingMode = () => bktMasteryByTopic.get(topicKey)?.scaffolding_mode || null;
-      const qpcerBar = el('div', 'fr-qpcer-bar');
       const qpcerToggle = el('button', 'chip-btn', 'โครงคิด 5E-QPOCER');
       qpcerToggle.type = 'button';
-      const qpcerModeHint = el('span', 'hint');
+      const qpcerModeHint = el('span', 'pill-tag is-subtle');
       const qpcerBody = el('div', 'callout fr-qpcer-body');
       const qpcerSteps = el('ul', 'fr-qpcer-list');
       for (const line of [
@@ -1041,11 +1119,12 @@
       qpcerBody.append(qpcerSteps);
       const syncQpcer = () => {
         const state = resolveQpcerDisplayState(getScaffoldingMode(), qpcerOverrides.get(q.id));
+        const modeLabel = formatScaffoldingLabel(state.mode);
         qpcerToggle.setAttribute('aria-pressed', String(state.expanded));
         qpcerBody.hidden = !state.expanded;
         qpcerModeHint.textContent = masteryLoaded
-          ? 'ระดับ BKT: ' + state.mode
-          : 'ระดับเริ่มต้น: ' + state.mode;
+          ? 'ระดับการช่วยคิด: ' + modeLabel
+          : 'โหมดเริ่มต้น: ' + modeLabel;
       };
       qpcerToggle.addEventListener('click', () => {
         const cur = resolveQpcerDisplayState(getScaffoldingMode(), qpcerOverrides.get(q.id));
@@ -1053,7 +1132,8 @@
         syncQpcer();
       });
       syncQpcer();
-      qpcerBar.append(qpcerToggle, qpcerModeHint);
+      solveTopBar.append(qpcerToggle, qpcerModeHint, trStatus);
+      paneSolve.insertBefore(qpcerBody, answerBox);
 
       // Phase 4D: Optional Confidence Calibration (Anti-IOED, 1-5)
       const confBar = el('div', 'fr-confidence-bar');
@@ -1242,7 +1322,7 @@
       socHead.append(socModeSel, socDepthSel, socBtn, socStuckBtn, socHint);
       socBox.append(socHead, socDraft, socOut);
 
-      paneSolve.append(confBar, qpcerBar, qpcerBody, socBox);
+      paneSolve.append(confBar, socBox);
 
       // ---- TAB 2: NOTES & SOLUTION (Lazy Chapter Hub + Stage-2 Solution Translation) ----
       async function refreshNotesAndSolutionPane() {
@@ -2728,5 +2808,17 @@
   }
 
   host.StemFocusRunner = { launchSet, renderSetsHub, questionFormat };
-  Object.assign(host.StemFocusRunner, { figureUrl, needsReview, toRunnerGradeResult, resolveQpcerAutoState, resolveQpcerDisplayState });
-})(window);
+  Object.assign(host.StemFocusRunner, {
+    figureUrl,
+    needsReview,
+    toRunnerGradeResult,
+    resolveQpcerAutoState,
+    resolveQpcerDisplayState,
+    formatScaffoldingLabel,
+    formatChapterLabel,
+    formatDifficultyLabel
+  });
+  if (typeof module !== 'undefined' && module.exports) {
+    module.exports = host.StemFocusRunner;
+  }
+})(typeof window !== 'undefined' ? window : globalThis);

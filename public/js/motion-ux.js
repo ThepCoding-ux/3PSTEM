@@ -169,42 +169,89 @@
         pill.style?.setProperty?.('opacity', '0');
         return;
       }
-      const navRect = navEl.getBoundingClientRect?.();
-      const itemRect = active.getBoundingClientRect?.();
-      if (!navRect || !itemRect || !itemRect.width) {
-        pill.style?.setProperty?.('opacity', '0');
-        return;
+      const hasOffset = typeof active.offsetLeft === 'number' && typeof active.offsetWidth === 'number' && active.offsetWidth > 0;
+      let x = 0;
+      let y = 0;
+      let w = 0;
+      let h = 0;
+      if (hasOffset && active.offsetParent === navEl) {
+        x = Math.round(active.offsetLeft);
+        y = Math.round(active.offsetTop);
+        w = Math.round(active.offsetWidth);
+        h = Math.round(active.offsetHeight);
+      } else {
+        const navRect = navEl.getBoundingClientRect?.();
+        const itemRect = active.getBoundingClientRect?.();
+        if (!navRect || !itemRect || !itemRect.width) {
+          pill.style?.setProperty?.('opacity', '0');
+          return;
+        }
+        x = Math.round(itemRect.left - navRect.left + (navEl.scrollLeft || 0));
+        y = Math.round(itemRect.top - navRect.top + (navEl.scrollTop || 0));
+        w = Math.round(itemRect.width);
+        h = Math.round(itemRect.height);
       }
-      const x = Math.round(itemRect.left - navRect.left + (navEl.scrollLeft || 0));
-      const y = Math.round(itemRect.top - navRect.top + (navEl.scrollTop || 0));
       pill.style?.setProperty?.('--pill-x', `${x}px`);
       pill.style?.setProperty?.('--pill-y', `${y}px`);
-      pill.style?.setProperty?.('--pill-w', `${Math.round(itemRect.width)}px`);
-      pill.style?.setProperty?.('--pill-h', `${Math.round(itemRect.height)}px`);
+      pill.style?.setProperty?.('--pill-w', `${w}px`);
+      pill.style?.setProperty?.('--pill-h', `${h}px`);
       pill.style?.setProperty?.('opacity', '1');
     };
 
-    const onClick = () => {
+    const scheduleUpdate = () => {
       const raf = host.window?.requestAnimationFrame;
       if (typeof raf === 'function') raf(update);
       else update();
     };
 
-    navEl.addEventListener?.('click', onClick);
+    navEl.addEventListener?.('click', scheduleUpdate);
+    host.window?.addEventListener?.('resize', scheduleUpdate, { passive: true });
     let ro = null;
     const RO = host.ResizeObserver || host.window?.ResizeObserver;
     if (typeof RO === 'function') {
-      ro = new RO(() => update());
-      try { ro.observe(navEl); } catch {}
+      ro = new RO(() => scheduleUpdate());
+      try {
+        ro.observe(navEl);
+        for (const child of Array.from(navEl.querySelectorAll(itemSelector))) {
+          ro.observe(child);
+        }
+      } catch {}
     }
+
+    let mo = null;
+    const MO = host.MutationObserver || host.window?.MutationObserver;
+    if (typeof MO === 'function') {
+      mo = new MO(() => scheduleUpdate());
+      try {
+        mo.observe(navEl, {
+          attributes: true,
+          attributeFilter: ['aria-current', 'aria-pressed', 'class', 'hidden'],
+          childList: true,
+          subtree: true
+        });
+      } catch {}
+    }
+
+    let disposed = false;
+    try {
+      host.document?.fonts?.ready?.then?.(() => {
+        if (!disposed) scheduleUpdate();
+      });
+    } catch {}
 
     update();
 
     const destroy = () => {
-      navEl.removeEventListener?.('click', onClick);
+      disposed = true;
+      navEl.removeEventListener?.('click', scheduleUpdate);
+      host.window?.removeEventListener?.('resize', scheduleUpdate);
       if (ro) {
         try { ro.disconnect(); } catch {}
         ro = null;
+      }
+      if (mo) {
+        try { mo.disconnect(); } catch {}
+        mo = null;
       }
       sliderCleanups.delete(navEl);
     };

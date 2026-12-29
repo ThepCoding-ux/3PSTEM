@@ -9,6 +9,9 @@
     "test": "node --test test/*.test.js"
   },
   "dependencies": {
+    "@fontsource/anuphan": "^6.0.1",
+    "@fontsource/jetbrains-mono": "^6.0.1",
+    "@fontsource/noto-serif-thai": "^6.0.0",
     "3dmol": "^3.0.0",
     "cookie-parser": "^1.4.7",
     "express": "^4.21.2",

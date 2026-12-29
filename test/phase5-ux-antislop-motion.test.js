@@ -6,7 +6,26 @@ const fs = require('node:fs');
 const http = require('node:http');
 const path = require('node:path');
 const { execFileSync } = require('node:child_process');
+const os = require('node:os');
 const { createApp } = require('../server');
+
+function runImpeccableDetect(files, cwd) {
+  const args = ['detect', '--no-advisory', ...files];
+  try {
+    return execFileSync('npx', ['--no-install', 'impeccable', ...args], { cwd, encoding: 'utf8' });
+  } catch (err) {
+    const npxRoot = path.join(os.homedir(), '.npm', '_npx');
+    if (fs.existsSync(npxRoot)) {
+      for (const dir of fs.readdirSync(npxRoot)) {
+        const bin = path.join(npxRoot, dir, 'node_modules', '.bin', 'impeccable');
+        if (fs.existsSync(bin)) {
+          return execFileSync(bin, args, { cwd, encoding: 'utf8' });
+        }
+      }
+    }
+    throw err;
+  }
+}
 
 const ROOT = path.resolve(__dirname, '..');
 const EMOJI_RX = /[\u{1F300}-\u{1FAFF}\u{2600}-\u{26FF}\u{2700}-\u{27BF}]/u;
@@ -50,8 +69,8 @@ test('Test 5-2 (3PSTEM): Anti-Slop Design System, Offline Fonts, Zero-Emoji/CDN/
       assert.doesNotMatch(src, /<script(?![^>]*\bsrc=)[^>]*>/i, 'Zero inline <script> in index.html');
       assert.doesNotMatch(src, /\son[a-z]+\s*=/i, 'Zero inline on*= handlers in index.html');
       assert.doesNotMatch(src, /Plus Jakarta Sans/i, 'index.html must not load Plus Jakarta Sans');
-      assert.ok(src.includes('/js/motion-ux.js?v=phase5'), 'index.html must load /js/motion-ux.js?v=phase5');
-      assert.ok(src.includes('/app.css?v=phase5'), 'index.html must bump app.css to ?v=phase5');
+      assert.match(src, /\/js\/motion-ux\.js\?v=phase51?/, 'index.html must load /js/motion-ux.js?v=phase5 or phase51');
+      assert.match(src, /\/app\.css\?v=phase51?/, 'index.html must bump app.css to ?v=phase5 or phase51');
     }
   }
 
@@ -92,15 +111,13 @@ test('Test 5-2 (3PSTEM): Anti-Slop Design System, Offline Fonts, Zero-Emoji/CDN/
   assert.match(sb.headers.get('content-security-policy') || '', /connect-src 'none'/);
 
   // Automated Anti-Slop Gate via `npx --no-install impeccable detect --no-advisory`
-  const detectOut = execFileSync(
-    'npx',
+  const detectOut = runImpeccableDetect(
     [
-      '--no-install', 'impeccable', 'detect', '--no-advisory',
       'public/index.html', 'public/app.css',
       'public/js/study-home.js', 'public/js/resource-studio.js',
       'public/js/focus-runner.js', 'sandbox/tools/periodic-table-app.js'
     ],
-    { cwd: ROOT, encoding: 'utf8' }
+    ROOT
   );
   assert.doesNotMatch(detectOut, /\b[1-9]\d*\s+anti-patterns?\s+found\b/i, `impeccable detect reported anti-patterns:\n${detectOut}`);
 });
