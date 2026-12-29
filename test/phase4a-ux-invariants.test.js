@@ -172,10 +172,13 @@ test('Hotfix UX surface: Resource Studio & + เพิ่ม Resource surfaced o
   const studyHomeSrc = fs.readFileSync(path.join(ROOT, 'public/js/study-home.js'), 'utf8');
   assert.doesNotMatch(studyHomeSrc, /showcase-cells/, 'study-home.js must not reference legacy showcase-cells');
   assert.doesNotMatch(studyHomeSrc, /สำรวจเซลล์พืชและเซลล์สัตว์/, 'study-home.js must not display legacy cell card');
-  assert.match(studyHomeSrc, /\+ เพิ่ม Resource \(\.glb \/ \.pdb \/ ลิงก์ \/ Notion\)/, 'study-home.js must surface + เพิ่ม Resource toolbar button');
-  assert.match(studyHomeSrc, /StemResourceStudio\?\.mount/, 'study-home.js must mount StemResourceStudio');
-  assert.match(studyHomeSrc, /คลัง Resource & 3D Studio/, 'study-home.js must label Resource & 3D Studio section');
-  assert.match(studyHomeSrc, /includeBuiltins:\s*true/, 'study-home.js must show builtin Math/Physics 3D starters');
+  assert.doesNotMatch(studyHomeSrc, /\+ เพิ่ม Resource/, 'Phase 5.2 Button Diet: study-home.js (/study) must not duplicate + เพิ่ม Resource button');
+
+  const appSrc = fs.readFileSync(path.join(ROOT, 'public/app.js'), 'utf8');
+  const resourceStudioSrc = fs.readFileSync(path.join(ROOT, 'public/js/resource-studio.js'), 'utf8');
+  assert.match(appSrc, /StemResourceStudio\.mount/, 'app.js (/lab) must mount StemResourceStudio');
+  assert.match(appSrc, /includeBuiltins:\s*true/, 'app.js (/lab) must show builtin Math/Physics 3D starters');
+  assert.match(resourceStudioSrc, /\+ เพิ่ม Resource/, 'resource-studio.js (/lab) must surface + เพิ่ม Resource button');
 
   const labManagerSrc = fs.readFileSync(path.join(ROOT, 'public/js/lab-manager.js'), 'utf8');
   assert.match(labManagerSrc, /\+ เพิ่ม Resource/, 'lab-manager.js must surface + เพิ่ม Resource button');

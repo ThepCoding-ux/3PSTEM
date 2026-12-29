@@ -143,7 +143,7 @@ test('Test 4A-3 (3PSTEM): server mounts offline 3D/Draco/3Dmol/Stem3D sandbox li
   const sandboxHtml = await sandboxRes.text();
   assert.match(sandboxHtml, /"three":"\/sandbox-libs\/three\/three\.module\.min\.js"/);
   assert.match(sandboxHtml, /"three\/addons\/":"\/sandbox-libs\/three\/jsm\/"/);
-  assert.match(sandboxHtml, /"stem3d":"\/sandbox-libs\/stem3d\/stem3d-helper\.js"/);
+  assert.match(sandboxHtml, /"stem3d":"\/sandbox-libs\/stem3d\/stem3d-helper\.js(?:\?v=phase52)?"/);
 
   // 3. BFF proxy routes behind SSO
   const anonReg = await fetch(`${baseUrl}/bff/registry`);

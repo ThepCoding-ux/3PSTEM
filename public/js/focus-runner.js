@@ -179,7 +179,8 @@
   function resolveQpcerAutoState(scaffoldingMode) {
     const allowed = ['LOW_FLOOR_WORKED', 'HIGH_CEILING_FADED_QPOCER', 'WIDE_WALLS_PF_CER', 'MASTERED_TRANSFER_FSRS'];
     const mode = allowed.includes(scaffoldingMode) ? scaffoldingMode : 'LOW_FLOOR_WORKED';
-    const expanded = mode === 'LOW_FLOOR_WORKED' || mode === 'HIGH_CEILING_FADED_QPOCER';
+    // Phase 5.2 Button Diet: collapsed by default so stem & choices stay uninterrupted; manual toggle expands on demand
+    const expanded = false;
     return { mode, expanded };
   }
 
@@ -1701,9 +1702,13 @@
 
       const panel = el('div', `callout fr-feedback-card ${toneClass}`);
       const head = el('div', 'fr-feedback-head');
-      head.append(el('strong', '', statusLabel));
+      const statusStrong = el('strong', '', statusLabel);
+      head.append(statusStrong);
       if (toneClass === 'is-correct') {
-        window.StemMotionUX?.triggerCelebrationBurst?.(head, { levelUp: Boolean(res.mastery_leveled_up) });
+        host.StemMotionUX?.playAnswerFeedback?.(statusStrong, 'correct');
+        host.StemMotionUX?.triggerCelebrationBurst?.(head, { levelUp: Boolean(res.mastery_leveled_up) });
+      } else if (toneClass === 'is-wrong') {
+        host.StemMotionUX?.playAnswerFeedback?.(w.answerBox || panel, 'wrong');
       }
       if (res.correct_answer) {
         const ansSpan = el('span', 'pill-tag', '');
@@ -1711,6 +1716,18 @@
         head.append(ansSpan);
       }
       panel.append(head);
+
+      // Solution Lab unlock choreography ONLY after backend confirms solution_unlocked === true
+      if (res.solution_unlocked === true || q.dual_labs?.solution_unlocked === true) {
+        const unlockRow = el('div', 'tools fr-solution-unlock-row');
+        const unlockBadge = el('span', 'pill-tag is-solution', 'ปลดล็อก Solution Lab แล้ว');
+        const unlockCta = el('button', 'chip-btn', 'เปิดดู Solution Lab →');
+        unlockCta.type = 'button';
+        unlockCta.addEventListener('click', () => w.switchRightTab?.('lab'));
+        unlockRow.append(unlockBadge, unlockCta);
+        panel.append(unlockRow);
+        host.StemMotionUX?.playSolutionUnlock?.(unlockBadge, unlockCta);
+      }
 
       const savedConf = res.confidence_rating ?? confidenceRatings.get(q.id) ?? null;
       const isHcMiss = !needsReview(res) && !res.is_correct && res.status !== 'correct' && res.status !== 'pending' && res.status !== 'reveal_only' &&
@@ -2719,20 +2736,25 @@
       colSection.append(el('h3', '', 'ชุดข้อสอบ 3PMock — สอวน. / TMO / รายชุด'));
       const grid = el('div', 'rec-set-grid');
       for (const cp of colList) {
+        const parsed = host.StemStudyHome?.formatExamPackTitle
+          ? host.StemStudyHome.formatExamPackTitle(cp.title)
+          : { tags: [], displayTitle: cp.title, rawTitle: cp.title };
         const card = el('article', 'rec-set-card');
         const pct = cp.total ? Math.round((Number(cp.solved || 0) / cp.total) * 100) : 0;
+        const tagHtml = [
+          ...parsed.tags.map(t => `<span class="pill-tag is-subtle">${esc(t)}</span>`),
+          cp.contest_name ? `<span class="pill-tag is-subtle">${esc(cp.contest_name)}</span>` : ''
+        ].filter(Boolean).join('');
         card.innerHTML = `
-          <div class="lp-node-meta">
-            <span class="pill-tag">${esc(cp.title)}</span>
-            ${cp.contest_name ? `<span class="pill-tag is-subtle">${esc(cp.contest_name)}</span>` : ''}
-          </div>
+          ${tagHtml ? `<div class="rec-set-tags">${tagHtml}</div>` : ''}
+          <h4 class="rec-set-title" title="${esc(parsed.rawTitle)}">${esc(parsed.displayTitle)}</h4>
           <div class="hint tabular-num">ทั้งหมด ${Number(cp.total).toLocaleString('th-TH')} ข้อ · ทำแล้ว ${Number(cp.solved || 0).toLocaleString('th-TH')} ข้อ (${pct}%)</div>
           <div class="lp-progress"><div class="lp-progress-fill" style="width:${Math.max(3, pct)}%"></div></div>
         `;
-        const btns = el('div', 'tools');
-        const b1 = el('button', 'primary', 'ฝึก 10 ข้อ');
+        const btns = el('div', 'rec-set-footer');
+        const b1 = el('button', 'primary rec-set-cta', 'ฝึก 10 ข้อ →');
         b1.type = 'button';
-        b1.addEventListener('click', () => launchFromPayload({ title: `ฝึก · ${cp.title}`, collection_id: cp.collection_id ?? cp.id, count: 10, runner_mode: 'practice', unsolved_only: true }));
+        b1.addEventListener('click', () => launchFromPayload({ title: `ฝึก · ${parsed.displayTitle}`, collection_id: cp.collection_id ?? cp.id, count: 10, runner_mode: 'practice', unsolved_only: true }));
         const b2 = el('button', '', 'จับเวลา 15 ข้อ');
         b2.type = 'button';
         b2.addEventListener('click', () => launchFromPayload({ title: `Mock · ${cp.title}`, collection_id: cp.collection_id ?? cp.id, count: 15, runner_mode: 'exam', unsolved_only: true }));

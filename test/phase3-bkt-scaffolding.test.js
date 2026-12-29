@@ -75,11 +75,11 @@ test('Test 3-B: Focus Runner resolves BKT-driven 5E-QPOCER auto state with manua
   assert.equal(typeof runner?.resolveQpcerAutoState, 'function', 'resolveQpcerAutoState must be exported');
   assert.equal(typeof runner?.resolveQpcerDisplayState, 'function', 'resolveQpcerDisplayState must be exported');
 
-  assert.deepEqual({ ...runner.resolveQpcerAutoState('LOW_FLOOR_WORKED') }, { mode: 'LOW_FLOOR_WORKED', expanded: true });
-  assert.deepEqual({ ...runner.resolveQpcerAutoState('HIGH_CEILING_FADED_QPOCER') }, { mode: 'HIGH_CEILING_FADED_QPOCER', expanded: true });
+  assert.deepEqual({ ...runner.resolveQpcerAutoState('LOW_FLOOR_WORKED') }, { mode: 'LOW_FLOOR_WORKED', expanded: false });
+  assert.deepEqual({ ...runner.resolveQpcerAutoState('HIGH_CEILING_FADED_QPOCER') }, { mode: 'HIGH_CEILING_FADED_QPOCER', expanded: false });
   assert.deepEqual({ ...runner.resolveQpcerAutoState('WIDE_WALLS_PF_CER') }, { mode: 'WIDE_WALLS_PF_CER', expanded: false });
   assert.deepEqual({ ...runner.resolveQpcerAutoState('MASTERED_TRANSFER_FSRS') }, { mode: 'MASTERED_TRANSFER_FSRS', expanded: false });
-  assert.deepEqual({ ...runner.resolveQpcerAutoState(null) }, { mode: 'LOW_FLOOR_WORKED', expanded: true });
+  assert.deepEqual({ ...runner.resolveQpcerAutoState(null) }, { mode: 'LOW_FLOOR_WORKED', expanded: false });
 
   // Manual toggle overrides auto state
   assert.equal(runner.resolveQpcerDisplayState('MASTERED_TRANSFER_FSRS', true).expanded, true);

@@ -42,13 +42,13 @@ test('Test 4C-4 (3PSTEM): Phase 4C UI/Security invariants (Zero-Emoji, Zero CDN,
   assert.match(fs.readFileSync(path.join(ROOT, 'public/app.css'), 'utf8'), /prefers-reduced-motion/);
 
   const idx = fs.readFileSync(path.join(ROOT, 'public/index.html'), 'utf8');
-  assert.match(idx, /\/app\.css\?v=(?:phase4[cd]1|phase51?)/);
-  assert.match(idx, /\/js\/zoomable-chart\.js\?v=(?:phase4[cd]1|phase51?)/);
-  assert.match(idx, /\/js\/dual-lab-viewer\.js\?v=(?:phase4[cd]1|phase51?)/);
-  assert.match(idx, /\/js\/ai-lab-studio\.js\?v=(?:phase4[cd]1|phase51?)/);
-  assert.match(idx, /\/js\/resource-studio\.js\?v=(?:phase4[cd]1|phase51?)/);
-  assert.match(idx, /\/js\/lab-manager\.js\?v=(?:phase4[cd]1|phase51?)/);
-  assert.match(idx, /\/js\/focus-runner\.js\?v=(?:phase4[cd]1|phase51?)/);
+  assert.match(idx, /\/app\.css\?v=(?:phase4[cd]1|phase5[12]?)/);
+  assert.match(idx, /\/js\/zoomable-chart\.js\?v=(?:phase4[cd]1|phase5[12]?)/);
+  assert.match(idx, /\/js\/dual-lab-viewer\.js\?v=(?:phase4[cd]1|phase5[12]?)/);
+  assert.match(idx, /\/js\/ai-lab-studio\.js\?v=(?:phase4[cd]1|phase5[12]?)/);
+  assert.match(idx, /\/js\/resource-studio\.js\?v=(?:phase4[cd]1|phase5[12]?)/);
+  assert.match(idx, /\/js\/lab-manager\.js\?v=(?:phase4[cd]1|phase5[12]?)/);
+  assert.match(idx, /\/js\/focus-runner\.js\?v=(?:phase4[cd]1|phase5[12]?)/);
 
   const app = createApp({ env: { ...process.env, CENTRAL_PORTAL_URL: 'https://tpwork.site' } });
   const server = http.createServer(app);

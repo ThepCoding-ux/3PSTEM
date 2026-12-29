@@ -106,11 +106,11 @@
     if (!container) return null;
     const logic = host.StemGeoEarthLogic;
     const Stem3D = host.Stem3D;
-    if (!logic || !Stem3D || !Stem3D.THREE) {
+    const THREE = host.THREE || Stem3D?.THREE;
+    if (!logic || !Stem3D || !THREE) {
       container.replaceChildren(makeEl('p', 'ไม่สามารถโหลดเอนจิน 3D Geo Earth ได้'));
       return null;
     }
-    const THREE = Stem3D.THREE;
     const reducedMotion = Boolean(window.matchMedia && window.matchMedia('(prefers-reduced-motion: reduce)').matches);
 
     let showPlates = true;
@@ -125,7 +125,7 @@
     const shell = makeEl('section', null, 'geo-shell');
     const style = makeEl('style');
     style.textContent = [
-      '.geo-shell{display:grid;grid-template-columns:minmax(0,1.45fr) minmax(240px,1fr);gap:10px;padding:8px}',
+      '.geo-shell{display:grid;grid-template-columns:minmax(0,1.45fr) minmax(240px,1fr);gap:10px;padding:8px;font-family:"Anuphan",system-ui,sans-serif}',
       '.geo-stage{width:100%;height:420px;border:1px solid var(--border);border-radius:10px;overflow:hidden}',
       '.geo-panel{background:var(--surface);border:1px solid var(--border);border-radius:10px;padding:12px;display:flex;flex-direction:column;gap:8px}',
       '.geo-row{display:flex;flex-wrap:wrap;gap:6px;align-items:center}',
@@ -279,7 +279,7 @@
       updateInfo();
     });
 
-    stage.onTick?.(dt => {
+    stage.onFrame?.(dt => {
       if (globeGroup && autoSpin && !reducedMotion) {
         globeGroup.rotation.y += dt * 0.22;
       }

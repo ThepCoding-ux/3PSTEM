@@ -117,16 +117,16 @@ test('Test 5.1-2 (3PSTEM): 12-Col Bento Grid, Exam Pack Formatter, Floating Glas
   const homeSrc = fs.readFileSync(path.join(ROOT, 'public/js/study-home.js'), 'utf8');
   const motionSrc = fs.readFileSync(path.join(ROOT, 'public/js/motion-ux.js'), 'utf8');
 
-  // Cache-bust ?v=phase51 & zero external CDN/emoji/inline
-  for (const asset of [
-    '/app.css?v=phase51',
-    '/js/motion-ux.js?v=phase51',
-    '/js/study-home.js?v=phase51',
-    '/js/focus-runner.js?v=phase51',
-    '/js/flagship-tools.js?v=phase51',
-    '/app.js?v=phase51'
+  // Cache-bust ?v=phase51 or ?v=phase52 & zero external CDN/emoji/inline
+  for (const assetRx of [
+    /\/app\.css\?v=phase5[12]/,
+    /\/js\/motion-ux\.js\?v=phase5[12]/,
+    /\/js\/study-home\.js\?v=phase5[12]/,
+    /\/js\/focus-runner\.js\?v=phase5[12]/,
+    /\/js\/flagship-tools\.js\?v=phase5[12]/,
+    /\/app\.js\?v=phase5[12]/
   ]) {
-    assert.ok(html.includes(asset), `index.html missing ${asset}`);
+    assert.match(html, assetRx, `index.html missing ${assetRx}`);
   }
   assert.doesNotMatch(html, CDN_RX);
   assert.doesNotMatch(html, EMOJI_RX);

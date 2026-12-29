@@ -3516,9 +3516,13 @@ body.is-overview main {
   padding-top: 32px;
 }
 
+.chapter-head {
+  padding-top: 8px;
+}
+
 body.is-overview .chapter-head {
   border: 0;
-  padding: 6px 0 10px;
+  padding: 8px 0 10px;
   margin-bottom: 18px;
 }
 
@@ -3526,8 +3530,8 @@ body.is-overview .chapter-head {
   font-family: var(--font-display);
   font-size: clamp(1.75rem, 3vw, 2.35rem);
   font-weight: 500;
-  line-height: 1.45;
-  padding-block-start: 4px;
+  line-height: 1.5;
+  padding-block-start: 6px;
   letter-spacing: -0.015em;
 }
 
