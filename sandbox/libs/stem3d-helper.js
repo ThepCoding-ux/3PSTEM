@@ -639,6 +639,7 @@ function createStem3DRuntime(deps = {}) {
       renderNow,
       requestRender,
       onFrame: fn => { frameCallbacks.add(fn); return () => frameCallbacks.delete(fn); },
+      onTick: fn => { frameCallbacks.add(fn); return () => frameCallbacks.delete(fn); },
       onDispose: fn => { disposeCallbacks.add(fn); return () => disposeCallbacks.delete(fn); },
       mountToolbar,
       dispose
@@ -999,6 +1000,7 @@ function createStem3DRuntime(deps = {}) {
 
   return {
     Stem3D: {
+      THREE: T,
       CAMERA_PRESETS,
       createStage,
       createPlaybackController,

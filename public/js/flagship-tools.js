@@ -95,8 +95,8 @@
 <html lang="th"><head><meta charset="utf-8"></head>
 <body>
 <div id="geo-root"></div>
-<script src="/sandbox-libs/tools/geo-earth-logic.js"></script>
-<script src="/sandbox-libs/tools/geo-earth-app.js"></script>
+<script src="/sandbox-libs/tools/geo-earth-logic.js?v=phase52"></script>
+<script src="/sandbox-libs/tools/geo-earth-app.js?v=phase52"></script>
 <script type="module">
   window.StemGeoEarthApp?.mount(document.getElementById('geo-root'));
 </script>
@@ -115,8 +115,8 @@
 <html lang="th"><head><meta charset="utf-8"></head>
 <body>
 <div id="astro-root"></div>
-<script src="/sandbox-libs/tools/astro-sky-logic.js"></script>
-<script src="/sandbox-libs/tools/astro-sky-app.js"></script>
+<script src="/sandbox-libs/tools/astro-sky-logic.js?v=phase52"></script>
+<script src="/sandbox-libs/tools/astro-sky-app.js?v=phase52"></script>
 <script type="module">
   window.StemAstroSkyApp?.mount(document.getElementById('astro-root'));
 </script>

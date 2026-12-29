@@ -466,29 +466,31 @@
           actions.append(
             makeBtn('เปิดใช้งาน', () => launchBuiltinStarter(tool, stageWrap), 'primary')
           );
-          if (!tool.hostModule) {
-            actions.append(makeBtn('เต็มจอ', () => host.StemDiagrams?.openFullscreenLab?.('interactive_html', tool.buildSpec())));
-          } else if (host[tool.hostModule]?.mount) {
-            actions.append(makeBtn('เต็มจอ', () => {
-              releaseActiveStage();
-              const dlg = document.createElement('dialog');
-              dlg.className = 'modal-dialog audio-lab-fullscreen';
-              const top = makeEl('div', '', 'tools');
-              top.style.justifyContent = 'space-between';
-              top.append(makeEl('strong', tool.title || 'Interactive Tool'));
-              const closeBtn = makeBtn('ปิด', () => dlg.close(), 'btn-quiet');
-              top.append(closeBtn);
-              const body = makeEl('div', '', 'audio-lab-fullscreen-body');
-              dlg.append(top, body);
-              document.body.append(dlg);
-              const inst = host[tool.hostModule].mount(body, tool);
-              dlg.addEventListener('close', () => {
-                try { inst?.dispose?.(); } catch {}
-                dlg.remove();
-              }, { once: true });
-              dlg.showModal();
-            }));
-          }
+          actions.append(makeBtn('เต็มจอ', () => {
+            releaseActiveStage();
+            if (host.StemMotionUX?.expandLabSpecimen) {
+              let mounted = null;
+              host.StemMotionUX.expandLabSpecimen({
+                sourceEl: card,
+                title: tool.title || 'Interactive Tool',
+                subtitle: tool.subject_name_th || '',
+                mountContent: mountHost => {
+                  if (tool.hostModule && host[tool.hostModule]?.mount) {
+                    mounted = host[tool.hostModule].mount(mountHost, tool);
+                  } else {
+                    mounted = host.StemSandbox?.mount?.(mountHost, tool.buildSpec(), { inline: true });
+                  }
+                  return mounted;
+                },
+                onDispose: () => {
+                  try { mounted?.dispose?.(); } catch {}
+                  mounted = null;
+                }
+              });
+            } else if (!tool.hostModule) {
+              host.StemDiagrams?.openFullscreenLab?.('interactive_html', tool.buildSpec());
+            }
+          }));
           if (isAdmin) {
             actions.append(makeBtn('ซ่อน / ถอดออก', () => hideBuiltin(tool.id), 'btn-quiet'));
           }
@@ -517,7 +519,27 @@
           const actions = makeEl('div', '', 'tools resource-card-actions');
           actions.append(
             makeBtn('เปิดเล่น 3D', () => launchBuiltinStarter(tpl, stageWrap), 'primary'),
-            makeBtn('เต็มจอ', () => host.StemDiagrams?.openFullscreenLab?.(tpl.renderer, tpl.spec))
+            makeBtn('เต็มจอ', () => {
+              releaseActiveStage();
+              if (host.StemMotionUX?.expandLabSpecimen) {
+                let mounted = null;
+                host.StemMotionUX.expandLabSpecimen({
+                  sourceEl: card,
+                  title: tpl.spec?.title || tpl.question_title || tpl.id,
+                  subtitle: tpl.subject_id === 'math' ? 'คณิตศาสตร์ · 3D Lab' : 'ฟิสิกส์ · 3D Lab',
+                  mountContent: mountHost => {
+                    mounted = host.StemSandbox?.mount?.(mountHost, tpl.spec, { inline: true });
+                    return mounted;
+                  },
+                  onDispose: () => {
+                    try { mounted?.dispose?.(); } catch {}
+                    mounted = null;
+                  }
+                });
+              } else {
+                host.StemDiagrams?.openFullscreenLab?.(tpl.renderer, tpl.spec);
+              }
+            })
           );
           if (isAdmin) {
             actions.append(makeBtn('ซ่อน / ถอดออก', () => hideBuiltin(tpl.id), 'btn-quiet'));

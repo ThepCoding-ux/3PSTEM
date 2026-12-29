@@ -56,13 +56,13 @@ test('v3.4.0 JSXGraph container height collapse is fixed and Lab Queue + Smart S
 test('v3.4.0 Archive upgrades KaTeX answer pill rendering, multi-filters, AbortController, and 1-click single practice', () => {
   const arena = read('public/js/exam-arena.js');
   assert.match(arena, /const renderAnswerMath = ans =>/);
-  assert.match(arena, /name="question_type"/);
-  assert.match(arena, /name="sort"/);
-  assert.match(arena, /name="only_unpromoted"/);
+  assert.match(arena, /name\s*=\s*['"]question_type['"]/);
+  assert.match(arena, /name\s*=\s*['"]sort['"]/);
+  assert.match(arena, /name\s*=\s*['"]only_unpromoted['"]/);
   assert.match(arena, /new AbortController\(\)/);
   assert.match(arena, /cached_total/);
   assert.match(arena, /item.has_lab \? 'เปิดคู่กับ Lab' : 'ฝึกข้อนี้'/);
-  assert.match(arena, /name="has_lab" role="switch"/);
+  assert.match(arena, /has_lab[\s\S]{0,60}switch/);
   assert.match(arena, /โจทย์ในคลังกลาง \(FTS5\)/);
 });
 

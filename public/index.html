@@ -5,7 +5,8 @@
   <meta name="viewport" content="width=device-width, initial-scale=1">
   <title>3PSTEM · บทเรียนและห้องทดลอง</title>
   <link rel="stylesheet" href="/assets/katex/katex.min.css">
-  <link rel="stylesheet" href="/app.css?v=phase51">
+  <link rel="stylesheet" href="/app.css?v=phase52">
+  <link rel="stylesheet" href="/css/motion.css?v=phase52">
   <script defer src="/assets/katex/katex.min.js"></script>
   <script defer src="/assets/katex/contrib/mhchem.min.js"></script>
   <script defer src="/assets/math.js?v=phase3-4"></script>
@@ -21,7 +22,7 @@
   <script defer src="/js/circuit-sim.js?v=phase3-4"></script>
   <script defer src="/js/galaxy.js?v=phase3-4"></script>
   <script defer src="/js/learning-path.js?v=phase3-4"></script>
-  <script defer src="/js/exam-arena.js?v=phase3-4-stabilization"></script>
+  <script defer src="/js/exam-arena.js?v=phase52"></script>
   <script defer src="/js/copilot.js?v=phase3-4"></script>
   <script defer src="/canvas.js?v=phase3-4"></script>
   <script defer src="/js/spatial-lab.js?v=phase3-4"></script>
@@ -31,22 +32,23 @@
   <script defer src="/js/import-center.js?v=phase3-4-stabilization"></script>
   <script defer src="/js/auto-lab.js?v=phase3-4"></script>
   <script defer src="/js/lab-manager.js?v=phase4c1"></script>
-  <script defer src="/js/lab-queue.js?v=phase3-4"></script>
+  <script defer src="/js/lab-queue.js?v=phase52"></script>
   <script defer src="/js/thai-reader.js?v=phase3-lean"></script>
   <script defer src="/js/zoomable-chart.js?v=phase4c1"></script>
   <script defer src="/js/dual-lab-viewer.js?v=phase4c1"></script>
   <script defer src="/js/ai-lab-studio.js?v=phase4c1"></script>
-  <script defer src="/js/motion-ux.js?v=phase51"></script>
-  <script defer src="/js/mastery-ui.js?v=phase51"></script>
+  <script defer src="/js/motion-ux.js?v=phase52"></script>
+  <script defer src="/js/command-palette.js?v=phase52"></script>
+  <script defer src="/js/mastery-ui.js?v=phase52"></script>
   <script defer src="/js/english-audio-logic.js?v=phase4d1"></script>
   <script defer src="/js/english-audio-lab.js?v=phase4d1"></script>
-  <script defer src="/js/focus-runner.js?v=phase51"></script>
+  <script defer src="/js/focus-runner.js?v=phase52"></script>
   <script defer src="/sandbox-libs/tools/pathway-engine-logic.js?v=phase4b1"></script>
   <script defer src="/sandbox-libs/tools/pathway-starters.js?v=phase4b1"></script>
-  <script defer src="/js/flagship-tools.js?v=phase51"></script>
-  <script defer src="/js/resource-studio.js?v=phase51"></script>
-  <script defer src="/js/study-home.js?v=phase51"></script>
-  <script defer src="/app.js?v=phase51"></script>
+  <script defer src="/js/flagship-tools.js?v=phase52"></script>
+  <script defer src="/js/resource-studio.js?v=phase52"></script>
+  <script defer src="/js/study-home.js?v=phase52"></script>
+  <script defer src="/app.js?v=phase52"></script>
   <script defer src="/workbench.js?v=phase3-4"></script>
   <script defer src="/hub.js?v=phase3-4-stabilization"></script>
   <script defer src="https://tpwork.site/public/nexus-noggon.js?v=20261215-phase1"></script>
@@ -78,26 +80,28 @@
 
     <nav id="sections" class="study-nav" aria-label="เมนูหลัก">
       <a href="/" data-view="overview" aria-current="page">หน้าหลัก</a>
-      <a href="/?view=chapters" data-view="chapters">บทเรียน &amp; Lab</a>
-      <a href="/?view=questions" data-view="questions">คลังโจทย์</a>
+      <a href="/study" data-view="chapters">บทเรียน</a>
+      <a href="/lab" data-view="lab">Lab Studio</a>
+      <a href="/bank" data-view="questions">คลังโจทย์</a>
       <a href="https://mock.tpwork.site/crystallization" id="crystallization-link">ศูนย์ตกผลึก <span id="crystallization-count" hidden></span></a>
     </nav>
 
     <div class="masthead-actions">
+      <button type="button" id="cmd-palette-trigger" class="btn-quiet kbd-trigger" aria-label="เปิด Command Palette"><span>ค้นหาด่วน</span><kbd>⌘K</kbd></button>
       <button type="button" id="theme" aria-pressed="false">โหมดสว่าง</button>
       <button id="study-utility" class="eco-trigger" type="button" aria-expanded="false" aria-controls="study-manage-panel">จัดการ</button>
     </div>
     <div id="study-manage-panel" class="study-manage-panel" hidden aria-label="เครื่องมือจัดการ">
-      <section><h2>สื่อและห้องทดลอง</h2>
-        <button id="study-lab-manager" type="button">จัดการ Lab</button>
-        <button id="study-lab-queue" type="button">คิวสร้าง Lab</button>
-        <button id="hub-prompt" type="button">สร้าง Lab ด้วย AI</button>
+      <section><h2>นำเข้าและซิงก์</h2>
         <button id="add" type="button">อัปโหลดชีทเรียน</button>
-      </section>
-      <section><h2>โจทย์และการตั้งค่า</h2>
         <button id="study-pdf-import" type="button">นำเข้าโจทย์จาก PDF</button>
-        <button id="study-bank" type="button">สร้างและจัดการโจทย์</button>
+        <button id="study-bank" type="button">จัดการโจทย์รายข้อ</button>
+      </section>
+      <section><h2>ระบบ AI และทางลัด</h2>
         <button id="ai-settings" type="button">ตั้งค่า AI Engine</button>
+        <button id="hub-prompt" type="button">สร้าง Lab ด้วย AI</button>
+        <button id="study-lab-queue" type="button" hidden>คิวสร้าง Lab</button>
+        <button id="study-lab-manager" type="button" hidden>จัดการ Lab</button>
       </section>
     </div>
   </header>

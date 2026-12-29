@@ -4,7 +4,7 @@
   <meta charset="utf-8">
   <meta name="viewport" content="width=device-width, initial-scale=1">
   <title>3PSTEM Widget Sandbox</title>
-  <script type="importmap">{"imports":{"three":"/sandbox-libs/three/three.module.min.js","three/addons/":"/sandbox-libs/three/jsm/","stem3d":"/sandbox-libs/stem3d/stem3d-helper.js"}}</script>
+  <script type="importmap">{"imports":{"three":"/sandbox-libs/three/three.module.min.js","three/addons/":"/sandbox-libs/three/jsm/","stem3d":"/sandbox-libs/stem3d/stem3d-helper.js?v=phase52"}}</script>
   <style id="sandbox-base-style">
     @font-face {
       font-family: "Anuphan";
@@ -237,7 +237,7 @@
           await loadScript('/sandbox-libs/3dmol/3Dmol-min.js');
         }
         if (safeLibs.includes('three') || safeLibs.includes('stem3d') || safeLibs.includes('3dmol')) {
-          await loadScript('/sandbox-libs/stem3d/stem3d-helper.js', { module: true });
+          await loadScript('/sandbox-libs/stem3d/stem3d-helper.js?v=phase52', { module: true });
         }
       }
 

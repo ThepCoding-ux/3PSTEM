@@ -35,10 +35,32 @@
     return 'is-t5';
   }
 
+  const TYPE_LABELS_TH = {
+    mcq: 'ปรนัย',
+    short: 'ตอบสั้น',
+    short_answer: 'ตอบสั้น',
+    true_false: 'ถูก/ผิด',
+    matching: 'จับคู่',
+    freehand: 'แสดงวิธีทำ',
+    subjective: 'แสดงวิธีทำ'
+  };
+
+  function formatChapterThai(chapterId, fallbackLabel, taxonomy) {
+    if (fallbackLabel && !/^[a-z]+\.[a-z0-9_]+$/i.test(String(fallbackLabel))) return fallbackLabel;
+    if (host.StemFocusRunner?.formatChapterLabel) {
+      return host.StemFocusRunner.formatChapterLabel(chapterId, taxonomy);
+    }
+    return fallbackLabel || chapterId || '';
+  }
+
   function renderDifficultyBadge(score) {
     if (!Number.isFinite(Number(score))) return null;
-    const val = Number(score).toFixed(1);
-    return el('span', `diff-badge tabular-num ${difficultyTierClass(val)}`, `Diff ${val}`);
+    const num = Number(score);
+    const label = host.StemFocusRunner?.formatDifficultyLabel
+      ? host.StemFocusRunner.formatDifficultyLabel(num)
+      : `ระดับความยาก ${num > 5 ? (num / 2).toFixed(1) : num.toFixed(1)}/5`;
+    if (!label) return null;
+    return el('span', `diff-badge tabular-num ${difficultyTierClass(num)}`, label);
   }
 
   function openBookletUploadDialog({ defaultContest = 'posn_camp1', taxonomy, api, requestOptions, message, onCreated }) {
@@ -450,7 +472,7 @@
             if (reference) meta.append(reference);
             const badge = renderDifficultyBadge(q.difficulty_score);
             if (badge) meta.append(badge);
-            if (q.stem_chapter_id) meta.append(el('span', 'pill-tag is-subtle', q.stem_chapter_id));
+            if (q.stem_chapter_id) meta.append(el('span', 'pill-tag is-subtle', formatChapterThai(q.stem_chapter_id, '', taxonomy)));
             if (q.answer) meta.append(el('span', 'pill-tag is-subtle', `คำตอบ: ${q.answer}`));
 
             const body = el('div', '');
@@ -617,97 +639,62 @@
       }
 
       const kpi = el('div', 'kpi-grid');
-      for (const [k, v] of [
-        ['โจทย์ในคลังกลาง (FTS5)', Number(stats.total).toLocaleString('th-TH')],
-        ['โปรโมตเข้าคลังฝึกแล้ว', Number(stats.promoted || 0).toLocaleString('th-TH')],
-        ['จำนวนแหล่งข้อสอบ', String((stats.by_source || []).length)]
+      for (const [k, rawNum] of [
+        ['โจทย์ในคลังกลาง (FTS5)', Number(stats.total || 0)],
+        ['โปรโมตเข้าคลังฝึกแล้ว', Number(stats.promoted || 0)],
+        ['จำนวนแหล่งข้อสอบ', (stats.by_source || []).length]
       ]) {
         const card = el('article', 'hub-kpi');
-        card.append(el('h3', '', k), el('strong', 'tabular-num', v));
+        const valEl = el('strong', 'tabular-num', '');
+        if (host.StemMotionUX?.animateDigitReel) host.StemMotionUX.animateDigitReel(valEl, rawNum);
+        else valEl.textContent = rawNum.toLocaleString('th-TH');
+        card.append(el('h3', '', k), valEl);
         kpi.append(card);
       }
       statsBox.append(kpi);
 
+      // Button Diet: 1 compact toolbar row + Native <dialog> Advanced Filters Drawer
       const form = document.createElement('form');
-      form.className = 'filters';
-      const srcOpts = ['<option value="">ทุกแหล่งข้อมูล</option>', ...(stats.by_source || []).map(s => `<option value="${esc(s.source)}">${esc(s.source)} (${Number(s.count).toLocaleString('th-TH')})</option>`)].join('');
-      const chOpts = ['<option value="">ทุกบทเรียน</option>', ...(stats.by_chapter || []).map(c => `<option value="${esc(c.chapter_id)}">${esc(c.label_th || c.chapter_id)} (${Number(c.count).toLocaleString('th-TH')})</option>`)].join('');
-      form.innerHTML = `
-        <label class="archive-lab-switch inline-check"><input type="checkbox" name="has_lab" role="switch"><span>เฉพาะข้อที่มี Lab / Visualizer</span></label>
-        <input type="search" name="q" placeholder="ค้นหาคำในโจทย์ เช่น modular หรือ triangle" aria-label="ค้นหาคลังข้อสอบกลาง">
-        <select name="source" aria-label="แหล่งข้อสอบ">${srcOpts}</select>
-        <select name="chapter_id" aria-label="บทเรียน">${chOpts}</select>
-        <select name="question_type" aria-label="ประเภทโจทย์">
-          <option value="">ทุกประเภทโจทย์</option>
-          <option value="mcq">ปรนัย / มีตัวเลือก (MCQ)</option>
-          <option value="short">คำตอบสั้น / ตัวเลข</option>
-          <option value="freehand">แสดงวิธีทำ / พิสูจน์ (Proof)</option>
-        </select>
-        <select name="sort" aria-label="เรียงลำดับ">
-          <option value="difficulty_asc">ง่ายไปยาก (Diff น้อยก่อน)</option>
-          <option value="difficulty_desc">ยากไปง่าย (สอวน. / แข่งขัน)</option>
-          <option value="newest">เพิ่มเข้าคลังล่าสุด</option>
-        </select>
-        <label class="inline-check"><input type="checkbox" name="only_unpromoted"><span>เฉพาะข้อที่ยังไม่โปรโมต</span></label>
-        <button type="submit" class="primary">ค้นหาคลัง</button>
-      `;
-      form.elements.q.value = filter.q;
-      form.elements.has_lab.checked = filter.has_lab;
-      form.elements.only_unpromoted.disabled = filter.has_lab;
-      form.elements.source.value = filter.source;
-      form.elements.chapter_id.value = filter.chapter_id;
-      form.elements.question_type.value = filter.question_type;
-      form.elements.sort.value = filter.sort;
-      form.elements.only_unpromoted.checked = Boolean(filter.only_unpromoted);
+      form.className = 'kl-bank-toolbar';
+      const qInput = document.createElement('input');
+      qInput.type = 'search';
+      qInput.name = 'q';
+      qInput.placeholder = 'ค้นหาคำในโจทย์ เช่น modular หรือ triangle';
+      qInput.setAttribute('aria-label', 'ค้นหาคลังข้อสอบกลาง');
+      qInput.value = filter.q;
 
-      const syncAndSearch = () => {
-        filter.q = form.elements.q.value.trim();
-        filter.source = form.elements.source.value;
-        filter.chapter_id = form.elements.chapter_id.value;
-        filter.question_type = form.elements.question_type.value;
-        filter.sort = form.elements.sort.value;
-        filter.has_lab = form.elements.has_lab.checked;
-        bulkRow.hidden = filter.has_lab;
-        if (filter.has_lab) form.elements.only_unpromoted.checked = false;
-        form.elements.only_unpromoted.disabled = filter.has_lab;
-        filter.only_unpromoted = form.elements.only_unpromoted.checked;
-        filter.offset = 0;
-        runSearch(false);
+      const chSelect = document.createElement('select');
+      chSelect.name = 'chapter_id';
+      chSelect.setAttribute('aria-label', 'บทเรียน');
+      chSelect.append(new Option('ทุกบทเรียน', ''));
+      for (const c of (stats.by_chapter || [])) {
+        chSelect.append(new Option(`${formatChapterThai(c.chapter_id, c.label_th, taxonomy)} (${Number(c.count).toLocaleString('th-TH')})`, c.chapter_id));
+      }
+      chSelect.value = filter.chapter_id;
+
+      const searchBtn = el('button', 'primary', 'ค้นหาคลัง');
+      searchBtn.type = 'submit';
+
+      const advBtn = el('button', 'chip-btn', '');
+      advBtn.type = 'button';
+      const syncAdvBadge = () => {
+        const cnt = [
+          filter.source,
+          filter.question_type,
+          filter.diff_min || filter.diff_max,
+          filter.has_lab ? '1' : '',
+          filter.only_unpromoted ? '1' : '',
+          filter.sort && filter.sort !== 'difficulty_asc' ? filter.sort : ''
+        ].filter(Boolean).length;
+        advBtn.replaceChildren(document.createTextNode('ตัวกรองเพิ่มเติม'));
+        if (cnt > 0) advBtn.append(el('span', 'kl-filter-badge', String(cnt)));
       };
+      syncAdvBadge();
 
-      form.addEventListener('submit', e => {
-        e.preventDefault();
-        if (searchTimer) clearTimeout(searchTimer);
-        syncAndSearch();
-      });
-      form.elements.q.addEventListener('input', () => {
-        if (searchTimer) clearTimeout(searchTimer);
-        searchTimer = setTimeout(syncAndSearch, 260);
-      });
-      for (const name of ['source', 'chapter_id', 'question_type', 'sort', 'only_unpromoted', 'has_lab']) {
-        form.elements[name].addEventListener('change', syncAndSearch);
-      }
-
-      const tierBar = el('div', 'diff-tier-bar');
-      for (const [dMin, dMax, lbl] of diffTiers) {
-        const chip = el('button', 'chip-btn', lbl);
-        chip.type = 'button';
-        chip.setAttribute('aria-pressed', String(filter.diff_min === dMin && filter.diff_max === dMax));
-        chip.addEventListener('click', () => {
-          filter.diff_min = dMin;
-          filter.diff_max = dMax;
-          filter.offset = 0;
-          tierBar.querySelectorAll('button').forEach(b => b.setAttribute('aria-pressed', 'false'));
-          chip.setAttribute('aria-pressed', 'true');
-          runSearch(false);
-        });
-        tierBar.append(chip);
-      }
-
-      const bulkRow = el('div', 'tools');
-      const bulkBtn = el('button', 'primary', 'โปรโมตชุดที่กรองเข้าคลังฝึก (สูงสุด 50 ข้อ)');
-      bulkBtn.type = 'button';
       const bulkStatus = el('span', 'hint', '');
+      const bulkBtn = el('button', 'btn-quiet', 'โปรโมตชุดนี้ (+50 ข้อ)');
+      bulkBtn.type = 'button';
+      bulkBtn.hidden = filter.has_lab;
       bulkBtn.addEventListener('click', async () => {
         if (filter.has_lab) return;
         bulkBtn.disabled = true;
@@ -736,10 +723,152 @@
           bulkBtn.disabled = false;
         }
       });
-      bulkRow.hidden = filter.has_lab;
-      bulkRow.append(bulkBtn, bulkStatus);
 
-      controlsBox.append(form, tierBar, bulkRow);
+      const syncAndSearch = () => {
+        filter.q = qInput.value.trim();
+        filter.chapter_id = chSelect.value;
+        bulkBtn.hidden = filter.has_lab;
+        filter.offset = 0;
+        syncAdvBadge();
+        runSearch(false);
+      };
+
+      const openArchiveDrawer = () => {
+        const dlg = document.createElement('dialog');
+        dlg.className = 'kl-filter-drawer';
+        dlg.setAttribute('aria-label', 'ตัวกรองเพิ่มเติมคลังโจทย์กลาง');
+        const dHead = el('div', 'kl-drawer-head');
+        dHead.append(el('h2', '', 'ตัวกรองเพิ่มเติม'));
+        const closeD = el('button', 'btn-quiet', 'ปิด');
+        closeD.type = 'button';
+        closeD.addEventListener('click', () => {
+          host.StemMotionUX?.closeModalMotion ? host.StemMotionUX.closeModalMotion(dlg, 'drawer', advBtn) : dlg.close();
+        });
+        dHead.append(closeD);
+
+        const dBody = el('div', 'kl-drawer-body');
+        const labChk = document.createElement('input');
+        labChk.type = 'checkbox';
+        labChk.name = 'has_lab';
+        labChk.setAttribute('role', 'switch');
+        labChk.checked = filter.has_lab;
+        const labLbl = el('label', 'inline-check');
+        labLbl.append(labChk, document.createTextNode('เฉพาะข้อที่มี Lab / Visualizer'));
+
+        const srcSel = document.createElement('select');
+        srcSel.name = 'source';
+        srcSel.append(new Option('ทุกแหล่งข้อมูล', ''));
+        for (const s of (stats.by_source || [])) srcSel.append(new Option(`${s.source} (${Number(s.count).toLocaleString('th-TH')})`, s.source));
+        srcSel.value = filter.source;
+        const srcLbl = document.createElement('label');
+        srcLbl.textContent = 'แหล่งข้อสอบ';
+        srcLbl.append(srcSel);
+
+        const typeSel = document.createElement('select');
+        typeSel.name = 'question_type';
+        for (const [tv, tl] of [['', 'ทุกประเภทโจทย์'], ['mcq', 'ปรนัย / มีตัวเลือก'], ['short', 'คำตอบสั้น / ตัวเลข'], ['freehand', 'แสดงวิธีทำ / พิสูจน์']]) {
+          typeSel.append(new Option(tl, tv));
+        }
+        typeSel.value = filter.question_type;
+        const typeLbl = document.createElement('label');
+        typeLbl.textContent = 'ประเภทโจทย์';
+        typeLbl.append(typeSel);
+
+        const sortSel = document.createElement('select');
+        sortSel.name = 'sort';
+        for (const [sv, sl] of [['difficulty_asc', 'ง่ายไปยาก'], ['difficulty_desc', 'ยากไปง่าย (สอวน. / แข่งขัน)'], ['newest', 'เพิ่มเข้าคลังล่าสุด']]) {
+          sortSel.append(new Option(sl, sv));
+        }
+        sortSel.value = filter.sort;
+        const sortLbl = document.createElement('label');
+        sortLbl.textContent = 'เรียงลำดับ';
+        sortLbl.append(sortSel);
+
+        let draftMin = filter.diff_min;
+        let draftMax = filter.diff_max;
+        const tierBar = el('div', 'diff-tier-bar');
+        for (const [dMin, dMax, lbl] of diffTiers) {
+          const chip = el('button', 'chip-btn', lbl);
+          chip.type = 'button';
+          chip.setAttribute('aria-pressed', String(draftMin === dMin && draftMax === dMax));
+          chip.addEventListener('click', () => {
+            draftMin = dMin;
+            draftMax = dMax;
+            tierBar.querySelectorAll('button').forEach(b => b.setAttribute('aria-pressed', 'false'));
+            chip.setAttribute('aria-pressed', 'true');
+          });
+          tierBar.append(chip);
+        }
+        const tierBox = el('div', '');
+        tierBox.append(el('p', 'hint', 'ระดับความยาก (1.0–10.0)'), tierBar);
+
+        const unpChk = document.createElement('input');
+        unpChk.type = 'checkbox';
+        unpChk.name = 'only_unpromoted';
+        unpChk.checked = Boolean(filter.only_unpromoted);
+        unpChk.disabled = labChk.checked;
+        labChk.addEventListener('change', () => {
+          if (labChk.checked) unpChk.checked = false;
+          unpChk.disabled = labChk.checked;
+        });
+        const unpLbl = el('label', 'inline-check');
+        unpLbl.append(unpChk, document.createTextNode('เฉพาะข้อที่ยังไม่โปรโมต'));
+
+        dBody.append(labLbl, srcLbl, typeLbl, sortLbl, tierBox, unpLbl);
+
+        const dFoot = el('div', 'kl-drawer-foot');
+        const resetB = el('button', 'btn-quiet', 'ล้างตัวกรอง');
+        resetB.type = 'button';
+        resetB.addEventListener('click', () => {
+          filter.source = '';
+          filter.question_type = '';
+          filter.sort = 'difficulty_asc';
+          filter.diff_min = '';
+          filter.diff_max = '';
+          filter.has_lab = false;
+          filter.only_unpromoted = false;
+          dlg.close();
+          syncAndSearch();
+        });
+        const applyB = el('button', 'primary', 'ใช้ตัวกรอง');
+        applyB.type = 'button';
+        applyB.addEventListener('click', () => {
+          filter.source = srcSel.value;
+          filter.question_type = typeSel.value;
+          filter.sort = sortSel.value;
+          filter.diff_min = draftMin;
+          filter.diff_max = draftMax;
+          filter.has_lab = labChk.checked;
+          filter.only_unpromoted = labChk.checked ? false : unpChk.checked;
+          dlg.close();
+          syncAndSearch();
+        });
+        dFoot.append(resetB, applyB);
+        dlg.append(dHead, dBody, dFoot);
+        document.body.append(dlg);
+        dlg.addEventListener('close', () => { dlg.remove(); advBtn.focus(); }, { once: true });
+        dlg.addEventListener('cancel', ev => {
+          ev.preventDefault();
+          host.StemMotionUX?.closeModalMotion ? host.StemMotionUX.closeModalMotion(dlg, 'drawer', advBtn) : dlg.close();
+        });
+        if (host.StemMotionUX?.openModalMotion) host.StemMotionUX.openModalMotion(dlg, 'drawer', advBtn);
+        else dlg.showModal();
+      };
+      advBtn.addEventListener('click', openArchiveDrawer);
+
+      form.append(qInput, chSelect, searchBtn, advBtn, bulkBtn, bulkStatus);
+      form.addEventListener('submit', e => {
+        e.preventDefault();
+        if (searchTimer) clearTimeout(searchTimer);
+        syncAndSearch();
+      });
+      qInput.addEventListener('input', () => {
+        if (searchTimer) clearTimeout(searchTimer);
+        searchTimer = setTimeout(syncAndSearch, 260);
+      });
+      chSelect.addEventListener('change', syncAndSearch);
+
+      controlsBox.append(form);
       await runSearch(false);
     }
 
@@ -814,9 +943,9 @@
         if (badge) meta.append(badge);
         meta.append(
           el('span', 'pill-tag is-subtle', item.source),
-          el('span', 'pill-tag is-subtle', item.chapter_label_th || item.chapter_id)
+          el('span', 'pill-tag is-subtle', formatChapterThai(item.chapter_id, item.chapter_label_th, taxonomy))
         );
-        if (item.question_type) meta.append(el('span', 'pill-tag is-subtle', item.question_type));
+        if (item.question_type) meta.append(el('span', 'pill-tag is-subtle', TYPE_LABELS_TH[item.question_type] || item.question_type));
         if (item.answer) {
           const ansPill = el('span', 'pill-tag', '');
           ansPill.innerHTML = `คำตอบ: ${renderAnswerMath(item.answer)}`;

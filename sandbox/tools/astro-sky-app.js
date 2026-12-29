@@ -36,11 +36,11 @@
     if (!container) return null;
     const logic = host.StemAstroSkyLogic;
     const Stem3D = host.Stem3D;
-    if (!logic || !Stem3D || !Stem3D.THREE) {
+    const THREE = host.THREE || Stem3D?.THREE;
+    if (!logic || !Stem3D || !THREE) {
       container.replaceChildren(makeEl('p', 'ไม่สามารถโหลดเอนจิน 3D Astro Sky ได้'));
       return null;
     }
-    const THREE = Stem3D.THREE;
     const reducedMotion = Boolean(window.matchMedia && window.matchMedia('(prefers-reduced-motion: reduce)').matches);
 
     let latDeg = 13.75;
@@ -57,7 +57,7 @@
     const shell = makeEl('section', null, 'astro-shell');
     const style = makeEl('style');
     style.textContent = [
-      '.astro-shell{display:grid;grid-template-columns:minmax(0,1.45fr) minmax(240px,1fr);gap:10px;padding:8px}',
+      '.astro-shell{display:grid;grid-template-columns:minmax(0,1.45fr) minmax(240px,1fr);gap:10px;padding:8px;font-family:"Anuphan",system-ui,sans-serif}',
       '.astro-stage{width:100%;height:420px;border:1px solid var(--border);border-radius:10px;overflow:hidden}',
       '.astro-panel{background:var(--surface);border:1px solid var(--border);border-radius:10px;padding:12px;display:flex;flex-direction:column;gap:8px}',
       '.astro-row{display:flex;flex-wrap:wrap;gap:6px;align-items:center}',

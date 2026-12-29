@@ -43,7 +43,12 @@
         <span class="pill-tag is-subtle">คัดข้อมีศักยภาพก่อนสร้าง Lab</span>
       </div>
       <h2>คิวคัดโจทย์สร้าง Interactive Lab เฉพาะข้อ</h2>
-      <p class="hint">จัดอันดับข้อสอบที่เหมาะทำแบบจำลอง 3 มิติ / เรขาคณิต / กราฟ จากทั้งคลัง 3PMock, สอวน./TMO และ Error Log เลือกส่ง Prompt ชุดไป AI ใหญ่ หรือกดให้ 4-Key AI สร้างเข้าข้อทันที</p>
+      <p class="hint">จัดอันดับข้อสอบที่เหมาะทำแบบจำลอง 3 มิติ / เรขาคณิต / กราฟ จากทั้งคลัง 3PMock, สอวน./TMO และ Error Log เลือกส่ง Prompt ชุดไป AI ใหญ่ หรือเปิด Hybrid AI Studio เพื่อสร้างหรือวางโค้ด Lab ทันที</p>
+      <div class="kpi-grid lq-kpi-strip" hidden>
+        <article class="hub-kpi"><h3>แนะนำสร้าง Lab</h3><strong class="tabular-num" data-lq-kpi="recommended">0</strong></article>
+        <article class="hub-kpi"><h3>มี Lab แล้ว</h3><strong class="tabular-num" data-lq-kpi="ready">0</strong></article>
+        <article class="hub-kpi"><h3>คิวรอสร้าง</h3><strong class="tabular-num" data-lq-kpi="queued">0</strong></article>
+      </div>
     `;
 
     const tabBar = el('div', 'lq-tabs tools');
@@ -187,6 +192,23 @@
       statusLine.textContent = '';
 
       const counts = data.counts || {};
+      const kpiStrip = head.querySelector('.lq-kpi-strip');
+      if (kpiStrip) {
+        kpiStrip.hidden = false;
+        for (const [k, rawNum] of [
+          ['recommended', Number(counts.recommended || 0)],
+          ['ready', Number(counts.ready || 0)],
+          ['queued', Number(counts.queued || 0)]
+        ]) {
+          const targetEl = kpiStrip.querySelector(`[data-lq-kpi="${k}"]`);
+          if (!targetEl) continue;
+          if (window.StemMotionUX?.animateDigitReel) {
+            window.StemMotionUX.animateDigitReel(targetEl, rawNum);
+          } else {
+            targetEl.textContent = rawNum.toLocaleString('th-TH');
+          }
+        }
+      }
       const tabDefs = [
         ['recommended', `แนะนำ (${Number(counts.recommended || 0).toLocaleString('th-TH')})`],
         ['queued', `คิวรอสร้าง (${Number(counts.queued || 0).toLocaleString('th-TH')})`],
@@ -244,7 +266,10 @@
         if (qRef) leftMeta.append(qRef);
         if (item.collection_title) leftMeta.append(el('span', 'pill-tag', item.collection_title));
         if (item.contest_name) leftMeta.append(el('span', 'pill-tag is-subtle', item.contest_name));
-        if (item.stem_chapter_id) leftMeta.append(el('span', 'pill-tag is-subtle', item.stem_chapter_id));
+        if (item.stem_chapter_id) {
+          const chLabel = window.StemFocusRunner?.formatChapterLabel?.(item.stem_chapter_id, taxonomy) || item.stem_chapter_id;
+          leftMeta.append(el('span', 'pill-tag is-subtle', chLabel));
+        }
         if (item.diagram_count > 0) leftMeta.append(el('span', 'pill-tag', `มี ${item.diagram_count} Lab`));
 
         const langWrap = el('div', 'tools');
@@ -289,38 +314,27 @@
           }
         });
 
+        // Button Diet: 2 clear primary actions per Lab Queue card
         const actRow = el('div', 'tools lq-actions');
-        const aiBtn = el('button', 'primary', 'สร้าง Lab (4-Key AI)');
-        aiBtn.type = 'button';
-        aiBtn.addEventListener('click', async () => {
-          aiBtn.disabled = true;
-          aiBtn.textContent = 'กำลังสร้าง Lab...';
-          try {
-            const genRes = await api(`/lab-queue/${item.id}/generate`, requestOptions('POST', { renderer: item.suggested_renderer, visibility: 'always' }));
-            item.diagram_count = (item.diagram_count || 0) + 1;
-            item.queue_status = 'ready';
-            if (genRes.diagram) {
-              item.diagrams = [genRes.diagram, ...(item.diagrams || [])];
-            }
-            statusLine.textContent = `สร้าง Lab เข้าข้อ #${item.id} ด้วย ${genRes.model || 'AI Engine'} เรียบร้อย`;
-            onRefresh?.();
-            await loadList(false);
-          } catch (err) {
-            aiBtn.textContent = 'สร้าง Lab (4-Key AI)';
-            aiBtn.disabled = false;
-            statusLine.textContent = message ? message(err) : err.message;
+        const studioBtn = el('button', 'primary', 'สร้าง / วางโค้ด Lab');
+        studioBtn.type = 'button';
+        studioBtn.addEventListener('click', () => {
+          if (window.StemAiLabStudio?.open) {
+            window.StemAiLabStudio.open({
+              question_id: item.id,
+              subject_id: item.stem_subject_id || '',
+              chapter_id: item.stem_chapter_id || '',
+              question: item
+            }, () => {
+              onRefresh?.();
+              loadList(false);
+            });
+          } else {
+            openPrompt?.(item, 'interactive_model');
           }
         });
 
-        const pBtn = el('button', '', 'สร้าง Lab ด้วย AI');
-        pBtn.type = 'button';
-        pBtn.addEventListener('click', () => openPrompt?.(item, 'interactive_model'));
-
-        const impBtn = el('button', '', 'วางโค้ด Lab');
-        impBtn.type = 'button';
-        impBtn.addEventListener('click', () => openImport?.({ kind: 'diagram', question_id: item.id }));
-
-        const launchBtn = el('button', '', 'เปิด หน้าจอฝึกโจทย์คู่กับ Lab');
+        const launchBtn = el('button', '', 'ฝึกคู่กับ Lab');
         launchBtn.type = 'button';
         launchBtn.addEventListener('click', async () => {
           launchBtn.disabled = true;
@@ -334,7 +348,7 @@
           }
         });
 
-        actRow.append(aiBtn, pBtn, impBtn, launchBtn);
+        actRow.append(studioBtn, launchBtn);
         if (item.diagrams?.length && typeof openLabScope === 'function') {
           const select = el('select', 'compact-select');
           select.setAttribute('aria-label', 'เลือก Lab ที่จะจัดขอบเขต');

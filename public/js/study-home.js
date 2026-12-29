@@ -95,10 +95,30 @@
 
   const url = (view, target = {}, filters = {}) => {
     const search = new URLSearchParams();
-    if (view !== 'overview') search.set('view', view);
+    let basePath = '/';
+    if (view === 'chapters' || view === 'chapter' || view === 'notes') {
+      basePath = '/study';
+      if (view === 'notes') search.set('view', 'notes');
+    } else if (view === 'lab' && !target?.chapter_id) {
+      basePath = '/lab';
+      if (filters.tab && filters.tab !== 'studio') search.set('tab', filters.tab);
+      else if (filters.subview === 'queue') search.set('tab', 'queue');
+    } else if (view === 'lab-manager') {
+      basePath = '/lab';
+      search.set('tab', 'manage');
+    } else if (view === 'lab' && target?.chapter_id) {
+      basePath = '/study';
+      search.set('view', 'lab');
+    } else if (view === 'questions' && !target?.chapter_id) {
+      basePath = '/bank';
+    } else if (view !== 'overview') {
+      search.set('view', view);
+    }
     for (const key of ['subject_id', 'chapter_id', 'subtopic_id']) if (target[key]) search.set(key, target[key]);
-    for (const key of ['q', 'subview', 'question_id', 'collection_id', 'lab_id', 'has_lab', 'source', 'difficulty', 'diffMin', 'diffMax']) if (filters[key]) search.set(key, filters[key]);
-    return search.size ? '/?' + search : '/';
+    for (const key of ['q', 'subview', 'question_id', 'collection_id', 'lab_id', 'has_lab', 'source', 'difficulty', 'diffMin', 'diffMax']) {
+      if (filters[key] && !(basePath === '/lab' && key === 'subview' && filters[key] === 'queue')) search.set(key, filters[key]);
+    }
+    return search.size ? basePath + '?' + search : basePath;
   };
 
   function navigate(view, target = {}, filters = {}) {
@@ -110,7 +130,13 @@
   async function showLocation() {
     if (!state.taxonomy) return;
     const params = new URLSearchParams(location.search);
-    let view = sections.includes(params.get('view')) ? params.get('view') : 'overview';
+    const cleanPath = String(location.pathname || '/').replace(/\/+$/, '') || '/';
+    let defaultView = 'overview';
+    if (cleanPath === '/study') defaultView = 'chapters';
+    else if (cleanPath === '/lab') defaultView = 'lab';
+    else if (cleanPath === '/bank') defaultView = 'questions';
+
+    let view = sections.includes(params.get('view')) ? params.get('view') : defaultView;
     const target = {};
     const subject = state.taxonomy.subjects.find(item => item.id === params.get('subject_id'));
     const chapter = subject?.chapters.find(item => item.id === params.get('chapter_id'));
@@ -118,9 +144,13 @@
     if (subject) target.subject_id = subject.id;
     if (chapter) target.chapter_id = chapter.id;
     if (topic) target.subtopic_id = topic.id;
-    const filters = Object.fromEntries(['q', 'subview', 'question_id', 'collection_id', 'lab_id', 'has_lab', 'source', 'difficulty', 'diffMin', 'diffMax']
+    const filters = Object.fromEntries(['tab', 'q', 'subview', 'question_id', 'collection_id', 'lab_id', 'has_lab', 'source', 'difficulty', 'diffMin', 'diffMax']
       .map(key => [key, params.get(key) || '']));
-    if (view === 'chapter' || (chapter && (view==='chapters' || !params.has('view')))) {
+    if (view === 'lab-manager') {
+      view = 'lab';
+      filters.tab = 'manage';
+    }
+    if (view === 'chapter' || (chapter && (view==='chapters' || (!params.has('view') && cleanPath !== '/lab')))) {
       const href=location.href;
       if (topic?.question_count ?? chapter?.question_count) view='questions';
       else if (window.StemStarterLabs?.forChapter(chapter?.id).length) view='lab';
@@ -144,8 +174,22 @@
     return link;
   }
 
-  function reconcile(item) {
-    if (item && (!last || Number(item.updated_at) >= Number(last.updated_at))) last = item;
+  const BIO_RESUME_FIX_RX = /(?:photosynth|สังเคราะห์ด้วยแสง|chloroplast|คลอโรพลาสต์|chlorophyll|คลอโรฟิลล์|thylakoid|calvin\s+cycle)/i;
+  function normalizeResumeItem(item) {
+    if (!item || typeof item !== 'object') return item;
+    if (BIO_RESUME_FIX_RX.test(String(item.label || '')) && (item.chapter_id === 'physics.waves' || item.subject_id === 'physics')) {
+      return { ...item, subject_id: 'biology', chapter_id: 'biology.cell' };
+    }
+    return item;
+  }
+
+  function reconcile(item, { fromServer = false } = {}) {
+    const clean = normalizeResumeItem(item);
+    const sameIdOverride = fromServer && clean && last && String(clean.id) === String(last.id) &&
+      (clean.subject_id !== last.subject_id || clean.chapter_id !== last.chapter_id);
+    if (clean && (!last || sameIdOverride || Number(clean.updated_at) >= Number(last.updated_at))) {
+      last = clean;
+    }
     if (last && storageKey) {
       try { localStorage.setItem(storageKey, JSON.stringify(last)); } catch {}
     }
@@ -161,7 +205,7 @@
         storageKey = '3pstem-resume:' + id;
         try { reconcile(JSON.parse(localStorage.getItem(storageKey))); } catch {}
       }).catch(() => {});
-      api('/resume').then(result => reconcile(result.resume)).catch(() => {});
+      api('/resume').then(result => reconcile(result.resume, { fromServer: true })).catch(() => {});
     }
     return profileReady;
   }
@@ -269,7 +313,15 @@
       const watermark=icon(i, 'bento-watermark');
       card.append(watermark, mark, node('h3',names[i]), node('p',(subject?.chapters?.length||0)+' บท · '+labs+' Lab','study-metrics'));
       if (known) {
-        if (total) card.append(node('div', Math.round(percent) + '%', 'study-subject-stat'));
+        if (total) {
+          const statEl = node('div', '', 'study-subject-stat');
+          if (window.StemMotionUX?.animateDigitReel) {
+            window.StemMotionUX.animateDigitReel(statEl, Math.round(percent), { suffix: '%' });
+          } else {
+            statEl.textContent = Math.round(percent) + '%';
+          }
+          card.append(statEl);
+        }
         card.append(progress, node('small', total ? 'ตอบถูก ' + solved.toLocaleString('th-TH') + ' จาก ' + total.toLocaleString('th-TH') + ' ข้อ' : 'ยังไม่มีโจทย์ในคลัง 3PMock'));
       } else if (graph) {
         card.append(node('small', 'ยังไม่ได้รับจำนวนโจทย์จากคลัง'));
@@ -396,32 +448,22 @@
   function renderChapters(container) {
     const selected = state.taxonomy.subjects.find(item => item.id === state.target.subject_id);
     if (!selected) {
-      const toolbar = node('div', '', 'tools study-chapters-toolbar');
-      if (window.StemResourceStudio?.openAddModal) {
-        toolbar.append(button('+ เพิ่ม Resource (.glb / .pdb / ลิงก์ / Notion)', () => {
-          window.StemResourceStudio.openAddModal({}, () => reload());
-        }, 'primary'));
-      }
       const grid = node('div', '', 'study-course-grid');
       renderSubjects(grid);
-      const studioHost = node('div', '', 'study-resource-studio-host');
-      container.append(toolbar, grid, studioHost);
-      if (window.StemResourceStudio?.mount) {
-        window.StemResourceStudio.mount(studioHost, {
-          title: 'คลัง Resource & 3D Studio',
-          includeBuiltins: true
-        }).catch(() => {});
-      }
+      const labBanner = node('section', '', 'study-lab-banner');
+      const copy = node('div', '');
+      copy.append(
+        node('strong', 'ต้องการใช้งานเครื่องมือ 3D, ตารางธาตุ หรือคิวสร้าง Lab?'),
+        node('p', 'สื่อจำลองทั้งหมดและคลัง Resource 3D รวมไว้ที่ Lab Studio (/lab) แล้ว', 'hint')
+      );
+      labBanner.append(copy, bindLink('เปิด Lab Studio →', 'lab', {}, { tab: 'studio' }, 'button primary'));
+      container.append(grid, labBanner);
       loadGraph().then(() => { if (grid.isConnected) renderSubjects(grid); });
       return;
     }
     const subTools = node('div', '', 'tools study-chapters-toolbar');
     subTools.append(bindLink('ทุกวิชา','chapters',{}, {},'button'));
-    if (window.StemResourceStudio?.openAddModal) {
-      subTools.append(button('+ เพิ่ม Resource', () => {
-        window.StemResourceStudio.openAddModal({ subject_id: selected.id }, () => reload());
-      }, 'primary'));
-    }
+    subTools.append(bindLink('Lab Studio วิชานี้', 'lab', { subject_id: selected.id }, { tab: 'studio' }, 'button'));
     const toggle = button(mapMode ? 'ดูเป็นรายการ' : 'แผนผังบทเรียน', () => {
       mapMode = !mapMode;
       reload();

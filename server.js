@@ -382,8 +382,9 @@ function createApp({ env = process.env, fetchImpl = fetch, katexDir, threeDir } 
     }
   });
 
+  const SPA_DOCUMENT_RX = /^\/(?:study|lab|bank)?\/?$/;
   app.use((req, res, next) => {
-    const isDocument = req.path === '/' || req.path.endsWith('.html');
+    const isDocument = SPA_DOCUMENT_RX.test(req.path) || req.path.endsWith('.html');
     const isVersionedAsset = !isDocument && (req.path.startsWith('/assets/') || Boolean(req.query.v));
     res.set(
       'Cache-Control',
@@ -394,6 +395,12 @@ function createApp({ env = process.env, fetchImpl = fetch, katexDir, threeDir } 
           : 'private, no-cache, must-revalidate'
     );
     next();
+  });
+
+  // First-class SPA document routes (supports refresh/bookmarks with or without trailing slash)
+  app.get(['/study', '/study/', '/lab', '/lab/', '/bank', '/bank/'], (_req, res) => {
+    res.set('Cache-Control', 'private, no-store');
+    res.sendFile(path.join(__dirname, 'public/index.html'));
   });
 
   app.use('/assets/pdfjs', express.static(env.STEM_PDFJS_DIR || path.join(__dirname, 'pdfjs'), { index: false }));
