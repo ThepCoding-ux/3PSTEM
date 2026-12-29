@@ -48,26 +48,26 @@
     const root = el('section', '', 'pt-shell');
     const style = document.createElement('style');
     style.textContent = `
-      .pt-shell { display: flex; flex-direction: column; gap: 12px; color: var(--text); font: 400 14px/1.45 "IBM Plex Sans Thai", system-ui, sans-serif; }
-      .pt-bar { display: flex; flex-wrap: wrap; gap: 8px; align-items: center; padding: 12px; border: 1px solid var(--border); border-radius: 12px; background: var(--surface); }
-      .pt-mode-row { display: flex; flex-wrap: wrap; gap: 8px; align-items: center; width: 100%; justify-content: space-between; padding-bottom: 8px; border-bottom: 1px solid var(--border); }
+      .pt-shell { display: flex; flex-direction: column; gap: 14px; padding-top: 4px; color: var(--text); font: 400 14px/1.5 "Anuphan", system-ui, sans-serif; }
+      .pt-bar { display: flex; flex-wrap: wrap; gap: 8px; align-items: center; padding: 14px; border: 1px solid var(--border); border-radius: 14px; background: var(--surface); }
+      .pt-mode-row { display: flex; flex-wrap: wrap; gap: 8px; align-items: center; width: 100%; justify-content: space-between; padding-bottom: 10px; border-bottom: 1px solid var(--border); }
       .pt-bar label { display: inline-flex; align-items: center; gap: 8px; font-size: 13px; color: var(--secondary); }
       .pt-bar input[type="search"] { min-width: 160px; }
       .pt-temp-row, .pt-ox-bar { display: flex; flex-wrap: wrap; gap: 8px; align-items: center; width: 100%; }
       .pt-temp-row input[type="range"] { flex: 1; min-width: 140px; }
       .pt-btn { cursor: pointer; font-size: 13px; padding: 6px 12px; border-radius: 8px; border: 1px solid var(--border); background: var(--raised); color: var(--text); touch-action: manipulation; transition: background-color 140ms cubic-bezier(0.22, 1, 0.36, 1), border-color 140ms cubic-bezier(0.22, 1, 0.36, 1), color 140ms cubic-bezier(0.22, 1, 0.36, 1); }
       .pt-btn[aria-pressed="true"] { border-color: var(--accent); color: var(--accent); background: var(--surface); }
-      .pt-grid-scroll { width: 100%; max-width: 100%; overflow-x: auto; padding-bottom: 4px; border: 1px solid var(--border); border-radius: 12px; background: var(--surface); }
-      .pt-grid { display: grid; grid-template-columns: repeat(18, minmax(52px, 1fr)); grid-template-rows: repeat(7, 54px) 12px repeat(2, 54px); gap: 4px; min-width: 960px; padding: 12px; }
-      .pt-cell { display: flex; flex-direction: column; align-items: center; justify-content: center; border-radius: 6px; border: 1px solid transparent; padding: 2px 3px; cursor: pointer; position: relative; transition: transform 140ms cubic-bezier(0.22, 1, 0.36, 1), border-color 140ms cubic-bezier(0.22, 1, 0.36, 1), opacity 140ms cubic-bezier(0.22, 1, 0.36, 1); line-height: 1.12; min-width: 0; }
+      .pt-grid-scroll { width: 100%; max-width: 100%; overflow-x: auto; scroll-padding-top: 12px; padding-bottom: 4px; border: 1px solid var(--border); border-radius: 14px; background: var(--surface); }
+      .pt-grid { display: grid; grid-template-columns: repeat(18, minmax(54px, 1fr)); grid-template-rows: repeat(7, minmax(60px, auto)) 14px repeat(2, minmax(60px, auto)); gap: 5px; min-width: 1010px; padding: 18px 14px 16px; }
+      .pt-cell { display: flex; flex-direction: column; align-items: center; justify-content: center; border-radius: 8px; border: 1px solid transparent; padding: 4px 3px; cursor: pointer; position: relative; transition: transform 140ms cubic-bezier(0.22, 1, 0.36, 1), border-color 140ms cubic-bezier(0.22, 1, 0.36, 1), opacity 140ms cubic-bezier(0.22, 1, 0.36, 1); line-height: 1.15; min-width: 0; }
       .pt-cell:hover { transform: translateY(-1px); }
       .pt-cell.is-dim { opacity: 0.2; }
       .pt-cell.is-selected { outline: 2px solid var(--accent); outline-offset: 1px; z-index: 2; }
-      .pt-cell-z { font-size: 10px; font-family: ui-monospace, monospace; font-variant-numeric: tabular-nums; opacity: 0.85; align-self: flex-start; padding-left: 2px; }
+      .pt-cell-z { font-size: 10px; font-family: "JetBrains Mono", ui-monospace, monospace; font-variant-numeric: tabular-nums; opacity: 0.85; align-self: flex-start; padding-left: 2px; }
       .pt-cell-sym { font-size: 15px; font-weight: 600; }
-      .pt-cell-phase { position: absolute; top: 2px; right: 3px; font-size: 10px; font-family: ui-monospace, monospace; font-weight: 500; opacity: 0.85; }
+      .pt-cell-phase { position: absolute; top: 3px; right: 4px; font-size: 10px; font-family: "JetBrains Mono", ui-monospace, monospace; font-weight: 500; opacity: 0.85; }
       .pt-cell-sub { font-size: 10px; opacity: 0.85; max-width: 100%; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
-      .pt-cell-ox { display: flex; flex-wrap: wrap; justify-content: center; gap: 2px; max-width: 100%; overflow: hidden; max-height: 20px; font-family: ui-monospace, monospace; font-size: 10px; line-height: 1.05; }
+      .pt-cell-ox { display: flex; flex-wrap: wrap; justify-content: center; gap: 2px; max-width: 100%; overflow: hidden; max-height: 22px; font-family: "JetBrains Mono", ui-monospace, monospace; font-size: 10px; line-height: 1.05; }
       .pt-ox-common { font-weight: 600; opacity: 1; }
       .pt-ox-minor { font-weight: 400; opacity: 0.56; }
       .pt-gap-label { display: flex; align-items: center; justify-content: flex-end; font-size: 11px; font-family: ui-monospace, monospace; color: var(--muted); padding-right: 4px; }
@@ -652,6 +652,7 @@
       }
 
       if (infoTab === 'basic') {
+        const tempC = Math.round(tempK - 273.15);
         infoBody.replaceChildren(
           kv([
             ['เลขอะตอม / มวลอะตอม', `${item.z} / ${item.mass}`],
@@ -659,7 +660,7 @@
             ['อิเล็กตรอนในแต่ละชั้น', item.shells.join(', ')],
             ['เวเลนซ์อิเล็กตรอน', item.valence],
             ['เลขออกซิเดชันที่พบบ่อย', oxDisp.compactText],
-            [`สถานะที่ ${tempK} K`, curPhase],
+            [`สถานะที่ ${tempK} K (${tempC} °C)`, curPhase],
             ['โครงสร้างผลึก', item.crystal],
             ['การใช้งานหลัก', item.uses_th]
           ])

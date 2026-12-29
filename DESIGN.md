@@ -27,25 +27,25 @@ colors:
   semantic-negative: "#e5484d"
 typography:
   display:
-    fontFamily: "Georgia, 'Noto Serif Thai', 'Thonburi', serif"
-    fontSize: "2rem"
+    fontFamily: "'Noto Serif Thai', Georgia, serif"
+    fontSize: "2.35rem"
     fontWeight: 500
-    lineHeight: 1.18
-    letterSpacing: "-0.02em"
+    lineHeight: 1.45
+    letterSpacing: "-0.015em"
   headline:
-    fontFamily: "Georgia, 'Noto Serif Thai', 'Thonburi', serif"
+    fontFamily: "'Noto Serif Thai', Georgia, serif"
     fontSize: "1.375rem"
     fontWeight: 500
-    lineHeight: 1.28
+    lineHeight: 1.35
     letterSpacing: "-0.01em"
   body:
-    fontFamily: "'IBM Plex Sans Thai', 'SF Pro Text', 'Leelawadee UI', system-ui, sans-serif"
+    fontFamily: "'Anuphan', system-ui, -apple-system, sans-serif"
     fontSize: "0.9375rem"
     fontWeight: 400
     lineHeight: 1.65
     letterSpacing: "0em"
   mono:
-    fontFamily: "'JetBrains Mono', 'SF Mono', ui-monospace, monospace"
+    fontFamily: "'JetBrains Mono', ui-monospace, monospace"
     fontSize: "0.8125rem"
     fontWeight: 400
     lineHeight: 1.4
@@ -128,9 +128,9 @@ One tinted neutral ramp per theme, three text roles (primary, secondary, muted),
 
 ## Typography
 
-**Display & Headline Font:** `Georgia, "Noto Serif Thai", "Thonburi", serif` (100% offline editorial voice inspired by `3PLibrary`).
-**Body & UI Font:** `"IBM Plex Sans Thai", "SF Pro Text", "Leelawadee UI", system-ui, sans-serif`.
-**Label / Data Mono Font:** `"JetBrains Mono", "SF Mono", ui-monospace, monospace` with `font-variant-numeric: tabular-nums`.
+**Display & Headline Font:** `"Noto Serif Thai", Georgia, serif` (100% self-hosted `.woff2` editorial voice inspired by `3PLibrary`).
+**Body & UI Font:** `"Anuphan", system-ui, -apple-system, sans-serif` (100% self-hosted `@fontsource/anuphan`).
+**Label / Data Mono Font:** `"JetBrains Mono", ui-monospace, monospace` (100% self-hosted `@fontsource/jetbrains-mono`) with `font-variant-numeric: tabular-nums`.
 **Mathematics:** Local `KaTeX` (`0.16.x`) with `mhchem` (`\ce{...}`) and `trust: false`.
 
 ### Hierarchy

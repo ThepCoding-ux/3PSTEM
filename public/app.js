@@ -258,7 +258,7 @@ function choose(target, filters = {}, nextTab = null, { fromLocation = false } =
     $('sidebar-toggle').setAttribute('aria-expanded', String(
       !matchMedia('(max-width: 960px)').matches && !$('workspace').classList.contains('is-sidebar-collapsed')));
   }
-  $('study-quick-actions').hidden = Boolean(chapter) || !['overview','chapters'].includes(state.tab);
+  $('study-quick-actions').hidden = Boolean(chapter) || state.tab !== 'chapters';
   if (chapter && ['notes', 'lab', 'questions'].includes(state.tab)) {
     const labId = state.tab === 'lab' && state.requestedLabId;
     window.StemStudyHome.remember({

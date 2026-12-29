@@ -18,9 +18,9 @@
 <html lang="th"><head><meta charset="utf-8"></head>
 <body>
 <div id="pt-root"></div>
-<script src="/sandbox-libs/tools/periodic-table-data.js"></script>
-<script src="/sandbox-libs/tools/periodic-table-logic.js"></script>
-<script src="/sandbox-libs/tools/periodic-table-app.js"></script>
+<script src="/sandbox-libs/tools/periodic-table-data.js?v=phase51"></script>
+<script src="/sandbox-libs/tools/periodic-table-logic.js?v=phase51"></script>
+<script src="/sandbox-libs/tools/periodic-table-app.js?v=phase51"></script>
 <script type="module">
   window.StemPeriodicApp?.mount(document.getElementById('pt-root'));
 </script>
@@ -29,7 +29,7 @@
       title,
       html,
       libs: ['three', 'stem3d'],
-      height: 1080,
+      height: 1280,
       summary: 'ตารางธาตุ 3 มิติ ครบ 118 ธาตุ พร้อม Trends Heatmap, อุณหภูมิ 0-6,000 K, มุมมอง Bohr/Orbital/Crystal 3D และ Quiz Mode'
     };
   }
