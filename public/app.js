@@ -985,11 +985,26 @@ async function displayQuestions(container, generation, before = '', signal = und
 
     const rowTools = node('div', '', 'tools');
     rowTools.append(button(q.has_lab ? 'เปิดคู่กับ Lab' : 'ฝึกข้อนี้', () => launchSingleQuestion(q, { forceSplit: Boolean(q.has_lab) })));
-    rowTools.append(button('+ ส่งเข้าคิว Lab', () => {
-      api('/lab-queue', requestOptions('POST', { question_id: q.id, status: 'queued' }))
-        .then(() => window.StemStudyHome.toast('เพิ่มเข้าคิวสร้าง Lab แล้ว'))
-        .catch(err => { $('status').textContent = message(err); });
-    }));
+    const qQueueBtn = document.createElement('button');
+    if (window.StemLabQueueSync?.bindButton) {
+      window.StemLabQueueSync.bindButton(qQueueBtn, q, {
+        api,
+        requestOptions,
+        idleLabel: '+ ส่งเข้าคิว Lab',
+        onOpenLab: () => launchSingleQuestion(q, { forceSplit: true }),
+        onError: err => { $('status').textContent = message(err); },
+        toast: msg => window.StemStudyHome.toast(msg)
+      });
+    } else {
+      qQueueBtn.type = 'button';
+      qQueueBtn.textContent = '+ ส่งเข้าคิว Lab';
+      qQueueBtn.addEventListener('click', () => {
+        api('/lab-queue/enqueue', requestOptions('POST', { question_id: q.id }))
+          .then(() => window.StemStudyHome.toast('เพิ่มเข้าคิวสร้าง Lab แล้ว'))
+          .catch(err => { $('status').textContent = message(err); });
+      });
+    }
+    rowTools.append(qQueueBtn);
     if (q.stem_chapter_id) {
       rowTools.append(button('สร้าง Lab ด้วย AI (สร้างโมเดล)', () => openPrompt(q, 'interactive_model')));
       rowTools.append(button('นำเข้า HTML Widget', () => openImport({ kind: 'diagram', question_id: q.id })));

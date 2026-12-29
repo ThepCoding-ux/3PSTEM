@@ -424,14 +424,24 @@
           q.diagrams = res.items;
         }
         q.hidden_solution_diagrams = Number(res?.hidden_solution_diagrams || 0);
-        if (dualRes?.ok && Array.isArray(dualRes.items)) {
-          q.dual_labs = dualRes;
+        if (dualRes?.ok) {
+          q.dual_labs = {
+            ...dualRes,
+            question_labs: Array.isArray(dualRes.question_labs) ? dualRes.question_labs : (Array.isArray(dualRes.items) ? dualRes.items : []),
+            chapter_labs: Array.isArray(dualRes.chapter_labs) ? dualRes.chapter_labs : [],
+            chapter_diagrams: Array.isArray(dualRes.chapter_diagrams) ? dualRes.chapter_diagrams : []
+          };
         }
         if (questions[idx]?.id === q.id && !finished && !disposed) {
-          if ((q.diagrams?.length || q.dual_labs?.items?.length) && !['pdf','canvas'].includes(leftModes.get(q.id)) && (hasCustomAlwaysLab(q) || q.dual_labs?.items?.length || set.include_solution_diagrams)) {
-            leftModes.set(q.id, 'custom');
-            setSplitState(true, 'custom');
+          const hasQLab = Boolean(q.diagrams?.length || q.dual_labs?.question_labs?.length);
+          const hasChLab = Boolean(q.dual_labs?.chapter_labs?.length || q.dual_labs?.chapter_diagrams?.length);
+          if (hasQLab && !['pdf', 'canvas'].includes(leftModes.get(q.id)) && (hasCustomAlwaysLab(q) || q.dual_labs?.question_labs?.length || set.include_solution_diagrams)) {
+            leftModes.set(q.id, 'question_lab');
+            setSplitState(true, 'question_lab');
           } else if (splitOpen) {
+            if (hasChLab && !hasQLab && leftModes.get(q.id) !== 'canvas' && leftModes.get(q.id) !== 'pdf') {
+              leftModes.set(q.id, 'chapter_lab');
+            }
             renderVisualStage(q);
           }
           widgets.get(q.id)?.refreshLabControlsPane?.();
@@ -531,31 +541,38 @@
       const resDiagrams = unlocked ? (results.get(q.id)?.solution_diagrams || []) : [];
       const diagrams = [...(practiceLab ? [practiceLab] : []), ...(q.diagrams || []), ...resDiagrams];
       const seen = new Set(deletedLabIds);
-      const qDiagrams = diagrams.filter(diagram=>{
+      const qDiagrams = diagrams.filter(diagram => {
         const id = String(diagram.id);
         if (seen.has(id)) return false;
         seen.add(id);
         return true;
       });
+      const questionDualLabs = Array.isArray(q.dual_labs?.question_labs)
+        ? q.dual_labs.question_labs
+        : (Array.isArray(q.dual_labs?.items) ? q.dual_labs.items : []);
+      const chapterDualLabs = Array.isArray(q.dual_labs?.chapter_labs) ? q.dual_labs.chapter_labs : [];
+      const chapterDiagrams = Array.isArray(q.dual_labs?.chapter_diagrams) ? q.dual_labs.chapter_diagrams : [];
+      const qLabCount = qDiagrams.length + questionDualLabs.length;
+      const chLabCount = chapterDualLabs.length + chapterDiagrams.length;
       const fmt = questionFormat(q);
 
-      let mode = leftModes.get(q.id);
+      let mode = overrideAutoSpec ? 'custom_plot' : leftModes.get(q.id);
+      if (mode === 'custom') mode = 'question_lab';
+      if (mode === 'auto') mode = qLabCount ? 'question_lab' : (chLabCount ? 'chapter_lab' : 'question_lab');
       if (!mode) {
-        if (qDiagrams.length) mode = 'custom';
+        if (qLabCount) mode = 'question_lab';
+        else if (chLabCount) mode = 'chapter_lab';
         else if (isDrawn(q)) mode = 'canvas';
-        else mode = 'auto';
-        leftModes.set(q.id, mode);
-      }
-      if (mode === 'custom' && !qDiagrams.length) {
-        mode = isDrawn(q) ? 'canvas' : 'auto';
+        else mode = 'question_lab';
         leftModes.set(q.id, mode);
       }
 
       vsModes.replaceChildren();
-      const modeChoices = [];
-      if (qDiagrams.length) modeChoices.push(['custom', `Lab ประจำข้อ (${qDiagrams.length})`]);
-      modeChoices.push(['auto', 'เครื่องมือช่วยคิด']);
-      modeChoices.push(['canvas', isDrawn(q) ? 'กระดาษแสดงวิธีทำ' : 'กระดาษทด (Canvas)']);
+      const modeChoices = [
+        ['question_lab', qLabCount ? `แล็บประจำข้อ (${qLabCount})` : 'แล็บประจำข้อ'],
+        ['chapter_lab', chLabCount ? `แล็บประจำบท (${chLabCount})` : 'แล็บประจำบท'],
+        ['canvas', isDrawn(q) ? 'กระดาษแสดงวิธีทำ' : 'กระดานทด (Canvas)']
+      ];
 
       for (const [mId, mLbl] of modeChoices) {
         const b = el('button', 'chip-btn', mLbl);
@@ -571,20 +588,30 @@
       }
 
       vsActions.replaceChildren();
-      if (!qDiagrams.length) {
-        const queueBtn = el('button', 'btn-quiet', q._queuedLab ? 'อยู่ในคิว Lab แล้ว' : '+ ใส่คิวทำ Lab');
-        queueBtn.type = 'button';
-        queueBtn.disabled = Boolean(q._queuedLab);
-        queueBtn.addEventListener('click', async () => {
-          queueBtn.disabled = true;
-          try {
-            await api('/lab-queue', requestOptions('POST', { question_id: q.id, status: 'queued' }));
-            q._queuedLab = true;
-            queueBtn.textContent = 'อยู่ในคิว Lab แล้ว';
-          } catch {
-            queueBtn.disabled = false;
-          }
-        });
+      if (!qLabCount) {
+        const queueBtn = el('button', 'btn-quiet', '+ ใส่คิวทำ Lab');
+        if (host.StemLabQueueSync?.bindButton) {
+          host.StemLabQueueSync.bindButton(queueBtn, q, {
+            api,
+            requestOptions,
+            idleLabel: '+ ใส่คิวทำ Lab',
+            onOpenLab: () => setSplitState(true, 'question_lab'),
+            toast: msg => host.StemStudyHome?.toast?.(msg)
+          });
+        } else {
+          queueBtn.type = 'button';
+          queueBtn.disabled = Boolean(q._queuedLab);
+          queueBtn.addEventListener('click', async () => {
+            queueBtn.disabled = true;
+            try {
+              await api('/lab-queue/enqueue', requestOptions('POST', { question_id: q.id }));
+              q._queuedLab = true;
+              queueBtn.textContent = 'อยู่ในคิวแล้ว';
+            } catch {
+              queueBtn.disabled = false;
+            }
+          });
+        }
         vsActions.append(queueBtn);
       }
       const hideBtn = el('button', 'btn-quiet', 'ซ่อน Lab');
@@ -592,79 +619,197 @@
       hideBtn.addEventListener('click', () => setSplitState(false));
       vsActions.append(hideBtn);
       if (host.StemSheets && runnerMode !== 'exam') {
-        const pdfButton=el('button','chip-btn',mode==='pdf'?'กลับไปที่ Lab':'เปิด PDF คู่กับโจทย์');
-        pdfButton.type='button';
-        pdfButton.addEventListener('click',()=>setSplitState(true,mode==='pdf' ? (hasCustomAlwaysLab(q)?'custom':'auto') : 'pdf'));
+        const pdfButton = el('button', 'chip-btn', mode === 'pdf' ? 'กลับไปที่ Lab' : 'เปิด PDF คู่กับโจทย์');
+        pdfButton.type = 'button';
+        pdfButton.addEventListener('click', () => setSplitState(true, mode === 'pdf' ? (qLabCount ? 'question_lab' : 'chapter_lab') : 'pdf'));
         vsActions.append(pdfButton);
       }
 
       vsMount.replaceChildren();
-      if (!qDiagrams.length && Number(q.hidden_solution_diagrams || 0) > 0 && !unlocked) {
+      if (!qLabCount && Number(q.hidden_solution_diagrams || 0) > 0 && !unlocked) {
         const hintBanner = el('div', 'fr-vs-banner');
-        hintBanner.append(el('span', 'hint', `ข้อนี้มี Lab เฉลย ${q.hidden_solution_diagrams} ตัวที่จะปลดล็อกหลังตรวจคำตอบ (ระหว่างนี้ใช้เครื่องมือช่วยคิดหรือกระดาษทดได้)`));
+        hintBanner.append(el('span', 'hint', `ข้อนี้มี Lab เฉลย ${q.hidden_solution_diagrams} ตัวที่จะปลดล็อกหลังตรวจคำตอบ (ระหว่างนี้ใช้แล็บประจำบทหรือกระดานทดได้)`));
         vsMount.append(hintBanner);
       }
 
+      const renderStrictEmptyState = () => {
+        const chLabel = q.stem_chapter_id ? formatChapterLabel(q.stem_chapter_id) : 'บทเรียนนี้';
+        const emptyBox = el('section', 'fr-lab-empty');
+        emptyBox.append(
+          el('h4', '', 'ยังไม่มีแล็บประจำข้อและแล็บประจำบทสำหรับบทนี้'),
+          el('p', '', `บทปัจจุบัน: ${chLabel} · ระบบจะไม่สุ่มเครื่องมือข้ามวิชาหรือข้ามบทมาแสดง เพื่อรักษาความตรงประเด็น คุณสามารถสร้างแล็บใหม่ให้ตรงข้อหรือตรงบท หรือสลับไปกระดานทดได้ทันที`)
+        );
+        const ctaRow = el('div', 'tools');
+        if (host.StemAiLabStudio?.open) {
+          const mkQLab = el('button', 'primary', '+ สร้าง Lab ประจำข้อ');
+          mkQLab.type = 'button';
+          mkQLab.addEventListener('click', () => host.StemAiLabStudio.open({
+            scope: 'question',
+            question_id: q.id,
+            subject_id: q.stem_subject_id || '',
+            chapter_id: q.stem_chapter_id || '',
+            question: q
+          }, async () => {
+            loadedDiagramIds.delete(q.id);
+            await ensureQuestionDiagrams(q);
+          }));
+          const mkChLab = el('button', '', '+ สร้าง Lab ประจำบท');
+          mkChLab.type = 'button';
+          mkChLab.addEventListener('click', () => host.StemAiLabStudio.open({
+            scope: 'chapter',
+            question_id: null,
+            subject_id: q.stem_subject_id || '',
+            chapter_id: q.stem_chapter_id || '',
+            concept: chLabel
+          }, async () => {
+            loadedDiagramIds.delete(q.id);
+            await ensureQuestionDiagrams(q);
+          }));
+          ctaRow.append(mkQLab, mkChLab);
+        }
+        const goCanvas = el('button', 'chip-btn', 'สลับไปกระดานทด (Canvas)');
+        goCanvas.type = 'button';
+        goCanvas.addEventListener('click', () => setSplitState(true, 'canvas'));
+        const qBtn = el('button', 'chip-btn', '+ ใส่คิวทำ Lab');
+        if (host.StemLabQueueSync?.bindButton) {
+          host.StemLabQueueSync.bindButton(qBtn, q, {
+            api,
+            requestOptions,
+            idleLabel: '+ ใส่คิวทำ Lab',
+            onOpenLab: () => setSplitState(true, 'question_lab'),
+            toast: msg => host.StemStudyHome?.toast?.(msg)
+          });
+        } else {
+          qBtn.type = 'button';
+        }
+        ctaRow.append(goCanvas, qBtn);
+        emptyBox.append(ctaRow);
+        vsMount.append(emptyBox);
+      };
+
       try {
         if (mode === 'pdf' && host.StemSheets) {
-          sheetViewer=host.StemSheets.mount(vsMount,{chapter:q.stem_chapter_id,api});
-        } else if (mode === 'custom' && qDiagrams.length && host.StemDiagrams) {
-          const wrap = el('div', 'diagram-list fr-vs-diagrams');
-          vsMount.append(wrap);
-          const selectedId = activeLabIds.get(q.id);
-          const current = qDiagrams.find(item=>String(item.id)===selectedId) || qDiagrams[0];
-          activeLabIds.set(q.id,String(current.id));
-          const switcher = el('nav','lab-switcher-bar fr-lab-switcher');
-          switcher.setAttribute('aria-label','สลับ Lab ประจำข้อ');
-          if (qDiagrams.length > 1) {
-            qDiagrams.forEach((item,index)=>{
-              const tab = el('button','chip-btn',item.lab_code || item.spec?.title || 'Lab '+(index+1));
-              tab.type = 'button';
-              tab.title = item.spec?.title || item.renderer;
-              tab.setAttribute('aria-pressed',String(item===current));
-              tab.addEventListener('click',()=>{
-                if (item===current) return;
-                activeLabIds.set(q.id,String(item.id));
-                renderVisualStage(q);
-                vsMount.querySelector('.fr-lab-switcher [aria-pressed="true"]')?.focus();
+          sheetViewer = host.StemSheets.mount(vsMount, { chapter: q.stem_chapter_id, api });
+        } else if (mode === 'custom_plot' && overrideAutoSpec) {
+          const toolBadge = el('div', 'fr-vs-banner');
+          toolBadge.append(
+            el('span', 'pill-tag is-subtle', overrideAutoSpec.label || 'Custom Equation Plotter'),
+            el('span', 'hint', 'พล็อตสมการตามที่คุณระบุ · สลับกลับได้ทุกเมื่อ')
+          );
+          const stageHost = el('div', 'fr-vs-interactive-box');
+          vsMount.append(toolBadge, stageHost);
+          if (host.StemDiagrams?.mountRenderer) {
+            activeLeftInstance = host.StemDiagrams.mountRenderer(stageHost, overrideAutoSpec.renderer, overrideAutoSpec.spec, { eager: true, inline: true });
+          }
+        } else if (mode === 'question_lab') {
+          if (questionDualLabs.length && host.StemDualLabViewer?.mount) {
+            const dlWrap = el('div', 'fr-vs-dual-list');
+            const dlHead = el('div', 'fr-vs-banner');
+            dlHead.append(
+              el('span', 'pill-tag is-accent', 'แล็บประจำข้อ (Dual-Mode Lab)'),
+              el('span', 'hint', q.dual_labs?.solution_unlocked ? 'ปลดล็อก Solution Lab แล้ว' : 'โหมด Workbench สำรวจโจทย์')
+            );
+            const dlSlot = el('div', '');
+            dlWrap.append(dlHead, dlSlot);
+            vsMount.append(dlWrap);
+            activeLeftInstance = host.StemDualLabViewer.mount(dlSlot, {
+              ...questionDualLabs[0],
+              solution_unlocked: Boolean(q.dual_labs?.solution_unlocked)
+            });
+          }
+          if (qDiagrams.length && host.StemDiagrams) {
+            const wrap = el('div', 'diagram-list fr-vs-diagrams');
+            vsMount.append(wrap);
+            const selectedId = activeLabIds.get(q.id);
+            const current = qDiagrams.find(item => String(item.id) === selectedId) || qDiagrams[0];
+            activeLabIds.set(q.id, String(current.id));
+            const switcher = el('nav', 'lab-switcher-bar fr-lab-switcher');
+            switcher.setAttribute('aria-label', 'สลับ Lab ประจำข้อ');
+            if (qDiagrams.length > 1) {
+              qDiagrams.forEach((item, index) => {
+                const tab = el('button', 'chip-btn', item.lab_code || item.spec?.title || 'Lab ' + (index + 1));
+                tab.type = 'button';
+                tab.title = item.spec?.title || item.renderer;
+                tab.setAttribute('aria-pressed', String(item === current));
+                tab.addEventListener('click', () => {
+                  if (item === current) return;
+                  activeLabIds.set(q.id, String(item.id));
+                  renderVisualStage(q);
+                  vsMount.querySelector('.fr-lab-switcher [aria-pressed="true"]')?.focus();
+                });
+                switcher.append(tab);
               });
-              switcher.append(tab);
+              wrap.append(switcher);
+            }
+            const canManage = current.can_manage ?? (typeof engineInfo !== 'undefined' && engineInfo?.is_admin);
+            if (runnerMode !== 'exam' && canManage && Number.isSafeInteger(Number(current.id)) && !current.starter && host.StemLabManager) {
+              const actions = el('div', 'tools fr-lab-tools');
+              const remove = el('button', 'btn-quiet is-danger', 'ลบ Lab นี้');
+              remove.type = 'button';
+              const status = el('span', 'hint');
+              status.setAttribute('role', 'status');
+              actions.append(remove, status);
+              wrap.append(actions);
+              remove.addEventListener('click', async () => {
+                remove.disabled = true;
+                try {
+                  if (!await host.StemLabManager.confirmDelete([current])) return;
+                  await api('/diagrams/' + current.id, { method: 'DELETE' });
+                  const id = String(current.id);
+                  deletedLabIds.add(id);
+                  for (const entry of questions) {
+                    if (Array.isArray(entry.diagrams)) entry.diagrams = entry.diagrams.filter(item => String(item.id) !== id);
+                    const result = results.get(entry.id);
+                    if (Array.isArray(result?.solution_diagrams)) result.solution_diagrams = result.solution_diagrams.filter(item => String(item.id) !== id);
+                    widgets.get(entry.id)?.refreshLabControlsPane();
+                  }
+                  host.StemLabManager.notifyChange();
+                  if (!disposed && questions[idx]?.id === q.id && splitOpen) renderVisualStage(q);
+                } catch (error) { status.textContent = message ? message(error) : error.message; }
+                finally { remove.disabled = false; }
+              });
+            }
+            host.StemDiagrams.append(wrap, current, {
+              questionId: q.id,
+              fullscreenContext: runnerMode === 'exam' ? null : host.StemStudyHome?.focusedLabContext(current, q, dialog),
+              revealed: current.visibility !== 'hint', eager: true, viewport: false
             });
-            wrap.append(switcher);
           }
-          const canManage = current.can_manage ?? (typeof engineInfo !== 'undefined' && engineInfo?.is_admin);
-          if (runnerMode!=='exam' && canManage && Number.isSafeInteger(Number(current.id)) && !current.starter && host.StemLabManager) {
-            const actions = el('div','tools fr-lab-tools');
-            const remove = el('button','btn-quiet is-danger','ลบ Lab นี้');
-            remove.type = 'button';
-            const status = el('span','hint');
-            status.setAttribute('role','status');
-            actions.append(remove,status);
-            wrap.append(actions);
-            remove.addEventListener('click',async()=>{
-              remove.disabled = true;
-              try {
-                if (!await host.StemLabManager.confirmDelete([current])) return;
-                await api('/diagrams/'+current.id,{method:'DELETE'});
-                const id = String(current.id);
-                deletedLabIds.add(id);
-                for (const entry of questions) {
-                  if (Array.isArray(entry.diagrams)) entry.diagrams=entry.diagrams.filter(item=>String(item.id)!==id);
-                  const result=results.get(entry.id);
-                  if (Array.isArray(result?.solution_diagrams)) result.solution_diagrams=result.solution_diagrams.filter(item=>String(item.id)!==id);
-                  widgets.get(entry.id)?.refreshLabControlsPane();
-                }
-                host.StemLabManager.notifyChange();
-                if (!disposed && questions[idx]?.id===q.id && splitOpen) renderVisualStage(q);
-              } catch (error) { status.textContent=message ? message(error) : error.message; }
-              finally { remove.disabled=false; }
+          if (!qLabCount) {
+            if (chLabCount) {
+              const tip = el('div', 'fr-vs-banner');
+              const switchChBtn = el('button', 'chip-btn', `เปิดแล็บประจำบท (${chLabCount})`);
+              switchChBtn.type = 'button';
+              switchChBtn.addEventListener('click', () => setSplitState(true, 'chapter_lab'));
+              tip.append(el('span', 'hint', 'ข้อนี้ยังไม่มีแล็บประจำข้อ แต่มีแล็บประจำบทพร้อมใช้'), switchChBtn);
+              vsMount.append(tip);
+            }
+            renderStrictEmptyState();
+          }
+        } else if (mode === 'chapter_lab') {
+          if (chapterDualLabs.length && host.StemDualLabViewer?.mount) {
+            const chHead = el('div', 'fr-vs-banner');
+            chHead.append(
+              el('span', 'pill-tag is-subtle', `แล็บประจำบท · ${formatChapterLabel(q.stem_chapter_id)}`),
+              el('span', 'hint', 'ตรงกับบทเรียนนี้โดยตรง')
+            );
+            const chSlot = el('div', '');
+            vsMount.append(chHead, chSlot);
+            activeLeftInstance = host.StemDualLabViewer.mount(chSlot, {
+              ...chapterDualLabs[0],
+              solution_unlocked: Boolean(q.dual_labs?.solution_unlocked)
             });
+          } else if (chapterDiagrams.length && host.StemDiagrams) {
+            const wrap = el('div', 'diagram-list fr-vs-diagrams');
+            vsMount.append(wrap);
+            host.StemDiagrams.append(wrap, chapterDiagrams[0], {
+              questionId: q.id,
+              fullscreenContext: runnerMode === 'exam' ? null : host.StemStudyHome?.focusedLabContext(chapterDiagrams[0], q, dialog),
+              revealed: true, eager: true, viewport: false
+            });
+          } else {
+            renderStrictEmptyState();
           }
-          host.StemDiagrams.append(wrap,current,{
-            questionId:q.id,
-            fullscreenContext:runnerMode==='exam' ? null : host.StemStudyHome?.focusedLabContext(current,q,dialog),
-            revealed:current.visibility!=='hint', eager:true, viewport:false
-          });
         } else if (mode === 'canvas') {
           if (fmt === 'circuit_sim' && host.StemCircuitSim) {
             const initSpec = (q.canvas_config && typeof q.canvas_config === 'object')
@@ -687,31 +832,14 @@
             vsMount.append(sc.wrap);
             setTimeout(() => sc.ctrl?.refresh(), 10);
           }
-        } else {
-          // เครื่องมือประจำบท Lab (Graph 2D / Surface 3D / Geometry / Physics / Pathway)
-          const specItem = overrideAutoSpec || (host.StemAutoLab
-            ? host.StemAutoLab.inferForQuestion(q)
-            : { renderer: 'graph_2d', label: '2D Function Grapher', spec: { title: q.title || 'Graph', functions: [{ expr: 'x^2', label: 'f(x)' }], xDomain: [-6, 6], yDomain: [-4, 8] } });
-          const toolBadge = el('div', 'fr-vs-banner');
-          toolBadge.append(
-            el('span', 'pill-tag is-subtle', specItem.label || 'เครื่องมือประจำบท'),
-            el('span', 'hint', 'เครื่องมือประจำบท (ฟรี Token) · สลับเป็นกระดาษทดได้ทุกเมื่อ')
-          );
-          const stageHost = el('div', 'fr-vs-interactive-box');
-          vsMount.append(toolBadge, stageHost);
-          if (host.StemDiagrams?.mountRenderer) {
-            activeLeftInstance = host.StemDiagrams.mountRenderer(stageHost, specItem.renderer, specItem.spec, { eager: true, inline: true });
-          } else {
-            stageHost.append(el('p', 'hint', 'ยังไม่มีตัวแสดงผล Lab สำหรับประเภทนี้'));
-          }
         }
       } catch (err) {
         const errBox = el('div', 'callout is-warning');
         errBox.append(el('strong', '', 'ไม่สามารถแสดงผล Lab บนโหมดนี้ได้: '), el('span', 'hint', err?.message || 'Unknown error'));
-        const fbBtn = el('button', 'chip-btn', 'สลับเป็นเครื่องมือช่วยคิด');
+        const fbBtn = el('button', 'chip-btn', 'สลับไปกระดานทด (Canvas)');
         fbBtn.type = 'button';
         fbBtn.addEventListener('click', () => {
-          leftModes.set(q.id, 'auto');
+          leftModes.set(q.id, 'canvas');
           renderVisualStage(q);
         });
         errBox.append(' ', fbBtn);
@@ -1323,7 +1451,25 @@
       socHead.append(socModeSel, socDepthSel, socBtn, socStuckBtn, socHint);
       socBox.append(socHead, socDraft, socOut);
 
-      paneSolve.append(confBar, socBox);
+      // Phase 5.3: Always-accessible inline primary Submit bar directly under choices & confidence (strictly ABOVE Socratic 2.0)
+      const inlineActions = el('div', 'fr-inline-actions');
+      const inlineSubmitBtn = el('button', 'primary fr-inline-submit', 'ส่งคำตอบ');
+      inlineSubmitBtn.type = 'button';
+      inlineSubmitBtn.addEventListener('click', () => handleCenterAction());
+      const inlineNav = el('div', 'fr-inline-actions-nav');
+      const inlinePrevBtn = el('button', 'btn-quiet', '← ข้อก่อนหน้า');
+      inlinePrevBtn.type = 'button';
+      inlinePrevBtn.addEventListener('click', () => { if (idx > 0) { idx -= 1; renderActive(); } });
+      const inlineSkipBtn = el('button', 'btn-quiet', 'ข้าม');
+      inlineSkipBtn.type = 'button';
+      inlineSkipBtn.addEventListener('click', () => { if (idx < questions.length - 1) { idx += 1; renderActive(); } });
+      const inlineNextBtn = el('button', 'btn-quiet', 'ข้อถัดไป →');
+      inlineNextBtn.type = 'button';
+      inlineNextBtn.addEventListener('click', () => { if (idx < questions.length - 1) { idx += 1; renderActive(); } });
+      inlineNav.append(inlinePrevBtn, inlineSkipBtn, inlineNextBtn);
+      inlineActions.append(inlineSubmitBtn, inlineNav);
+
+      paneSolve.append(confBar, inlineActions, socBox);
 
       // ---- TAB 2: NOTES & SOLUTION (Lazy Chapter Hub + Stage-2 Solution Translation) ----
       async function refreshNotesAndSolutionPane() {
@@ -1447,31 +1593,48 @@
 
       // ---- TAB 3: LAB & CONTROLS ----
       function refreshLabControlsPane() {
+        if (!loadedDiagramIds.has(q.id) && rightTabs.get(q.id) === 'lab') {
+          ensureQuestionDiagrams(q);
+        }
         paneLab.replaceChildren();
+        const qDual = Array.isArray(q.dual_labs?.question_labs) ? q.dual_labs.question_labs : (Array.isArray(q.dual_labs?.items) ? q.dual_labs.items : []);
+        const chDual = Array.isArray(q.dual_labs?.chapter_labs) ? q.dual_labs.chapter_labs : [];
+        const chDiags = Array.isArray(q.dual_labs?.chapter_diagrams) ? q.dual_labs.chapter_diagrams : [];
+        const hasQLabs = Boolean(qDual.length || q.diagrams?.length || results.get(q.id)?.solution_diagrams?.length);
+        const hasChLabs = Boolean(chDual.length || chDiags.length);
+        const chLabel = q.stem_chapter_id ? formatChapterLabel(q.stem_chapter_id) : 'บทเรียนนี้';
+
         const intro = el('section', 'callout');
-        intro.innerHTML = '<h3>ควบคุม Lab & พิมพ์สมการทดลอง</h3><p class="hint">เปิดเครื่องมือกราฟ 3 มิติ เรขาคณิต วงจรไฟฟ้า หรือส่งข้อนี้เข้าคิวสร้าง Lab เฉพาะข้อ</p>';
+        intro.append(
+          el('h3', '', 'แล็บประจำข้อ และ แล็บประจำบท'),
+          el('p', 'hint', `บทปัจจุบัน: ${chLabel} · แยกขอบเขตชัดเจนและไม่ดึงเครื่องมือข้ามวิชา`)
+        );
 
         const quickBtns = el('div', 'tools');
         for (const [rId, rLbl, targetMode] of [
-          ['custom', 'Lab ประจำข้อ', 'custom'],
-          ['auto', 'Auto-Lab ประจำโจทย์', 'auto'],
-          ['canvas', 'กระดาษทด / วิธีทำ', 'canvas']
+          ['question_lab', hasQLabs ? 'เปิดแล็บประจำข้อ' : 'แล็บประจำข้อ (ยังไม่มี)', 'question_lab'],
+          ['chapter_lab', hasChLabs ? 'เปิดแล็บประจำบท' : 'แล็บประจำบท (ยังไม่มี)', 'chapter_lab'],
+          ['canvas', 'กระดานทด / วิธีทำ (Canvas)', 'canvas']
         ]) {
-          if (rId === 'custom' && !(q.diagrams?.length || results.get(q.id)?.solution_diagrams?.length)) continue;
-          const b = el('button', '', rLbl);
+          const b = el('button', rId === 'question_lab' && hasQLabs ? 'primary' : '', rLbl);
           b.type = 'button';
           b.addEventListener('click', () => setSplitState(true, targetMode));
           quickBtns.append(b);
         }
         intro.append(quickBtns);
 
-        // Live Custom Function Plotter right into Left Visual Stage
+        if (!hasQLabs && !hasChLabs) {
+          const emptyHint = el('p', 'hint', 'ยังไม่มีแล็บประจำข้อและแล็บประจำบทสำหรับบทนี้ เลือกสร้าง Lab ตรงขอบเขตด้านล่างหรือสลับไปกระดานทดได้');
+          intro.append(emptyHint);
+        }
+
+        // Opt-in Custom Function Plotter (only runs when learner explicitly submits an equation)
         const eqForm = el('form', 'filters fr-eq-form');
         const eqIn = document.createElement('input');
         eqIn.type = 'text';
-        eqIn.placeholder = 'ลองพล็อตกราฟ เช่น x^2 + a*x + 1 หรือ sin(x)';
+        eqIn.placeholder = 'พล็อตสมการเอง (opt-in) เช่น x^2 + a*x + 1 หรือ sin(x)';
         eqIn.setAttribute('aria-label', 'สมการสำหรับพล็อตบน Lab ฝั่งซ้าย');
-        const eqGo = el('button', 'primary', 'พล็อตบน Stage');
+        const eqGo = el('button', '', 'พล็อตบน Stage');
         eqGo.type = 'submit';
         eqForm.append(eqIn, eqGo);
         eqForm.addEventListener('submit', e => {
@@ -1486,57 +1649,17 @@
           splitOpen = true;
           bodyWrap.classList.add('is-split');
           visualStage.hidden = false;
-          leftModes.set(q.id, 'auto');
           renderVisualStage(q, { renderer: 'graph_2d', label: 'Custom Equation Plotter', spec });
         });
         intro.append(eqForm);
 
         const queueActions = el('div', 'tools fr-lab-cta');
-        const genAiBtn = el('button', 'primary', 'สร้าง Lab เข้าข้อนี้ทันที (4-Key AI)');
-        genAiBtn.type = 'button';
         const qMsg = el('span', 'hint', '');
-        genAiBtn.addEventListener('click', async () => {
-          genAiBtn.disabled = true;
-          genAiBtn.textContent = 'กำลังสร้าง Lab...';
-          qMsg.textContent = '';
-          try {
-            const res = await api(`/lab-queue/${q.id}/generate`, requestOptions('POST', { visibility: 'always' }));
-            if (res.diagram) {
-              q.diagrams = [res.diagram, ...(q.diagrams || [])];
-              activeLabIds.set(q.id,String(res.diagram.id));
-              q._queuedLab = true;
-              setSplitState(true, 'custom');
-              refreshLabControlsPane();
-              qMsg.textContent = `สร้าง Lab ด้วย ${res.model || 'AI'} เรียบร้อย`;
-            }
-          } catch (err) {
-            genAiBtn.textContent = 'สร้าง Lab เข้าข้อนี้ทันที (4-Key AI)';
-            genAiBtn.disabled = false;
-            qMsg.textContent = message ? message(err) : err.message;
-          }
-        });
-
-        const addQueueBtn = el('button', '', q._queuedLab ? 'อยู่ในคิว Lab แล้ว' : '+ ส่งเข้าคิวทำ Lab');
-        addQueueBtn.type = 'button';
-        addQueueBtn.disabled = Boolean(q._queuedLab);
-        addQueueBtn.addEventListener('click', async () => {
-          await api('/lab-queue', requestOptions('POST', { question_id: q.id, status: 'queued' }));
-          q._queuedLab = true;
-          addQueueBtn.textContent = 'อยู่ในคิว Lab แล้ว';
-          addQueueBtn.disabled = true;
-        });
-
-        queueActions.append(genAiBtn, addQueueBtn);
-        if (openPrompt) {
-          const pbBtn = el('button', '', 'สร้าง Lab ด้วย AI (AI ใหญ่)');
-          pbBtn.type = 'button';
-          pbBtn.addEventListener('click', () => openPrompt(q, 'interactive_model'));
-          queueActions.append(pbBtn);
-        }
         if (host.StemAiLabStudio?.open) {
-          const hybridBtn = el('button', 'primary', 'สร้าง Dual-Mode Lab (Auto-Fill)');
-          hybridBtn.type = 'button';
-          hybridBtn.addEventListener('click', () => host.StemAiLabStudio.open({
+          const hybridQBtn = el('button', 'primary', '+ สร้าง Lab ประจำข้อ');
+          hybridQBtn.type = 'button';
+          hybridQBtn.addEventListener('click', () => host.StemAiLabStudio.open({
+            scope: 'question',
             question_id: q.id,
             subject_id: q.stem_subject_id || '',
             chapter_id: q.stem_chapter_id || '',
@@ -1545,18 +1668,64 @@
             loadedDiagramIds.delete(q.id);
             await ensureQuestionDiagrams(q);
           }));
-          queueActions.append(hybridBtn);
+          const hybridChBtn = el('button', '', '+ สร้าง Lab ประจำบท');
+          hybridChBtn.type = 'button';
+          hybridChBtn.addEventListener('click', () => host.StemAiLabStudio.open({
+            scope: 'chapter',
+            question_id: null,
+            subject_id: q.stem_subject_id || '',
+            chapter_id: q.stem_chapter_id || '',
+            concept: chLabel
+          }, async () => {
+            loadedDiagramIds.delete(q.id);
+            await ensureQuestionDiagrams(q);
+          }));
+          queueActions.append(hybridQBtn, hybridChBtn);
         }
-        if (Array.isArray(q.dual_labs?.items) && q.dual_labs.items.length && host.StemDualLabViewer?.mount) {
+
+        const addQueueBtn = el('button', '', '+ ส่งเข้าคิวทำ Lab');
+        if (host.StemLabQueueSync?.bindButton) {
+          host.StemLabQueueSync.bindButton(addQueueBtn, q, {
+            api,
+            requestOptions,
+            idleLabel: '+ ส่งเข้าคิวทำ Lab',
+            onOpenLab: () => setSplitState(true, 'question_lab'),
+            onError: err => { qMsg.textContent = message ? message(err) : err.message; },
+            toast: msg => host.StemStudyHome?.toast?.(msg)
+          });
+        } else {
+          addQueueBtn.type = 'button';
+          addQueueBtn.disabled = Boolean(q._queuedLab);
+          addQueueBtn.addEventListener('click', async () => {
+            await api('/lab-queue/enqueue', requestOptions('POST', { question_id: q.id }));
+            q._queuedLab = true;
+            addQueueBtn.textContent = 'อยู่ในคิวแล้ว';
+            addQueueBtn.disabled = true;
+          });
+        }
+        queueActions.append(addQueueBtn);
+
+        if (qDual.length && host.StemDualLabViewer?.mount) {
           const dlBox = el('section', 'callout');
-          dlBox.append(el('h4', '', q.dual_labs.solution_unlocked ? 'Dual-Mode Lab (ปลดล็อก Solution Lab แล้ว)' : 'Dual-Mode Lab (Workbench พร้อมใช้)'));
+          dlBox.append(el('h4', '', q.dual_labs.solution_unlocked ? 'แล็บประจำข้อ (ปลดล็อก Solution Lab แล้ว)' : 'แล็บประจำข้อ (Workbench พร้อมใช้)'));
           const dlSlot = el('div', '', '');
           dlBox.append(dlSlot);
           host.StemDualLabViewer.mount(dlSlot, {
-            ...q.dual_labs.items[0],
+            ...qDual[0],
             solution_unlocked: Boolean(q.dual_labs.solution_unlocked)
           });
           paneLab.append(dlBox);
+        }
+        if (chDual.length && host.StemDualLabViewer?.mount) {
+          const chBox = el('section', 'callout');
+          chBox.append(el('h4', '', `แล็บประจำบท (${chLabel})`));
+          const chSlot = el('div', '', '');
+          chBox.append(chSlot);
+          host.StemDualLabViewer.mount(chSlot, {
+            ...chDual[0],
+            solution_unlocked: Boolean(q.dual_labs.solution_unlocked)
+          });
+          paneLab.append(chBox);
         }
         if (openImport) {
           const impBtn = el('button', '', 'วาง JSON/HTML Lab');
@@ -1583,6 +1752,7 @@
 
       const entry = {
         q, card, fmt, qTimerEl, feedbackBox,
+        inlineSubmitBtn, inlinePrevBtn, inlineSkipBtn, inlineNextBtn,
         get readValue() { return readValue; },
         get selectMcqByIndex() { return selectMcqByIndex; },
         lockedInputs, renderAnswerWidget, switchRightTab, refreshLabControlsPane,
@@ -2288,18 +2458,29 @@
     function syncBottomActions() {
       prevBtn.disabled = idx === 0;
       nextBtn.disabled = idx >= questions.length - 1;
+      const cur = questions[idx];
+      const w = cur ? widgets.get(cur.id) : null;
+      let primaryLabel = 'ส่งคำตอบ';
       if (runnerMode === 'exam') {
-        centerBtn.textContent = `ส่งกระดาษคำตอบทั้งหมด (${answers.size}/${questions.length})`;
+        primaryLabel = `ส่งกระดาษคำตอบทั้งหมด (${answers.size}/${questions.length})`;
+        centerBtn.textContent = primaryLabel;
       } else {
-        const cur = questions[idx];
         const done = results.has(cur.id);
         if (!done) {
-          const w = widgets.get(cur.id);
-          centerBtn.textContent = w?.isDrawn && !cur.has_rubric ? 'เปิดเฉลยละเอียด' : 'ตรวจคำตอบข้อนี้ + เก็บสถิติ';
+          primaryLabel = w?.isDrawn && !cur.has_rubric ? 'เปิดเฉลยละเอียด' : 'ส่งคำตอบ';
+          centerBtn.textContent = w?.isDrawn && !cur.has_rubric ? 'เปิดเฉลยละเอียด' : 'ส่งคำตอบ + เก็บสถิติ';
         } else {
-          centerBtn.textContent = idx < questions.length - 1 ? 'ข้อถัดไป →' : 'สรุปผลชุดข้อสอบ';
+          primaryLabel = idx < questions.length - 1 ? 'ข้อถัดไป →' : 'สรุปผลชุดข้อสอบ';
+          centerBtn.textContent = primaryLabel;
         }
       }
+      if (w?.inlineSubmitBtn) {
+        w.inlineSubmitBtn.textContent = primaryLabel;
+        w.inlineSubmitBtn.disabled = centerBtn.disabled;
+      }
+      if (w?.inlinePrevBtn) w.inlinePrevBtn.disabled = prevBtn.disabled;
+      if (w?.inlineSkipBtn) w.inlineSkipBtn.disabled = nextBtn.disabled;
+      if (w?.inlineNextBtn) w.inlineNextBtn.disabled = nextBtn.disabled;
     }
 
     async function handleCenterAction() {
@@ -2320,11 +2501,16 @@
       if (results.has(q.id)) paintQuestionFeedback(q, results.get(q.id));
 
       const hasVisibleCustom = Boolean(
-        Array.isArray(q.diagrams) && q.diagrams.length > 0 && (set.include_solution_diagrams || hasCustomAlwaysLab(q))
+        (Array.isArray(q.diagrams) && q.diagrams.length > 0 && (set.include_solution_diagrams || hasCustomAlwaysLab(q))) ||
+        (Array.isArray(q.dual_labs?.question_labs) && q.dual_labs.question_labs.length > 0)
+      );
+      const hasChapterLab = Boolean(
+        (Array.isArray(q.dual_labs?.chapter_labs) && q.dual_labs.chapter_labs.length > 0) ||
+        (Array.isArray(q.dual_labs?.chapter_diagrams) && q.dual_labs.chapter_diagrams.length > 0)
       );
       // Adaptive split-screen: auto-expand when question has custom Lab, drawn format, or forceSplit
       const wantSplit = Boolean(forceSplit || hasVisibleCustom || isDrawn(q));
-      const prefMode = (practiceLab || hasVisibleCustom) ? 'custom' : (isDrawn(q) ? 'canvas' : 'auto');
+      const prefMode = (practiceLab || hasVisibleCustom) ? 'question_lab' : (hasChapterLab ? 'chapter_lab' : (isDrawn(q) ? 'canvas' : 'question_lab'));
       setSplitState(wantSplit, prefMode);
       if (runnerMode === 'practice' && String(q.id) !== lastRecordedQuestion) {
         lastRecordedQuestion = String(q.id);
@@ -2333,7 +2519,7 @@
           chapter_id: q.stem_chapter_id, split: wantSplit
         } }));
       }
-      if (Number(q.diagram_count || 0) > 0 && !loadedDiagramIds.has(q.id)) {
+      if ((q.has_lab || Number(q.diagram_count || 0) > 0 || (wantSplit && prefMode !== 'canvas')) && !loadedDiagramIds.has(q.id)) {
         ensureQuestionDiagrams(q);
       }
 
@@ -2349,10 +2535,14 @@
 
     labSplitBtn.addEventListener('click', () => {
       const curQ = questions[idx];
-      const curMode = leftModes.get(curQ?.id) || 'auto';
-      const hasAnyCustom = Boolean(practiceLab || Array.isArray(curQ?.diagrams) && curQ.diagrams.length > 0);
+      const curMode = leftModes.get(curQ?.id) || 'question_lab';
+      const hasAnyQ = Boolean(practiceLab || (Array.isArray(curQ?.diagrams) && curQ.diagrams.length > 0) || (Array.isArray(curQ?.dual_labs?.question_labs) && curQ.dual_labs.question_labs.length > 0));
+      const hasAnyCh = Boolean((Array.isArray(curQ?.dual_labs?.chapter_labs) && curQ.dual_labs.chapter_labs.length > 0) || (Array.isArray(curQ?.dual_labs?.chapter_diagrams) && curQ.dual_labs.chapter_diagrams.length > 0));
       if (splitOpen && curMode !== 'canvas' && curMode !== 'pdf') setSplitState(false);
-      else setSplitState(true, hasAnyCustom ? 'custom' : 'auto');
+      else {
+        setSplitState(true, hasAnyQ ? 'question_lab' : (hasAnyCh ? 'chapter_lab' : 'question_lab'));
+        if (curQ && !loadedDiagramIds.has(curQ.id)) ensureQuestionDiagrams(curQ);
+      }
     });
 
     scratchBtn.addEventListener('click', () => {
