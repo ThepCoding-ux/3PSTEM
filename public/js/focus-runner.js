@@ -192,22 +192,48 @@
     return { mode: auto.mode, expanded: auto.expanded, overridden: false };
   }
 
+  const PRACTICE_SESSION_KEY = '3pstem:practice-session';
+
+  function savePracticeSession(snapshot) {
+    try {
+      if (typeof sessionStorage === 'undefined') return;
+      if (!snapshot) sessionStorage.removeItem(PRACTICE_SESSION_KEY);
+      else sessionStorage.setItem(PRACTICE_SESSION_KEY, JSON.stringify(snapshot));
+    } catch {}
+  }
+
+  function loadPracticeSession() {
+    try {
+      if (typeof sessionStorage === 'undefined') return null;
+      const raw = sessionStorage.getItem(PRACTICE_SESSION_KEY);
+      return raw ? JSON.parse(raw) : null;
+    } catch {
+      return null;
+    }
+  }
+
   function launchSet({
     set = {}, questions = [], api, requestOptions, message,
-    onDone, onNextSet, forceSplit = false, practiceLab, openPrompt, openImport
+    onDone, onNextSet, forceSplit = false, practiceLab, openPrompt, openImport,
+    mountContainer = null, onExit = null, initialState = null
   }) {
     if (!Array.isArray(questions) || !questions.length) {
-      return;
+      return null;
     }
 
+    const isPageMode = Boolean(mountContainer);
     const runnerMode = set.runner_mode === 'exam' ? 'exam' : 'practice';
-    const dialog = document.createElement('dialog');
-    dialog.className = 'focus-runner-dialog';
+    const dialog = document.createElement(isPageMode ? 'section' : 'dialog');
+    dialog.className = isPageMode ? 'focus-runner-page' : 'focus-runner-dialog';
     dialog.setAttribute('aria-label', set.title || 'หน้าฝึกโจทย์');
     document.body.dataset.focusRunner = '1';
 
-    let idx = 0;
-    let totalSec = runnerMode === 'exam' ? Math.max(60, (Number(set.duration_min) || 30) * 60) : 0;
+    let idx = Number.isInteger(initialState?.idx)
+      ? Math.max(0, Math.min(questions.length - 1, initialState.idx))
+      : 0;
+    let totalSec = Number.isFinite(initialState?.totalSec)
+      ? Number(initialState.totalSec)
+      : (runnerMode === 'exam' ? Math.max(60, (Number(set.duration_min) || 30) * 60) : 0);
     let paused = false;
     let splitOpen = false;
     let paletteOpen = false;
@@ -217,10 +243,10 @@
     const examRequestId = Date.now() + '-' + Math.random().toString(36).slice(2);
     let timerId = null;
 
-    const timings = new Map();
-    const answers = new Map();
-    const results = new Map();
-    const flagged = new Set();
+    const timings = new Map(Array.isArray(initialState?.timings) ? initialState.timings : []);
+    const answers = new Map(Array.isArray(initialState?.answers) ? initialState.answers : []);
+    const results = new Map(Array.isArray(initialState?.results) ? initialState.results : []);
+    const flagged = new Set(Array.isArray(initialState?.flagged) ? initialState.flagged : []);
     const widgets = new Map();
     const scratches = new Map();
     const activeLabIds = new Map();
@@ -379,17 +405,44 @@
     nextBtn.type = 'button';
     foot.append(prevBtn, centerBtn, nextBtn);
 
+    const persistSession = () => {
+      if (!isPageMode) return;
+      if (finished) {
+        savePracticeSession(null);
+        return;
+      }
+      savePracticeSession({
+        set,
+        questions,
+        forceSplit,
+        idx,
+        totalSec,
+        timings: Array.from(timings.entries()),
+        answers: Array.from(answers.entries()).filter(([, v]) => v !== '__file__'),
+        results: Array.from(results.entries()),
+        flagged: Array.from(flagged),
+        updated_at: Date.now()
+      });
+    };
+
     const restBanner = el('div', 'fr-micro-rest-banner');
     restBanner.hidden = true;
     restBanner.setAttribute('role', 'status');
     dialog.append(hud, restBanner, paletteDrawer, bodyWrap, foot);
-    document.body.append(dialog);
-    dialog.showModal();
+    if (isPageMode) {
+      mountContainer.replaceChildren(dialog);
+    } else {
+      document.body.append(dialog);
+      dialog.showModal();
+    }
     if (host.StemSheets) host.dispatchEvent(new Event('stem:focus-layout'));
 
     const cleanup = () => {
+      if (disposed) return;
+      persistSession();
       disposed = true;
       host.StemThaiReader?.stopSpeaking?.();
+      try { if (typeof host.speechSynthesis !== 'undefined') host.speechSynthesis.cancel(); } catch {}
       clearSheet();
       if (timerId) clearInterval(timerId);
       timerId = null;
@@ -401,7 +454,18 @@
       window.removeEventListener('keydown', onKeyDown);
       dialog.remove();
     };
-    dialog.addEventListener('close', cleanup, { once: true });
+    const closeRunner = ({ clearSaved = false } = {}) => {
+      if (clearSaved) savePracticeSession(null);
+      if (isPageMode) {
+        cleanup();
+        onExit?.();
+      } else {
+        dialog.close();
+      }
+    };
+    if (!isPageMode) {
+      dialog.addEventListener('close', cleanup, { once: true });
+    }
 
     const isDrawn = q => DRAWN_FORMATS.has(questionFormat(q));
     const hasCustomAlwaysLab = q => Array.isArray(q.diagrams) && q.diagrams.some(d => (d.visibility || 'always') !== 'solution_only');
@@ -1831,6 +1895,8 @@
         paintQuestionFeedback(q, results.get(q.id));
         renderPalette();
         syncBottomActions();
+        persistSession();
+        host.dispatchEvent(new CustomEvent('3pstem:stats-changed', { detail: { source: 'focus-runner' } }));
         onDone?.();
       } catch (err) {
         w.feedbackBox.hidden = false;
@@ -2042,15 +2108,21 @@
         solLabBtn.addEventListener('click', () => setSplitState(true, 'custom'));
         btnRow.append(solLabBtn);
       }
-      if (host.__stemCopilot) {
-        const askBtn = el('button', 'chip-btn', 'ถาม STEM Copilot');
+      if (host.StemStudyHome?.navigate || host.__stemCopilot) {
+        const askBtn = el('button', 'chip-btn', 'ถาม AI Study Copilot');
         askBtn.type = 'button';
         askBtn.addEventListener('click', () => {
-          dialog.close();
-          host.__stemCopilot.setContext(q.stem_chapter_id ? { chapter_id: q.stem_chapter_id } : {}, q.title || 'โจทย์คณิตศาสตร์');
-          host.__stemCopilot.open();
-          const cinp = document.getElementById('copilot-input');
-          if (cinp) cinp.value = `ช่วยอธิบายแนวคิดและจุดสำคัญของโจทย์ข้อนี้ทีละขั้น:\n${(q.content || '').slice(0, 600)}`;
+          const promptText = `ช่วยอธิบายแนวคิดและจุดสำคัญของโจทย์ข้อนี้ทีละขั้น:\n${(q.content || '').slice(0, 600)}`;
+          if (host.StemStudyHome?.navigate) {
+            closeRunner();
+            host.StemStudyHome.navigate('chat', q.stem_chapter_id ? { chapter_id: q.stem_chapter_id } : {}, { prompt: promptText, question_id: String(q.id) });
+          } else {
+            closeRunner();
+            host.__stemCopilot.setContext(q.stem_chapter_id ? { chapter_id: q.stem_chapter_id } : {}, q.title || 'โจทย์คณิตศาสตร์');
+            host.__stemCopilot.open();
+            const cinp = document.getElementById('copilot-input');
+            if (cinp) cinp.value = promptText;
+          }
         });
         btnRow.append(askBtn);
       }
@@ -2120,6 +2192,7 @@
             }));
             results.set(q.id, toRunnerGradeResult(q, res));
             paintQuestionFeedback(q, results.get(q.id));
+            host.dispatchEvent(new CustomEvent('3pstem:stats-changed', { detail: { source: 'focus-runner' } }));
             onDone?.();
           } else {
             const res = await api(`/questions/${q.id}/self-grade`, requestOptions('POST', { verdict: 'reveal_only', time_spent_sec: tSec }));
@@ -2140,10 +2213,12 @@
           }));
           results.set(q.id, toRunnerGradeResult(q, res));
           paintQuestionFeedback(q, results.get(q.id));
+          host.dispatchEvent(new CustomEvent('3pstem:stats-changed', { detail: { source: 'focus-runner' } }));
           onDone?.();
         }
         renderPalette();
         syncBottomActions();
+        persistSession();
       } catch (err) {
         w.feedbackBox.hidden = false;
         w.feedbackBox.replaceChildren(el('p', 'field-error', message ? message(err) : err.message));
@@ -2172,6 +2247,8 @@
       paintQuestionFeedback(q, results.get(q.id));
       renderPalette();
       syncBottomActions();
+      persistSession();
+      host.dispatchEvent(new CustomEvent('3pstem:stats-changed', { detail: { source: 'focus-runner' } }));
       onDone?.();
     }
 
@@ -2277,7 +2354,9 @@
         }
 
         finished = true;
+        savePracticeSession(null);
         clearInterval(timerId);
+        host.dispatchEvent(new CustomEvent('3pstem:stats-changed', { detail: { source: 'focus-runner-exam' } }));
         onDone?.();
         renderSummary();
       } catch (err) {
@@ -2338,23 +2417,30 @@
         const retryWrong = el('button', 'primary', `ทบทวนเฉพาะข้อที่พลาด (${wrongQs.length} ข้อ)`);
         retryWrong.type = 'button';
         retryWrong.addEventListener('click', () => {
-          dialog.close();
-          launchSet({
-            set: { ...set, title: `ซ่อมจุดพลาด · ${set.title || ''}`, runner_mode: 'practice' },
-            questions: wrongQs, api, requestOptions, message, onDone, onNextSet, openPrompt, openImport
-          });
+          closeRunner({ clearSaved: true });
+          if (host.__launchStemPracticeSet) {
+            host.__launchStemPracticeSet({
+              set: { ...set, title: `ซ่อมจุดพลาด · ${set.title || ''}`, runner_mode: 'practice' },
+              questions: wrongQs
+            });
+          } else {
+            launchSet({
+              set: { ...set, title: `ซ่อมจุดพลาด · ${set.title || ''}`, runner_mode: 'practice' },
+              questions: wrongQs, api, requestOptions, message, onDone, onNextSet, openPrompt, openImport
+            });
+          }
         });
         ctaRow.append(retryWrong);
       }
       if (onNextSet) {
         const nextSetBtn = el('button', '', `ทำชุดถัดไป (${questions.length} ข้อใหม่)`);
         nextSetBtn.type = 'button';
-        nextSetBtn.addEventListener('click', () => { dialog.close(); onNextSet(questions.map(q => q.id)); });
+        nextSetBtn.addEventListener('click', () => { closeRunner({ clearSaved: true }); onNextSet(questions.map(q => q.id)); });
         ctaRow.append(nextSetBtn);
       }
       const closeBtn = el('button', 'btn-quiet', 'กลับหน้าคลังข้อสอบ');
       closeBtn.type = 'button';
-      closeBtn.addEventListener('click', () => dialog.close());
+      closeBtn.addEventListener('click', () => closeRunner({ clearSaved: true }));
       ctaRow.append(closeBtn);
       hero.append(ctaRow);
 
@@ -2525,6 +2611,7 @@
 
       renderPalette();
       syncBottomActions();
+      persistSession();
       stageScroll.scrollTop = 0;
     }
 
@@ -2562,7 +2649,7 @@
       if (!finished && (answers.size > 0 || results.size > 0)) {
         if (!window.confirm('ต้องการออกจากหน้าทำข้อสอบชุดนี้หรือไม่?')) return;
       }
-      dialog.close();
+      closeRunner({ clearSaved: true });
     });
 
     prevBtn.addEventListener('click', () => { if (idx > 0) { idx -= 1; renderActive(); } });
@@ -2645,6 +2732,7 @@
     }, 1000);
 
     renderActive();
+    return { dispose: cleanup, close: closeRunner };
   }
 
   async function renderSetsHub(container, opts) {
@@ -2793,11 +2881,19 @@
           return;
         }
         statusMsg.textContent = '';
-        launchSet({
-          set: res.set, questions: res.questions, api, requestOptions, message,
-          onDone: onRefresh, onNextSet: prevIds => launchFromPayload({ ...payload, exclude_ids: prevIds }),
-          openPrompt, openImport
-        });
+        if (host.__launchStemPracticeSet) {
+          host.__launchStemPracticeSet({
+            set: res.set,
+            questions: res.questions,
+            onNextSet: prevIds => launchFromPayload({ ...payload, exclude_ids: prevIds })
+          });
+        } else {
+          launchSet({
+            set: res.set, questions: res.questions, api, requestOptions, message,
+            onDone: onRefresh, onNextSet: prevIds => launchFromPayload({ ...payload, exclude_ids: prevIds }),
+            openPrompt, openImport
+          });
+        }
       } catch (err) {
         statusMsg.textContent = message ? message(err) : err.message;
       }
@@ -3021,6 +3117,8 @@
 
   host.StemFocusRunner = { launchSet, renderSetsHub, questionFormat };
   Object.assign(host.StemFocusRunner, {
+    loadPracticeSession,
+    savePracticeSession,
     figureUrl,
     needsReview,
     toRunnerGradeResult,

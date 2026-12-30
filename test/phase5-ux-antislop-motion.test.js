@@ -69,8 +69,8 @@ test('Test 5-2 (3PSTEM): Anti-Slop Design System, Offline Fonts, Zero-Emoji/CDN/
       assert.doesNotMatch(src, /<script(?![^>]*\bsrc=)[^>]*>/i, 'Zero inline <script> in index.html');
       assert.doesNotMatch(src, /\son[a-z]+\s*=/i, 'Zero inline on*= handlers in index.html');
       assert.doesNotMatch(src, /Plus Jakarta Sans/i, 'index.html must not load Plus Jakarta Sans');
-      assert.match(src, /\/js\/motion-ux\.js\?v=phase5[12]?/, 'index.html must load /js/motion-ux.js?v=phase5, phase51, or phase52');
-      assert.match(src, /\/app\.css\?v=phase5[12]?/, 'index.html must bump app.css to ?v=phase5, phase51, or phase52');
+      assert.match(src, /\/js\/motion-ux\.js\?v=phase(?:5[123]?|6)/, 'index.html must load /js/motion-ux.js?v=phase5+');
+      assert.match(src, /\/app\.css\?v=phase(?:5[123]?|6)/, 'index.html must bump app.css to ?v=phase5+');
     }
   }
 

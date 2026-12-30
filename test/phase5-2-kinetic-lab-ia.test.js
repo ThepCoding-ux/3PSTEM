@@ -101,16 +101,16 @@ test('Test 5.2-1 (3PSTEM): First-Class /study, /lab, /bank routes (including tra
     assert.equal(sRes.headers.get('cross-origin-resource-policy'), 'cross-origin');
   }
 
-  // index.html structure: 4 main nav pillars + crystallization, root-relative paths, ?v=phase52, Command Palette trigger
+  // index.html structure: Phase 6 7-link nav (6 main pillars + crystallization), root-relative paths, ?v=phase52+, Command Palette trigger
   const html = fs.readFileSync(path.join(ROOT, 'public/index.html'), 'utf8');
   const nav = html.match(/<nav id="sections"[^>]*>([\s\S]*?)<\/nav>/)[1];
   const links = Array.from(nav.matchAll(/<a\b[^>]*href="([^"]+)"[^>]*>/g), m => m[1]);
-  assert.deepEqual(links, ['/', '/study', '/lab', '/bank', 'https://mock.tpwork.site/crystallization']);
+  assert.deepEqual(links, ['/', '/chat', '/dashboard', '/study', '/lab', '/bank', 'https://mock.tpwork.site/crystallization']);
   assert.ok(html.includes('id="cmd-palette-trigger"'), 'index.html must include topbar Command Palette trigger');
-  assert.ok(html.includes('/css/motion.css?v=phase52'), 'index.html must load /css/motion.css?v=phase52');
-  assert.ok(html.includes('/js/command-palette.js?v=phase52'), 'index.html must load /js/command-palette.js?v=phase52');
-  assert.match(html, /\/app\.css\?v=phase5[23]/, 'index.html must bump app.css to ?v=phase52+');
-  assert.match(html, /\/js\/motion-ux\.js\?v=phase5[23]/, 'index.html must bump motion-ux.js to ?v=phase52+');
+  assert.match(html, /\/css\/motion\.css\?v=phase(?:5[23]|6)/, 'index.html must load /css/motion.css?v=phase52+');
+  assert.match(html, /\/js\/command-palette\.js\?v=phase(?:5[23]|6)/, 'index.html must load /js/command-palette.js?v=phase52+');
+  assert.match(html, /\/app\.css\?v=phase(?:5[23]|6)/, 'index.html must bump app.css to ?v=phase52+');
+  assert.match(html, /\/js\/motion-ux\.js\?v=phase(?:5[23]|6)/, 'index.html must bump motion-ux.js to ?v=phase52+');
 
   // Verify every stylesheet/script src in index.html is either root-relative '/' or https://tpwork.site
   for (const m of html.matchAll(/(?:href|src)="([^"]+)"/g)) {

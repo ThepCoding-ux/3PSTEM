@@ -117,14 +117,14 @@ test('Test 5.1-2 (3PSTEM): 12-Col Bento Grid, Exam Pack Formatter, Floating Glas
   const homeSrc = fs.readFileSync(path.join(ROOT, 'public/js/study-home.js'), 'utf8');
   const motionSrc = fs.readFileSync(path.join(ROOT, 'public/js/motion-ux.js'), 'utf8');
 
-  // Cache-bust ?v=phase51..53 & zero external CDN/emoji/inline
+  // Cache-bust ?v=phase51..6 & zero external CDN/emoji/inline
   for (const assetRx of [
-    /\/app\.css\?v=phase5[123]/,
-    /\/js\/motion-ux\.js\?v=phase5[123]/,
-    /\/js\/study-home\.js\?v=phase5[123]/,
-    /\/js\/focus-runner\.js\?v=phase5[123]/,
-    /\/js\/flagship-tools\.js\?v=phase5[123]/,
-    /\/app\.js\?v=phase5[123]/
+    /\/app\.css\?v=phase(?:5[123]|6)/,
+    /\/js\/motion-ux\.js\?v=phase(?:5[123]|6)/,
+    /\/js\/study-home\.js\?v=phase(?:5[123]|6)/,
+    /\/js\/focus-runner\.js\?v=phase(?:5[123]|6)/,
+    /\/js\/flagship-tools\.js\?v=phase(?:5[123]|6)/,
+    /\/app\.js\?v=phase(?:5[123]|6)/
   ]) {
     assert.match(html, assetRx, `index.html missing ${assetRx}`);
   }
@@ -156,7 +156,7 @@ test('Test 5.1-2 (3PSTEM): 12-Col Bento Grid, Exam Pack Formatter, Floating Glas
 
   // Safe keyboard shortcuts in study-home.js (Guardrail b)
   assert.match(homeSrc, /formatExamPackTitle/, 'study-home.js must implement formatExamPackTitle');
-  assert.match(homeSrc, /bento-quick-grid/, 'study-home.js must render 2x2 Quick Launch Tiles');
+  assert.match(homeSrc, /hero-quick-cards|bento-quick-grid/, 'study-home.js must render Quick Launch Cards/Tiles');
   assert.match(homeSrc, /INPUT|TEXTAREA|SELECT/, 'keyboard shortcut must skip form inputs');
   assert.match(homeSrc, /dialog\[open\]/, 'keyboard shortcut must skip when modal/Focus Runner dialog is open');
 

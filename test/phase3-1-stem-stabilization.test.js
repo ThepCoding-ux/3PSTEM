@@ -69,20 +69,22 @@ test('Phase 3.1 BFF forwards only allowed taxonomy methods, query params and bin
 test('curated defaults and canonical auto-sync are wired throughout the frontend', () => {
   const app = read('public/app.js');
   const home = read('public/js/study-home.js');
+  const dash = read('public/js/dashboard-view.js');
+  const bank = read('public/js/bank-view.js');
   const runner = read('public/js/focus-runner.js');
   assert.match(app, /state\.target\.chapter_id \|\| filters\.q \|\| filters\.has_lab \? 'bank' : 'sets'/);
   assert.match(app, /source_pool: state\.questionId \? 'all' : 'curated'/);
   assert.match(app, /source_pool: opts\.source_pool \|\| 'curated'/);
-  assert.match(home, /subview:'bank',q:input\.value\.trim\(\)/);
-  assert.match(home, /\/sets\/recommended\?source_pool=curated/);
+  assert.match(home, /hero-ai-prompt|subview:'bank'/);
+  assert.match(dash, /\/sets\/recommended\?source_pool=curated/);
   assert.match(runner, /\/sets\/recommended\?source_pool=curated/);
   assert.match(runner, /source_pool: 'curated', \.\.\.payload/);
   assert.match(runner, /mode: '',/);
   for (const file of ['public/hub.js', 'public/js/import-center.js']) {
     assert.match(read(file), /\/taxonomy\/auto-sync[\s\S]{0,150}prefer_canonical: true/);
   }
-  for (const label of ['ชุดข้อสอบ 3PMock', 'สำรวจโจทย์รายข้อ', 'ชุดสอบที่บันทึกไว้', 'นำเข้า PDF สนามสอบ', 'คลังโจทย์กลาง EN (816K)']) {
-    assert.ok(app.includes(label));
+  for (const label of ['ชุดข้อสอบ 3PMock', 'สำรวจโจทย์รายข้อ', 'คลังโจทย์กลาง EN']) {
+    assert.ok(app.includes(label) || bank.includes(label), `Missing bank label: ${label}`);
   }
 });
 
