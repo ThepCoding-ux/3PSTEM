@@ -11,7 +11,7 @@
 
   function mountShell(container, { activeSubView = 'sets', api, onSelectSubView } = {}) {
     const header = el('section', 'bank-live-header');
-    const kpiGrid = el('div', 'kpi-grid bank-kpi-grid');
+    const kpiGrid = el('div', 'bank-kpi-strip bank-kpi-grid');
 
     const kpiDefs = [
       ['bank_total', 'คลังโจทย์ฝึก (Promoted)'],
@@ -21,10 +21,10 @@
     ];
     const kpiNodes = {};
     for (const [key, label] of kpiDefs) {
-      const card = el('article', 'hub-kpi bank-kpi-card');
-      card.append(el('h3', '', label));
+      const card = el('article', 'bank-kpi bank-kpi-card');
+      card.append(el('span', 'bank-kpi-label', label));
       // Guardrail (d): wait for live API count, NEVER flash hardcoded placeholder numbers
-      const val = el('strong', 'tabular-num', '—');
+      const val = el('strong', 'bank-kpi-value tabular-num', '—');
       val.dataset.bankKpi = key;
       card.append(val);
       kpiGrid.append(card);
@@ -52,7 +52,8 @@
     }
 
     header.append(kpiGrid, tabs);
-    container.append(header);
+    const subHost = el('div', 'bank-sub-host');
+    container.append(header, subHost);
     host.StemMotionUX?.bindSlidingIndicator?.(tabs, 'button');
 
     async function refreshStats() {
@@ -90,7 +91,7 @@
     host.addEventListener('3pstem:lab-queue-changed', onChange);
     refreshStats();
 
-    return { header, refreshStats };
+    return { header, subHost, refreshStats };
   }
 
   host.StemBankView = { mountShell };

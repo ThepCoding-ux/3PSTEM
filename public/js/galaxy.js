@@ -145,7 +145,8 @@
           questions: Number(subj.questions || 0),
           solved: Number(subj.solved || 0),
           freehand: Number(subj.freehand || 0),
-          diagrams: Number(subj.diagrams || 0),
+          diagrams: Number(subj.total_labs ?? subj.ready_labs ?? subj.diagrams ?? 0),
+          total_labs: Number(subj.total_labs ?? subj.ready_labs ?? subj.diagrams ?? 0),
           errors: Number(subj.errors || 0),
           notes: subj.notes ?? null,
           uncategorized: Number(subj.uncategorized || 0),
@@ -175,7 +176,8 @@
             questions: Number(ch.questions || 0),
             solved: Number(ch.solved || 0),
             freehand: Number(ch.freehand || 0),
-            diagrams: Number(ch.diagrams || 0),
+            diagrams: Number(ch.total_labs ?? ch.ready_labs ?? ch.diagrams ?? 0),
+            total_labs: Number(ch.total_labs ?? ch.ready_labs ?? ch.diagrams ?? 0),
             lab_queued: Number(ch.lab_queued || 0),
             errors: Number(ch.errors || 0),
             notes: ch.notes ?? null,
@@ -280,18 +282,21 @@
         }
       }
 
-      // Compute wide, uncrowded 4-column Neural Network coordinates
+      // Compute wide, uncrowded 4-column Neural Network coordinates (subject column gets generous vertical spacing)
       const colSubjects = subjects.map(s => nodeMap.get(s.id)).filter(Boolean);
       const externalPacks = [...collectionNodes, ...contestNodes].slice(0, 16);
+      const chapterStepY = flatChapters.length > 16 ? 48 : (flatChapters.length > 10 ? 58 : 78);
+      const chapterSpanY = Math.max(360, (flatChapters.length - 1) * chapterStepY);
+      const subjectStepY = Math.max(136, Math.min(200, Math.round(chapterSpanY / Math.max(1, colSubjects.length))));
       const cols = [
-        { x: -500, list: colSubjects },
+        { x: -500, list: colSubjects, isSubjects: true },
         { x: -170, list: flatChapters },
         { x: 170, list: showSubtopics ? flatTopics.slice(0, 20) : externalPacks },
         ...(showSubtopics && externalPacks.length ? [{ x: 500, list: externalPacks }] : [])
       ];
       cols.forEach(col => {
         const len = col.list.length;
-        const stepY = len > 16 ? 48 : (len > 10 ? 58 : 78);
+        const stepY = col.isSubjects ? subjectStepY : (len > 16 ? 48 : (len > 10 ? 58 : 78));
         const startY = -((len - 1) * stepY) / 2;
         col.list.forEach((n, idx) => {
           n.nx = col.x;

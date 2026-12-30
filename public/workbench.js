@@ -130,6 +130,7 @@ setupSidebar();
 // =========================================================================
 async function engineBadge() {
   engineInfo = await api('/ai');
+  window.engineInfo = engineInfo;
   const { used, monthly_cap } = engineInfo.budget;
   $('ai-settings').innerHTML = `${iconSvg('cpu', 15)}<span>AI Engine · ฿${price(used)} / ฿${price(monthly_cap)}</span>`;
   return engineInfo;
