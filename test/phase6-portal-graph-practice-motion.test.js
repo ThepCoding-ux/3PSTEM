@@ -101,7 +101,7 @@ test('Test 6-2 (3PSTEM): ScreensDesign Hero (-> /chat), 7-link Responsive Topbar
   const links = Array.from(nav.matchAll(/<a\b[^>]*href="([^"]+)"[^>]*>/g), m => m[1]);
   assert.deepEqual(links, ['/', '/chat', '/dashboard', '/study', '/lab', '/bank', 'https://mock.tpwork.site/crystallization']);
 
-  // Cache-bust ?v=phase6 and new modules loaded
+  // Cache-bust ?v=phase6+ and new modules loaded
   for (const asset of [
     '/app.css?v=phase6',
     '/css/motion.css?v=phase6',
@@ -112,7 +112,7 @@ test('Test 6-2 (3PSTEM): ScreensDesign Hero (-> /chat), 7-link Responsive Topbar
     '/js/focus-runner.js?v=phase6',
     '/app.js?v=phase6'
   ]) {
-    assert.ok(html.includes(asset), `index.html must load ${asset}`);
+    assert.ok(html.includes(asset), `index.html must load ${asset}+`);
   }
 
   // Hero ScreensDesign: floating SVG squircles, central AI prompt -> /chat, Mission Pills, 3 Quick Cards, ZERO hardcoded stats

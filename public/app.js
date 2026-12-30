@@ -870,7 +870,8 @@ function displayGlobalLab(container, signal) {
     window.StemResourceStudio.mount(registryHost, {
       title: 'คลัง 3D, โมเลกุล, เครื่องมือโต้ตอบ & Notion',
       subject_id: state.target.subject_id || '',
-      includeBuiltins: true
+      includeBuiltins: true,
+      isAdmin: (typeof engineInfo !== 'undefined' && engineInfo) ? Boolean(engineInfo.is_admin) : (window.engineInfo ? Boolean(window.engineInfo.is_admin) : undefined)
     });
   }
 
@@ -1081,6 +1082,7 @@ async function reload() {
 
   const isOverview = state.tab === 'overview';
   document.body.classList.toggle('is-overview', isOverview);
+  document.body.classList.toggle('is-dashboard-page', state.tab === 'dashboard');
   document.body.classList.toggle('is-practice-page', state.tab === 'practice');
   document.body.classList.toggle('is-chat-page', state.tab === 'chat');
   dashboard.hidden = true;
@@ -1119,7 +1121,8 @@ async function reload() {
         onOpenCopilot: (target, label) => window.StemStudyHome.navigate('chat', target || {}, label ? { prompt: `ช่วยสรุปและติวบท ${label}` } : {}),
         onOpenCandidates: subjId => choose(subjId ? { subject_id: subjId } : {}, { subview: 'bank' }, 'questions'),
         onTaxonomyUpdate: applyTaxonomyUpdate,
-        onStartPractice: opts => startQuickPractice(opts)
+        onStartPractice: opts => startQuickPractice(opts),
+        onNavigate: (view, target, filters) => window.StemStudyHome.navigate(view, target, filters)
       });
     } else if (state.tab === 'practice' && window.StemFocusRunner) {
       let payload = pendingPracticePayload;
@@ -1250,7 +1253,7 @@ async function reload() {
           activeSubView: state.questionSubView,
           onSelectSubView: view => window.StemStudyHome.navigate('questions', {}, { subview: view })
         });
-        bankHost = mounted.subHost;
+        bankHost = mounted?.subHost || content;
       } else {
         const tabs = node('nav', '', 'lab-switcher-bar');
         tabs.setAttribute('aria-label', 'มุมมองคลังโจทย์');

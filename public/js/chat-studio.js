@@ -331,8 +331,10 @@
           return;
         }
         for (const th of items) {
-          const b = el('button', 'chat-thread-btn', th.title || 'แชท STEM');
+          const titleTxt = th.title || 'แชท STEM';
+          const b = el('button', 'chat-thread-btn', titleTxt);
           b.type = 'button';
+          b.title = titleTxt;
           b.setAttribute('aria-pressed', String(th.id === activeThreadId));
           b.addEventListener('click', async () => {
             activeThreadId = th.id;

@@ -110,9 +110,13 @@
 
       const head = el('div', '', 'tools ai-studio-preview-head');
       head.append(el('h4', 'Live Split Preview: ' + (candidate.title || 'Dual-Mode Lab')));
+      let saving = false;
       const saveBtn = makeBtn('ยืนยันและบันทึกเข้าคลัง', async btn => {
+        if (saving) return;
+        saving = true;
         btn.disabled = true;
         status.textContent = 'กำลังบันทึก...';
+        let savedOk = false;
         try {
           const ctx = readContext();
           if (ctx.scope === 'chapter' && !ctx.chapter_id) {
@@ -170,13 +174,17 @@
               detail: { chapter_id: ctx.chapter_id, scope: ctx.scope, status: 'chapter_lab', resource: saved?.resource }
             }));
           }
+          savedOk = true;
           host.StemStudyHome?.toast?.(ctx.scope === 'chapter' ? 'บันทึกแล็บประจำบทเรียบร้อยแล้ว' : 'บันทึก Dual-Mode Lab เรียบร้อยแล้ว');
           onSaved(saved);
           dialog.close();
         } catch (err) {
           status.textContent = host.message ? host.message(err) : String(err?.message || err);
         } finally {
-          btn.disabled = false;
+          if (!savedOk) {
+            saving = false;
+            btn.disabled = false;
+          }
         }
       }, 'primary');
       head.append(saveBtn);

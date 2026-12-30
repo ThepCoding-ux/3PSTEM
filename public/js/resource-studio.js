@@ -226,6 +226,22 @@
   function launchResourceViewer(item, stageHost) {
     releaseActiveStage();
     let spec;
+    if (item.resource_kind === '2d_problem_lab' && host.StemDualLabViewer?.mount) {
+      const hasSol = Boolean(item.solution_spec && typeof item.solution_spec === 'object' && Object.keys(item.solution_spec).length > 0);
+      const inst = host.StemDualLabViewer.mount(stageHost, {
+        ...item,
+        solution_unlocked: true,
+        has_solution_lab: hasSol
+      }, { showLockBanner: false });
+      if (inst) {
+        acquireActiveStage(() => {
+          inst.dispose?.();
+          stageHost.replaceChildren();
+        });
+      }
+      stageHost.scrollIntoView?.({ behavior: 'smooth', block: 'nearest' });
+      return inst;
+    }
     if (item.resource_kind === 'zoomable_chart') {
       const inst = host.StemZoomableChart?.mount?.(stageHost, item);
       if (inst) {
@@ -338,13 +354,16 @@
     async function load() {
       status.textContent = 'กำลังโหลด Resource...';
       try {
-        const [facets, listRes, prefsRes] = await Promise.all([
+        const needAiInfo = opts.isAdmin == null && !host.engineInfo;
+        const [facets, listRes, prefsRes, aiInfo] = await Promise.all([
           host.api('/registry/facets'),
           host.api('/registry?' + new URLSearchParams(Object.entries(filter).filter(([, v]) => v)).toString()),
-          host.api('/registry/preferences').catch(() => ({ hidden_builtin_ids: [] }))
+          host.api('/registry/preferences').catch(() => ({ hidden_builtin_ids: [] })),
+          needAiInfo ? host.api('/ai').catch(() => null) : Promise.resolve(null)
         ]);
+        if (aiInfo && !host.engineInfo) host.engineInfo = aiInfo;
         const hiddenIds = new Set(Array.isArray(prefsRes?.hidden_builtin_ids) ? prefsRes.hidden_builtin_ids : []);
-        const isAdmin = Boolean(host.engineInfo?.is_admin);
+        const isAdmin = Boolean(opts.isAdmin ?? host.engineInfo?.is_admin ?? aiInfo?.is_admin);
         const hideBuiltin = async builtinId => {
           const next = [...new Set([...hiddenIds, builtinId])];
           await host.api('/registry/preferences', host.requestOptions('PUT', { hidden_builtin_ids: next }));
@@ -429,7 +448,13 @@
         }
 
         const isCrossDisciplinary = new Set(['social', 'economics', 'geography', 'astronomy', 'english']).has(filter.subject_id);
-        const items = isCrossDisciplinary ? [] : (listRes.items || []);
+        const rawItems = isCrossDisciplinary ? [] : (listRes.items || []);
+        const seenItemIds = new Set();
+        const items = rawItems.filter(it => {
+          if (!it || seenItemIds.has(it.id)) return false;
+          seenItemIds.add(it.id);
+          return true;
+        });
         const builtins = allBuiltins3d.filter(t =>
           (!filter.subject_id || t.subject_id === filter.subject_id) &&
           (!filter.chapter_id || t.chapter_id === filter.chapter_id) &&
@@ -593,7 +618,33 @@
           }
 
           const actions = makeEl('div', '', 'tools resource-card-actions');
-          if (item.resource_kind === 'zoomable_chart' && item.asset_path) {
+          if (item.resource_kind === '2d_problem_lab') {
+            actions.append(
+              makeBtn('เปิดเล่น Lab', () => launchResourceViewer(item, stageWrap), 'primary'),
+              makeBtn('เต็มจอ', () => {
+                releaseActiveStage();
+                const hasSol = Boolean(item.solution_spec && typeof item.solution_spec === 'object' && Object.keys(item.solution_spec).length > 0);
+                if (host.StemMotionUX?.expandLabSpecimen && host.StemDualLabViewer?.mount) {
+                  let mounted = null;
+                  host.StemMotionUX.expandLabSpecimen({
+                    sourceEl: card,
+                    title: item.title || '2D Problem Lab',
+                    subtitle: 'Dual-Mode Lab · Workbench & Solution',
+                    mountContent: mountHost => {
+                      mounted = host.StemDualLabViewer.mount(mountHost, { ...item, solution_unlocked: true, has_solution_lab: hasSol }, { showLockBanner: false });
+                      return mounted;
+                    },
+                    onDispose: () => {
+                      try { mounted?.dispose?.(); } catch {}
+                      mounted = null;
+                    }
+                  });
+                } else {
+                  launchResourceViewer(item, stageWrap);
+                }
+              })
+            );
+          } else if (item.resource_kind === 'zoomable_chart' && item.asset_path) {
             actions.append(
               makeBtn('เปิดดูแผนผัง', () => launchResourceViewer(item, stageWrap), 'primary'),
               makeBtn('เต็มจอ', () => host.StemZoomableChart?.openFullscreen?.(item))
@@ -638,6 +689,25 @@
                 host.StemStudyHome?.navigate?.('questions', { subject_id: boundSubj || '', chapter_id: boundChap });
               }
             }));
+          }
+          if (isAdmin) {
+            actions.append(makeBtn('ลบ', async () => {
+              if (!window.confirm(`ต้องการลบ "${item.title}" ออกจากคลังหรือไม่?`)) return;
+              try {
+                await host.api('/registry/' + encodeURIComponent(item.id), {
+                  method: 'DELETE',
+                  headers: { 'content-type': 'application/json' }
+                });
+                host.StemStudyHome?.toast?.('ลบ Lab / Resource เรียบร้อยแล้ว');
+                if (typeof host.dispatchEvent === 'function' && typeof CustomEvent === 'function') {
+                  host.dispatchEvent(new CustomEvent('3pstem:lab-queue-changed', { detail: { deleted_id: item.id } }));
+                  host.dispatchEvent(new CustomEvent('3pstem:stats-changed', { detail: { deleted_id: item.id } }));
+                }
+                await load();
+              } catch (err) {
+                status.textContent = host.message ? host.message(err) : String(err?.message || err);
+              }
+            }, 'btn-quiet is-danger'));
           }
           card.append(actions);
           listWrap.append(card);
