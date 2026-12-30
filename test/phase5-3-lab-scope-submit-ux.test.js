@@ -142,11 +142,11 @@ test('Test 5.3-4 (3PSTEM): AI Lab Studio & Resource Studio scope picker, sticky 
   assert.match(rsJs, /แล็บประจำข้อ/, 'resource-studio.js Add Resource modal must offer แล็บประจำข้อ scope option');
   assert.match(rsJs, /แล็บประจำบท/, 'resource-studio.js Add Resource modal must offer แล็บประจำบท scope option');
 
-  // Cache-bust ?v=phase53 in index.html
-  assert.ok(html.includes('/app.css?v=phase53'), 'index.html must bump app.css to ?v=phase53');
-  assert.ok(html.includes('/js/focus-runner.js?v=phase53'), 'index.html must bump focus-runner.js to ?v=phase53');
-  assert.ok(html.includes('/js/lab-queue.js?v=phase53'), 'index.html must bump lab-queue.js to ?v=phase53');
-  assert.ok(html.includes('/js/ai-lab-studio.js?v=phase53'), 'index.html must bump ai-lab-studio.js to ?v=phase53');
+  // Cache-bust ?v=phase53+ in index.html
+  assert.match(html, /\/app\.css\?v=phase(?:53|6)/, 'index.html must bump app.css to ?v=phase53+');
+  assert.match(html, /\/js\/focus-runner\.js\?v=phase(?:53|6)/, 'index.html must bump focus-runner.js to ?v=phase53+');
+  assert.match(html, /\/js\/lab-queue\.js\?v=phase(?:53|6)/, 'index.html must bump lab-queue.js to ?v=phase53+');
+  assert.match(html, /\/js\/ai-lab-studio\.js\?v=phase(?:53|6)/, 'index.html must bump ai-lab-studio.js to ?v=phase53+');
 
   // BFF allowlist forwards POST /bff/lab-queue/enqueue to upstream 3PMock
   const seen = [];

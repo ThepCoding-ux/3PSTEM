@@ -12,15 +12,28 @@
   const isCream = () => document.documentElement.dataset.theme === 'cream' || isOneClick();
   const isReducedMotion = () => window.matchMedia && window.matchMedia('(prefers-reduced-motion: reduce)').matches;
 
+  const SAFE_URL_PROTOCOLS = new Set(['https:', 'http:', 'obsidian:']);
+  function isSafeExternalUrl(raw) {
+    if (!raw || typeof raw !== 'string') return false;
+    try {
+      const parsed = new URL(raw, window.location?.origin || 'https://stem.tpwork.site');
+      return SAFE_URL_PROTOCOLS.has(parsed.protocol);
+    } catch {
+      return false;
+    }
+  }
+
   function mount(container, {
-    api, requestOptions, message, taxonomy, dashboard, activeTarget,
+    api, requestOptions, message, taxonomy, dashboard, activeTarget, defaultMode = 'planetary',
     onSelectChapter, onSelectCollection, onOpenTab, onOpenCopilot, onOpenCandidates,
     onTaxonomyUpdate, onStartPractice
   }) {
-    let viewMode = 'planetary'; // 'planetary' | 'neural' | 'obsidian'
+    let viewMode = ['planetary', 'neural', 'obsidian'].includes(defaultMode) ? defaultMode : 'planetary';
     let showSubtopics = false;
     let showContests = true;
     let populatedOnly = true;
+    let neuralPulse = true;
+    let subjectFilter = '';
     let searchQuery = '';
     let selectedNodeId = activeTarget?.subtopic_id || activeTarget?.chapter_id || activeTarget?.subject_id || null;
     let hoveredNode = null;
@@ -80,7 +93,12 @@
     }
 
     function computeLayout(data) {
-      const rawSubjects = data.subjects || [];
+      const bktByChapter = data.bkt_by_chapter || {};
+      const bktBySubject = data.bkt_by_subject || {};
+      const rawSubjectsAll = data.subjects || [];
+      const rawSubjects = subjectFilter
+        ? rawSubjectsAll.filter(s => s.id === subjectFilter)
+        : rawSubjectsAll;
       const hasAnyPopulated = rawSubjects.some(s =>
         (s.questions || 0) > 0 || (s.notes || 0) > 0 || (s.diagrams || 0) > 0 ||
         (s.chapters || []).some(c => (c.questions || 0) > 0 || (c.notes || 0) > 0 || (c.diagrams || 0) > 0 || (c.errors || 0) > 0)
@@ -132,6 +150,7 @@
           notes: subj.notes ?? null,
           uncategorized: Number(subj.uncategorized || 0),
           chapterCount: (subj.chapters || []).length,
+          bkt_mastery: Number(bktBySubject[subj.id]?.p_know ?? subj.bkt_mastery ?? 0),
           px: sx, py: sy, nx: 0, ny: 0, ox: sx, oy: sy,
           r: 22,
           chapters: subj.chapters || []
@@ -145,6 +164,7 @@
           const cDist = 114 + (cIdx % 2) * 46;
           const cx = sx + Math.cos(cAngle) * cDist;
           const cy = sy + Math.sin(cAngle) * cDist;
+          const bktInfo = bktByChapter[ch.id] || null;
           const cNode = addNode({
             kind: 'chapter',
             id: ch.id,
@@ -159,6 +179,8 @@
             lab_queued: Number(ch.lab_queued || 0),
             errors: Number(ch.errors || 0),
             notes: ch.notes ?? null,
+            bkt_mastery: bktInfo ? Number(bktInfo.p_know || 0) : Number(ch.bkt_mastery || 0),
+            bkt_attempts: bktInfo ? Number(bktInfo.attempts || 0) : 0,
             px: cx, py: cy, nx: 0, ny: 0, ox: cx * 1.06, oy: cy * 1.06,
             r: 10 + Math.min(7, Math.floor(Math.log10(Math.max(1, Number(ch.questions || 0) + 1)) * 2.3)),
             subtopics: ch.subtopics || []
@@ -376,11 +398,15 @@
       model = computeLayout(graphData);
       resetFit();
     });
+    const pulseToggleBtn = mkHudBtn('', 'Neural Pulse', neuralPulse, () => {
+      neuralPulse = !neuralPulse;
+      pulseToggleBtn.setAttribute('aria-pressed', String(neuralPulse));
+    });
     const syncBtn = mkHudBtn('', 'ซิงก์สด', null, () => refreshLiveGraph(true));
     const zoomInBtn = mkHudBtn('plus', 'ขยาย', null, () => { cam.targetScale = Math.min(2.6, cam.targetScale * 1.25); });
     const fitAllBtn = mkHudBtn('rotateCcw', 'Fit All', null, () => resetFit());
 
-    hudActions.append(popToggleBtn, subToggleBtn, contestToggleBtn, syncBtn, zoomInBtn, fitAllBtn);
+    hudActions.append(pulseToggleBtn, popToggleBtn, subToggleBtn, contestToggleBtn, syncBtn, zoomInBtn, fitAllBtn);
     hud.append(modeGroup, searchInput, hudActions);
 
     const tooltip = document.createElement('div');
@@ -394,14 +420,40 @@
     const navStrip = document.createElement('div');
     navStrip.className = 'galaxy-quick-strip';
     function paintQuickStrip() {
-      navStrip.replaceChildren(...model.subjectNodes.map(s => {
+      const allBtn = document.createElement('button');
+      allBtn.type = 'button';
+      allBtn.className = 'chip-btn';
+      allBtn.textContent = 'ทุกวิชา';
+      allBtn.setAttribute('aria-pressed', String(subjectFilter === ''));
+      allBtn.addEventListener('click', () => {
+        subjectFilter = '';
+        model = computeLayout(graphData);
+        paintQuickStrip();
+        resetFit();
+      });
+      const subjList = graphData?.subjects || [];
+      const btns = subjList.map(s => {
         const btn = document.createElement('button');
         btn.type = 'button';
         btn.className = 'chip-btn';
-        btn.innerHTML = `<span class="dot-inline" style="background:${esc(s.color)}"></span><span>${esc(s.label)}</span>`;
-        btn.addEventListener('click', () => focusNode(s));
+        btn.setAttribute('aria-pressed', String(subjectFilter === s.id));
+        const dot = document.createElement('span');
+        dot.className = 'dot-inline';
+        dot.style.background = s.color || COLORS[s.id] || '#2dd4bf';
+        const lbl = document.createElement('span');
+        lbl.textContent = s.name_th || s.id;
+        btn.append(dot, lbl);
+        btn.addEventListener('click', () => {
+          subjectFilter = subjectFilter === s.id ? '' : s.id;
+          model = computeLayout(graphData);
+          paintQuickStrip();
+          const targetNode = model.nodeMap.get(s.id);
+          if (subjectFilter && targetNode) focusNode(targetNode);
+          else resetFit();
+        });
         return btn;
-      }));
+      });
+      navStrip.replaceChildren(allBtn, ...btns);
     }
     paintQuickStrip();
 
@@ -531,15 +583,16 @@
         badge.innerHTML = `<span class="dot-inline" style="background:${esc(sel.color)}"></span><span>${esc(sel.sublabel)}</span>`;
         const h3 = document.createElement('h3'); h3.textContent = sel.label;
 
+        const bktPct = Math.round((Number(sel.bkt_mastery || 0)) * 100);
         const stats = document.createElement('dl');
         stats.className = 'telemetry-grid';
         for (const [k, v] of [
+          ['BKT Mastery', sel.bkt_attempts ? `${bktPct}%` : '—'],
           ['โจทย์', sel.questions.toLocaleString('th-TH')],
           ['ผ่านแล้ว', sel.solved.toLocaleString('th-TH')],
-          ['วิธีทำ/พิสูจน์', sel.freehand.toLocaleString('th-TH')],
           ['Lab เฉพาะข้อ', sel.diagrams.toLocaleString('th-TH')],
           ['Error ค้าง', sel.errors.toLocaleString('th-TH')],
-          ['ตำรา', sel.notes == null ? '—' : sel.notes.toLocaleString('th-TH')]
+          ['โน้ต/ตำรา', sel.notes == null ? '—' : sel.notes.toLocaleString('th-TH')]
         ]) {
           const box = document.createElement('div'); box.className = 'telemetry-cell';
           const dt = document.createElement('dt'); dt.textContent = k;
@@ -552,8 +605,10 @@
         if (onStartPractice && sel.questions > 0) {
           const focusBtn = document.createElement('button');
           focusBtn.type = 'button'; focusBtn.className = 'primary';
-          focusBtn.innerHTML = `${icon('play', 15)}<span>ฝึกทำทีละข้อ (10 ข้อ)</span>`;
-          focusBtn.addEventListener('click', () => onStartPractice({ chapter_id: sel.id, title: `ฝึกทำ · ${sel.label}` }));
+          const lbl = document.createElement('span');
+          lbl.textContent = 'เริ่มฝึกบทนี้ใน /practice';
+          focusBtn.append(lbl);
+          focusBtn.addEventListener('click', () => onStartPractice({ chapter_id: sel.id, subject_id: sel.subjectId, title: `ฝึกทำ · ${sel.label}` }));
           ctas.append(focusBtn);
         }
         const notesBtn = document.createElement('button');
@@ -598,6 +653,68 @@
 
         const relLinks = model.synapses.filter(s => s.source_node === sel.id || s.target_node === sel.id);
         inspector.append(badge, h3, stats, ctas);
+
+        const matchingObs = (graphData.obsidian_notes || []).filter(n => !n.chapter_id || n.chapter_id === sel.id || n.subject_id === sel.subjectId);
+        if (matchingObs.length) {
+          const obsHead = document.createElement('p');
+          obsHead.className = 'hint';
+          obsHead.textContent = `โน้ต Obsidian (${matchingObs.length})`;
+          const obsList = document.createElement('div');
+          obsList.className = 'inspector-chapter-list';
+          for (const note of matchingObs.slice(0, 4)) {
+            const row = document.createElement('div');
+            row.className = 'galaxy-link-row';
+            const obsUrl = note.deep_link || note.url || '';
+            if (isSafeExternalUrl(obsUrl)) {
+              const a = document.createElement('a');
+              a.className = 'inspector-chapter-row';
+              a.href = obsUrl;
+              if (!obsUrl.startsWith('obsidian:')) {
+                a.target = '_blank';
+                a.rel = 'noopener noreferrer';
+              }
+              const s1 = document.createElement('span'); s1.textContent = note.title || note.path || 'Obsidian Note';
+              const s2 = document.createElement('span'); s2.className = 'hint'; s2.textContent = 'Obsidian';
+              a.append(s1, s2);
+              row.append(a);
+            } else {
+              const btn = document.createElement('button');
+              btn.type = 'button'; btn.className = 'inspector-chapter-row';
+              const s1 = document.createElement('span'); s1.textContent = note.title || note.path || 'Obsidian Note';
+              const s2 = document.createElement('span'); s2.className = 'hint'; s2.textContent = 'ชีทสรุป';
+              btn.append(s1, s2);
+              btn.addEventListener('click', () => onSelectChapter?.({ subject_id: sel.subjectId, chapter_id: sel.id }, 'notes'));
+              row.append(btn);
+            }
+            obsList.append(row);
+          }
+          inspector.append(obsHead, obsList);
+        }
+
+        const matchingRefs = (graphData.reference_links || []).filter(r =>
+          r.chapter_id === sel.id || (!r.chapter_id && r.subject_id === sel.subjectId) || (!r.chapter_id && !r.subject_id)
+        );
+        if (matchingRefs.length) {
+          const refHead = document.createElement('p');
+          refHead.className = 'hint';
+          refHead.textContent = `ลิงก์อ้างอิง & สื่อภายนอก (${matchingRefs.length})`;
+          const refList = document.createElement('div');
+          refList.className = 'inspector-chapter-list';
+          for (const ref of matchingRefs.slice(0, 5)) {
+            if (!isSafeExternalUrl(ref.url)) continue;
+            const a = document.createElement('a');
+            a.className = 'inspector-chapter-row';
+            a.href = ref.url;
+            a.target = '_blank';
+            a.rel = 'noopener noreferrer';
+            const s1 = document.createElement('span'); s1.textContent = ref.title || ref.url;
+            const s2 = document.createElement('span'); s2.className = 'hint'; s2.textContent = ref.kind || 'Link';
+            a.append(s1, s2);
+            refList.append(a);
+          }
+          if (refList.children.length) inspector.append(refHead, refList);
+        }
+
         if (relLinks.length) {
           const synHead = document.createElement('p');
           synHead.className = 'hint';
@@ -772,6 +889,27 @@
       }
 
       inspector.append(h3, p, syncInfo, subList, rootCtas);
+
+      const globalRefs = (graphData.reference_links || []).filter(r => isSafeExternalUrl(r.url)).slice(0, 5);
+      if (globalRefs.length) {
+        const refHead = document.createElement('p');
+        refHead.className = 'hint';
+        refHead.textContent = `ลิงก์อ้างอิง & Lab ภายนอก (${globalRefs.length})`;
+        const refList = document.createElement('div');
+        refList.className = 'inspector-chapter-list';
+        for (const ref of globalRefs) {
+          const a = document.createElement('a');
+          a.className = 'inspector-chapter-row';
+          a.href = ref.url;
+          a.target = '_blank';
+          a.rel = 'noopener noreferrer';
+          const s1 = document.createElement('span'); s1.textContent = ref.title || ref.url;
+          const s2 = document.createElement('span'); s2.className = 'hint'; s2.textContent = ref.kind || 'External';
+          a.append(s1, s2);
+          refList.append(a);
+        }
+        inspector.append(refHead, refList);
+      }
     }
 
     async function refreshLiveGraph(forceRefit = false) {
@@ -1007,8 +1145,8 @@
         }
         ctx.stroke();
 
-        // Neural / synapse pulse particles when not reduced motion
-        if (!isReducedMotion() && (edge.kind === 'synapse' || viewMode === 'neural') && (!focusSet.size || isLit)) {
+        // Neural / synapse pulse particles when Neural Pulse enabled and not reduced motion
+        if (neuralPulse && !isReducedMotion() && (edge.kind === 'synapse' || viewMode === 'neural') && (!focusSet.size || isLit)) {
           const tPulse = ((tickTime * 0.28 + ei * 0.17) % 1);
           const u = 1 - tPulse;
           let px, py;
@@ -1084,6 +1222,16 @@
         ctx.strokeStyle = n.errors > 0 ? '#e5a84b' : n.color;
         ctx.lineWidth = isActive ? 2.5 : (n.kind === 'subject' ? 1.9 : 1.3);
         ctx.beginPath(); ctx.arc(sx, sy, rr, 0, Math.PI * 2); ctx.fill(); ctx.stroke();
+
+        // BKT Mastery progress arc ring around chapter nodes
+        if (n.kind === 'chapter' && Number(n.bkt_mastery || 0) > 0) {
+          const mFrac = Math.max(0.05, Math.min(1, Number(n.bkt_mastery)));
+          ctx.strokeStyle = mFrac >= 0.8 ? '#22c55e' : (mFrac >= 0.5 ? '#0f766e' : '#e5a84b');
+          ctx.lineWidth = 2.4;
+          ctx.beginPath();
+          ctx.arc(sx, sy, rr + 3.2, -Math.PI / 2, -Math.PI / 2 + Math.PI * 2 * mFrac);
+          ctx.stroke();
+        }
 
         if (isActive) {
           ctx.strokeStyle = n.color;

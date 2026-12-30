@@ -403,6 +403,22 @@
   }
 }
 
+/* Phase 6: ScreensDesign Floating SVG Squircles (GPU translate3d only) */
+@keyframes kl-squircle-float {
+  0%, 100% { transform: translate3d(0, 0, 0); }
+  50% { transform: translate3d(0, -8px, 0); }
+}
+
+.hero-squircle {
+  animation: kl-squircle-float 6.4s var(--ease-move) infinite;
+  transition: transform var(--dur-snap) var(--ease-spring), border-color var(--dur-snap) var(--ease-move);
+}
+.hero-squircle:nth-child(2n) { animation-delay: -1.8s; animation-duration: 7.2s; }
+.hero-squircle:nth-child(3n) { animation-delay: -3.2s; animation-duration: 6.8s; }
+.hero-squircle:hover {
+  transform: translate3d(0, -4px, 0) scale(1.06);
+}
+
 @media (prefers-reduced-motion: reduce) {
   ::view-transition-old(*),
   ::view-transition-new(*) {
@@ -416,8 +432,12 @@
   .kl-reel-track,
   .study-progress > div,
   .lp-progress-fill,
-  .bkt-ring-fill {
+  .bkt-ring-fill,
+  .hero-squircle {
     transition: none !important;
     animation: none !important;
+  }
+  .hero-squircle:hover {
+    transform: none !important;
   }
 }

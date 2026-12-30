@@ -81,7 +81,7 @@
   }
   const icon = (i, cls='') => graphic('<g fill="none" stroke="currentColor" stroke-width="1.6" stroke-linecap="round" stroke-linejoin="round">'+icons[i]+'</g>', '0 0 24 24', cls);
   const quickIcon = path => graphic('<g fill="none" stroke="currentColor" stroke-width="1.6" stroke-linecap="round" stroke-linejoin="round">'+path+'</g>');
-  const sections = ['chapter', 'chapters', 'notes', 'lab', 'questions', 'lab-manager'];
+  const sections = ['chat', 'dashboard', 'practice', 'chapter', 'chapters', 'notes', 'lab', 'questions', 'lab-manager'];
   let graph;
   let graphRequest;
   let graphFailed = false;
@@ -93,10 +93,33 @@
   let mapMode = false;
   let selectedChapter = '';
 
+  const HERO_SQUIRCLES = [
+    { tone: 'math', pos: 'sq-tl', label: 'คณิตศาสตร์', path: '<path d="m4 18 7-13 9 13zM11 5v13M7 13h9"/>' },
+    { tone: 'physics', pos: 'sq-tr', label: 'ฟิสิกส์', path: '<path d="M2 12h3c2 0 2-6 5-6s3 12 6 12 3-6 6-6"/>' },
+    { tone: 'chemistry', pos: 'sq-ml', label: 'เคมี', path: '<path d="M9 3h6m-5 0v6L4 19c-.5 1 .2 2 1.3 2h13.4c1 0 1.8-1 1.3-2L14 9V3M7 15h10"/>' },
+    { tone: 'biology', pos: 'sq-mr', label: 'ชีววิทยา', path: '<path d="M6 3c0 7 12 11 12 18M18 3c0 7-12 11-12 18M8 5h8M9 9h6M9 15h6M8 19h8"/>' },
+    { tone: 'lab', pos: 'sq-bl', label: 'Lab 3D', path: '<path d="M12 3l8 4.5v9L12 21l-8-4.5v-9L12 3zm0 9 8-4.5M12 12v9M12 12 4 7.5"/>' },
+    { tone: 'graph', pos: 'sq-br', label: 'Neural Graph', path: '<circle cx="6" cy="7" r="2.5"/><circle cx="18" cy="7" r="2.5"/><circle cx="12" cy="18" r="2.5"/><path d="M8.2 8.2 11 15.6m4.8-7.4L13 15.6M8.5 7h7"/>' }
+  ];
+
+  const HERO_MISSIONS = [
+    { label: 'วิเคราะห์จุดอ่อนจาก Error Log', action: 'chat', prompt: 'ช่วยวิเคราะห์จุดอ่อนจาก Error Log และจัดแผนทบทวนสำหรับวันนี้ให้หน่อย' },
+    { label: 'จัดชุดฝึก 10 ข้อตาม BKT', action: 'practice', opts: { count: 10, title: 'ชุดฝึกอัจฉริยะตาม BKT' } },
+    { label: 'ติวโจทย์แบบ Socratic 2.0', action: 'chat', prompt: 'ช่วยติวแนวคิดโจทย์คณิตศาสตร์และฟิสิกส์แบบถามนำ Socratic 2.0 ทีละขั้น' },
+    { label: 'เปิดตารางธาตุ 3D & Lab Studio', action: 'lab', tab: 'studio' },
+    { label: 'สำรวจ Neural & Obsidian Graph', action: 'dashboard' }
+  ];
+
   const url = (view, target = {}, filters = {}) => {
     const search = new URLSearchParams();
     let basePath = '/';
-    if (view === 'chapters' || view === 'chapter' || view === 'notes') {
+    if (view === 'chat') {
+      basePath = '/chat';
+    } else if (view === 'dashboard') {
+      basePath = '/dashboard';
+    } else if (view === 'practice') {
+      basePath = '/practice';
+    } else if (view === 'chapters' || view === 'chapter' || view === 'notes') {
       basePath = '/study';
       if (view === 'notes') search.set('view', 'notes');
     } else if (view === 'lab' && !target?.chapter_id) {
@@ -115,7 +138,7 @@
       search.set('view', view);
     }
     for (const key of ['subject_id', 'chapter_id', 'subtopic_id']) if (target[key]) search.set(key, target[key]);
-    for (const key of ['q', 'subview', 'question_id', 'collection_id', 'lab_id', 'has_lab', 'source', 'difficulty', 'diffMin', 'diffMax']) {
+    for (const key of ['prompt', 'mode', 'q', 'subview', 'question_id', 'collection_id', 'lab_id', 'has_lab', 'source', 'difficulty', 'diffMin', 'diffMax']) {
       if (filters[key] && !(basePath === '/lab' && key === 'subview' && filters[key] === 'queue')) search.set(key, filters[key]);
     }
     return search.size ? basePath + '?' + search : basePath;
@@ -132,7 +155,10 @@
     const params = new URLSearchParams(location.search);
     const cleanPath = String(location.pathname || '/').replace(/\/+$/, '') || '/';
     let defaultView = 'overview';
-    if (cleanPath === '/study') defaultView = 'chapters';
+    if (cleanPath === '/chat') defaultView = 'chat';
+    else if (cleanPath === '/dashboard') defaultView = 'dashboard';
+    else if (cleanPath === '/practice') defaultView = 'practice';
+    else if (cleanPath === '/study') defaultView = 'chapters';
     else if (cleanPath === '/lab') defaultView = 'lab';
     else if (cleanPath === '/bank') defaultView = 'questions';
 
@@ -144,13 +170,13 @@
     if (subject) target.subject_id = subject.id;
     if (chapter) target.chapter_id = chapter.id;
     if (topic) target.subtopic_id = topic.id;
-    const filters = Object.fromEntries(['tab', 'q', 'subview', 'question_id', 'collection_id', 'lab_id', 'has_lab', 'source', 'difficulty', 'diffMin', 'diffMax']
+    const filters = Object.fromEntries(['tab', 'prompt', 'mode', 'q', 'subview', 'question_id', 'collection_id', 'lab_id', 'has_lab', 'source', 'difficulty', 'diffMin', 'diffMax']
       .map(key => [key, params.get(key) || '']));
     if (view === 'lab-manager') {
       view = 'lab';
       filters.tab = 'manage';
     }
-    if (view === 'chapter' || (chapter && (view==='chapters' || (!params.has('view') && cleanPath !== '/lab')))) {
+    if (view === 'chapter' || (chapter && (view === 'chapters' || (!params.has('view') && !['/lab', '/chat', '/dashboard', '/practice'].includes(cleanPath))))) {
       const href=location.href;
       if (topic?.question_count ?? chapter?.question_count) view='questions';
       else if (window.StemStarterLabs?.forChapter(chapter?.id).length) view='lab';
@@ -342,100 +368,151 @@
   }
 
   function renderHome(container) {
-    const top = node('div', '', 'bento-grid-12 study-home-top');
-    const resumeTile = node('section', '', 'bento-hero study-feature study-enter');
+    // Phase 6: ScreensDesign Flagship Study Portal Hero + Live Overview Stats + 3 Quick Cards
+    const hero = node('section', '', 'hero-portal study-enter');
+
+    // Floating Inline SVG Squircles (GPU translate3d float, Zero-Emoji)
+    const squircleLayer = node('div', '', 'hero-squircles');
+    squircleLayer.setAttribute('aria-hidden', 'true');
+    for (const sq of HERO_SQUIRCLES) {
+      const tile = node('div', '', `hero-squircle ${sq.pos} tone-${sq.tone}`);
+      tile.append(quickIcon(sq.path));
+      squircleLayer.append(tile);
+    }
+
+    // Top Mission Strip (Live Crystallization + Live Lab Readiness)
+    const missionStrip = node('div', '', 'hero-mission-strip');
+    const liveVaultPill = node('span', 'กำลังซิงก์ยอดคลังสด…', 'pill-tag is-subtle tabular-num');
+    const crystPill = node('span', 'ศูนย์ตกผลึก: กำลังตรวจ…', 'pill-tag is-subtle tabular-num');
+    missionStrip.append(liveVaultPill, crystPill);
+
+    // Centerpiece Headline (Digit Reel waiting on /overview-stats — ZERO hardcoded numbers)
+    const headlineWrap = node('div', '', 'hero-headline-wrap');
+    const headline = node('h2', '', 'hero-headline');
+    const reelHost = node('span', '—', 'hero-headline-num tabular-num');
+    headline.append(
+      node('span', 'คลังฝึกและห้องทดลอง STEM · '),
+      reelHost,
+      node('span', ' ข้อพร้อมเรียนรู้')
+    );
+    const subtitle = node('p', 'ถามผู้ช่วย AI แบบ 4-Key, สำรวจแผนผัง Neural & Obsidian Graph หรือเปิด Lab 3D คู่กับโจทย์จริงได้ทันที', 'hero-subtitle');
+    headlineWrap.append(headline, subtitle);
+
+    // Central AI Prompt Box -> submits straight into Full-Page /chat
+    const promptForm = document.createElement('form');
+    promptForm.className = 'hero-prompt-box';
+    const promptInput = document.createElement('input');
+    promptInput.id = 'hero-ai-prompt';
+    promptInput.type = 'search';
+    promptInput.setAttribute('aria-label', 'พิมพ์คำถามหรือสั่งงาน AI Study Copilot');
+    promptInput.placeholder = 'ถามโจทย์, ขอชุดฝึก 10 ข้อ, สรุปบทเรียน หรือหา Lab 3D… (กด / เพื่อเริ่มพิมพ์)';
+    const promptBtn = node('button', '', 'primary hero-prompt-submit');
+    promptBtn.type = 'submit';
+    promptBtn.append(node('span', 'เริ่มแชท AI'), node('span', '→', 'bento-arrow'));
+    promptForm.append(promptInput, promptBtn);
+    promptForm.addEventListener('submit', event => {
+      event.preventDefault();
+      const text = promptInput.value.trim();
+      navigate('chat', {}, text ? { prompt: text } : {});
+    });
+
+    // 5 Mission Pills
+    const missionRow = node('div', '', 'hero-mission-pills');
+    for (const m of HERO_MISSIONS) {
+      const pill = button(m.label, () => {
+        if (m.action === 'chat') navigate('chat', {}, { prompt: m.prompt });
+        else if (m.action === 'practice') window.__startStemPractice?.(m.opts || { count: 10 });
+        else if (m.action === 'lab') navigate('lab', {}, { tab: m.tab || 'studio' });
+        else if (m.action === 'dashboard') navigate('dashboard');
+      }, 'chip-btn hero-mission-pill');
+      missionRow.append(pill);
+    }
+
+    // 3 Quick Launch Cards (Dashboard & Neural Graph, Full-Page Chat Studio, Lab Studio)
+    const quickCards = node('div', '', 'hero-quick-cards');
+    const quickSpecs = [
+      {
+        title: 'เปิดแดชบอร์ด & Neural Graph',
+        desc: 'ดูแผนผังความรู้ 4 วิชา, วงแหวน BKT Mastery, โน้ต Obsidian และลิงก์อ้างอิง',
+        view: 'dashboard',
+        filters: {},
+        tag: '/dashboard'
+      },
+      {
+        title: 'เข้าแชท AI Study Copilot',
+        desc: 'ผู้ช่วย 4-Key เต็มจอ ค้นโจทย์ ติว Socratic 2.0 และสร้างการ์ดฝึกทันที',
+        view: 'chat',
+        filters: {},
+        tag: '/chat'
+      },
+      {
+        title: 'เปิด Lab Studio',
+        desc: 'ตารางธาตุ 3D, Geo Earth 3D, Dual-Mode Lab และคิวสร้าง Lab สด',
+        view: 'lab',
+        filters: { tab: 'studio' },
+        tag: '/lab'
+      }
+    ];
+    for (const spec of quickSpecs) {
+      const card = bindLink('', spec.view, {}, spec.filters, 'hero-quick-card');
+      card.append(
+        node('span', spec.tag, 'pill-tag is-subtle'),
+        node('h3', spec.title),
+        node('p', spec.desc, 'hint')
+      );
+      quickCards.append(card);
+    }
+
+    hero.append(squircleLayer, missionStrip, headlineWrap, promptForm, missionRow, quickCards);
+
+    // Compact Resume Strip (keeps #study-resume contract + Border Beam)
+    const resumeTile = node('section', '', 'bento-hero hero-resume-strip study-feature study-enter');
     resumeTile.id = 'study-resume';
     renderResume(resumeTile);
 
-    const satellite = node('section', '', 'bento-satellite study-enter');
-    const cmdHead = node('div', '', 'bento-cmd-head');
-    cmdHead.append(node('h2', 'ค้นหาโจทย์ด่วน'), node('span', '⌘K /', 'bento-kbd'));
-    const form = document.createElement('form');
-    form.className = 'bento-cmd-form study-search';
-    const input = document.createElement('input');
-    input.id = 'bento-quick-search';
-    input.type = 'search';
-    input.setAttribute('aria-label', 'คำค้นโจทย์');
-    input.placeholder = 'ค้นหาโจทย์ เช่น สมการกำลังสอง, triangle…';
-    const submit = node('button', 'ค้นหา', 'primary');
-    form.append(input, submit);
-    const live = node('label','','study-filter-toggle');
-    const checkbox=document.createElement('input');checkbox.type='checkbox';
-    live.append(checkbox,node('span','เฉพาะข้อที่มี Lab'));
-    form.addEventListener('submit', event => {
-      event.preventDefault();
-      navigate('questions',{}, {subview:'bank',q:input.value.trim(),has_lab:checkbox.checked?'1':''});
-    });
-
-    const quickGrid = node('div', '', 'bento-quick-grid');
-    for (const [targetId, label, desc, svgPath] of quickTileSpecs) {
-      const tileBtn = node('button', '', 'bento-quick-tile');
-      tileBtn.type = 'button';
-      const iconBox = node('span', '', 'bento-quick-icon');
-      iconBox.append(quickIcon(svgPath));
-      const copy = node('span', '', 'bento-quick-copy');
-      copy.append(node('strong', label), node('small', desc));
-      tileBtn.append(iconBox, copy);
-      tileBtn.addEventListener('click', () => {
-        const originBtn = document.getElementById(targetId);
-        if (originBtn) originBtn.click();
-      });
-      quickGrid.append(tileBtn);
-    }
-    satellite.append(cmdHead, form, live, quickGrid);
-    top.append(resumeTile, satellite);
-
-    const course=node('section','','study-courses');
-    const row=node('div','','study-course-grid');
-    course.append(node('h2','เลือกวิชาและบทเรียน'),row);
+    // Live Subject Progress Row (4 Subject Domain Bento Cards)
+    const course = node('section', '', 'study-courses');
+    const row = node('div', '', 'study-course-grid');
+    course.append(node('h2', 'เลือกวิชาและบทเรียน'), row);
     renderSubjects(row);
-    const labs=node('section','','study-courses');
-    const gallery=node('div','','study-showcase-grid');
-    labs.append(node('h2','Lab แนะนำ'),gallery);
-    showcase.forEach(([id,title,description,kind],i)=>{
-      const card=node('article','','study-showcase tone-'+subjects[i]);
-      const visual=node('div','','study-preview');
-      visual.append(graphic(previews[i],'0 0 320 190'),node('span',kind,'study-preview-kind'));
-      const info=node('div','','study-showcase-info');
-      info.append(node('h3',title),node('p',description),button('ทดลองเล่นเลย',()=>openStarter(id),'study-open-lab'));
-      card.append(visual,info);gallery.append(card);
-    });
-    const packs = node('section','','study-courses');
-    const packGrid = node('div','','rec-set-grid');
-    packs.append(node('h2','ชุดข้อสอบจากคลัง 3PMock พร้อมฝึก'), packGrid,
-      bindLink('ดูชุดข้อสอบทั้งหมด','questions',{}, {subview:'sets'},'button'));
-    packGrid.append(node('p','กำลังโหลดชุดข้อสอบ…','hint'));
-    api('/sets/recommended?source_pool=curated').then(rec => {
-      if (!packGrid.isConnected) return;
-      packGrid.replaceChildren();
-      const collections = (rec.collection_packs || []).filter(c => !c.is_bulk_archive && Number(c.total ?? c.question_count) > 0);
-      for (const pack of collections.slice(0,6)) {
-        const parsed = formatExamPackTitle(pack.title);
-        const card = node('article','','rec-set-card');
-        if (parsed.tags.length) {
-          const tagRow = node('div', '', 'rec-set-tags');
-          for (const tag of parsed.tags) tagRow.append(node('span', tag, 'pill-tag is-subtle'));
-          card.append(tagRow);
+
+    container.append(hero, resumeTile, course);
+
+    // Fetch live stats from /overview-stats (Digit Reel only after real backend data arrives)
+    const paintOverviewStats = async () => {
+      try {
+        const stats = await api('/overview-stats');
+        if (!hero.isConnected || !stats) return;
+        const total = Number(stats.combined_total || stats.archive_total || stats.bank_total || 0);
+        if (window.StemMotionUX?.animateDigitReel) {
+          window.StemMotionUX.animateDigitReel(reelHost, total);
+        } else {
+          reelHost.textContent = total.toLocaleString('th-TH');
         }
-        const heading = node('h3', parsed.displayTitle, 'rec-set-title');
-        heading.title = parsed.rawTitle;
-        const footer = node('div', '', 'rec-set-footer');
-        const countEl = node('span', Number(pack.total ?? pack.question_count).toLocaleString('th-TH') + ' ข้อ', 'rec-set-count');
-        const startBtn = button('', async self => {
-          self.disabled = true;
-          try { await window.__startStemPractice({ subject_id:'', chapter_id:'', subtopic_id:'', collection_id:pack.collection_id ?? pack.id, title:parsed.displayTitle, source_pool:'curated' }); }
-          finally { self.disabled = false; }
-        }, 'primary rec-set-cta');
-        startBtn.append(node('span', 'เริ่มฝึก'), node('span', '→', 'bento-arrow'));
-        footer.append(countEl, startBtn);
-        card.append(heading, footer);
-        packGrid.append(card);
+        const readyLabs = Number(stats.lab_queue_ready || 0);
+        const bankCurated = Number(stats.bank_total || 0);
+        liveVaultPill.textContent = `คลังพร้อมฝึก ${bankCurated.toLocaleString('th-TH')} ข้อ · Lab พร้อมใช้ ${readyLabs.toLocaleString('th-TH')}`;
+      } catch {
+        if (hero.isConnected) {
+          reelHost.textContent = 'คลังสด';
+          liveVaultPill.textContent = 'คลัง 3PSTEM พร้อมใช้งาน';
+        }
       }
-      if (!collections.length) packGrid.append(node('p','ยังไม่มีชุดข้อสอบพร้อมฝึก','hint'));
-    }).catch(() => { if (packGrid.isConnected) packGrid.replaceChildren(node('p','โหลดชุดข้อสอบไม่สำเร็จ · เปิดคลังเพื่อลองใหม่','hint')); });
-    container.append(top,course,packs,labs);
-    window.StemMotionUX?.applyStaggerReveal?.(container, '.bento-hero, .bento-satellite, .study-subject, .study-showcase');
-    window.StemMotionUX?.bindTiltCards?.(container, '.bento-hero, .study-subject, .study-showcase');
+      try {
+        const cryst = await api('/crystallization/hub?limit=1');
+        if (!hero.isConnected || !cryst) return;
+        const pending = Number(cryst.summary?.inbox || 0) + Number(cryst.summary?.reviewing || 0);
+        crystPill.textContent = pending > 0
+          ? `ศูนย์ตกผลึก: รอทบทวน ${pending.toLocaleString('th-TH')} รายการ`
+          : 'ศูนย์ตกผลึก: เคลียร์ครบแล้ว';
+      } catch {
+        if (crystPill.isConnected) crystPill.textContent = 'ศูนย์ตกผลึกพร้อมเชื่อม';
+      }
+    };
+    paintOverviewStats();
+
+    window.StemMotionUX?.applyStaggerReveal?.(container, '.hero-quick-card, .bento-hero, .study-subject');
+    window.StemMotionUX?.bindTiltCards?.(container, '.hero-quick-card, .bento-hero, .study-subject');
     loadGraph().then(() => {
       if (row.isConnected) {
         renderSubjects(row);
@@ -612,7 +689,7 @@
     const isOverviewSlash = event.key === '/' && !event.metaKey && !event.ctrlKey && !event.altKey &&
       Boolean(document.body?.classList?.contains('is-overview'));
     if (!isCmdK && !isOverviewSlash) return;
-    const targetInput = document.getElementById?.('bento-quick-search') || document.getElementById?.('tax-search');
+    const targetInput = document.getElementById?.('hero-ai-prompt') || document.getElementById?.('bento-quick-search') || document.getElementById?.('tax-search');
     if (targetInput && typeof targetInput.focus === 'function') {
       event.preventDefault();
       targetInput.focus();
