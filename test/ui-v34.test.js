@@ -21,7 +21,7 @@ test('v3.4.0 index.html and app.js provide 1-click Practice CTA, showEmpty toggl
   assert.match(appJs, /async function startQuickPractice/);
   assert.match(appJs, /contest_name:\s*opts\.contest_name\s*\|\|\s*''/);
   assert.match(appJs, /3pstem:data-changed/);
-  assert.match(html, /data-view="questions">คลังโจทย์/);
+  assert.match(html, /data-workspace="practice" data-view="questions">ฝึกโจทย์/);
   assert.match(appJs, /StemExamArena.renderArchive/);
   assert.match(appJs, /ชุดข้อสอบ 3PMock/);
 

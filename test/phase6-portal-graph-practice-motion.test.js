@@ -99,7 +99,7 @@ test('Test 6-2 (3PSTEM): ScreensDesign Hero (-> /chat), 7-link Responsive Topbar
   const html = fs.readFileSync(path.join(ROOT, 'public/index.html'), 'utf8');
   const nav = html.match(/<nav id="sections"[^>]*>([\s\S]*?)<\/nav>/)[1];
   const links = Array.from(nav.matchAll(/<a\b[^>]*href="([^"]+)"[^>]*>/g), m => m[1]);
-  assert.deepEqual(links, ['/', '/chat', '/dashboard', '/study', '/lab', '/bank', 'https://mock.tpwork.site/crystallization']);
+  assert.deepEqual(links, ['/?workspace=learn', '/?workspace=practice', '/?workspace=labs', '/?workspace=graph']);
 
   // Cache-bust ?v=phase6+ and new modules loaded
   for (const asset of [

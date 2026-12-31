@@ -98,7 +98,7 @@
         const [stats, rec, graphData] = await Promise.all([
           api('/overview-stats').catch(() => null),
           api('/sets/recommended?source_pool=curated').catch(() => null),
-          api('/hub/graph?local=1&source_pool=curated').catch(() => null)
+          api('/hub/graph?local=1&scope=stem&source_pool=curated').catch(() => null)
         ]);
         if (!shell.isConnected) return;
 

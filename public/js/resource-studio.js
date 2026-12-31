@@ -448,7 +448,7 @@
         }
 
         const isCrossDisciplinary = new Set(['social', 'economics', 'geography', 'astronomy', 'english']).has(filter.subject_id);
-        const rawItems = isCrossDisciplinary ? [] : (listRes.items || []);
+        const rawItems = (isCrossDisciplinary ? [] : (listRes.items || [])).filter(it => !opts.excludeCatalogResources || !['2d_problem_lab', 'procedural_3d', 'glb_atlas_3d', 'molecular_3d', 'interactive_tool', 'zoomable_chart'].includes(it.resource_kind));
         const seenItemIds = new Set();
         const items = rawItems.filter(it => {
           if (!it || seenItemIds.has(it.id)) return false;
@@ -608,10 +608,10 @@
           );
           if (item.credit_text) badges.append(makeEl('span', item.credit_text, 'pill-tag is-subtle'));
 
-          card.append(badges, makeEl('h4', item.title));
+          card.append(badges, makeEl('h4', host.StemLabStudio?.sanitizeText(item.title, 'Resource') || item.title));
           if (item.summary_th) card.append(makeEl('p', item.summary_th, 'hint'));
 
-          if (Array.isArray(item.tags) && item.tags.length) {
+          if (!opts.excludeCatalogResources && Array.isArray(item.tags) && item.tags.length) {
             const tagRow = makeEl('div', '', 'tools');
             item.tags.slice(0, 6).forEach(t => tagRow.append(makeEl('span', '#' + t, 'hint')));
             card.append(tagRow);

@@ -25,11 +25,11 @@ const isBookletPdfUpload = (method, target) => method === 'POST' && new RegExp('
 const isRegistryAssetGet = (method, target) => method === 'GET' && /^\/assets\/(?:models3d|pdb|animations|audio_cache|charts)\/[a-z0-9_.-]+$/i.test(target);
 
 const HUB_READ = new RegExp(
-  '^/(?:hub/(?:dashboard|graph)|overview-stats|collections|chapters/[a-z0-9._-]+/(?:hub|uncategorized|sheets)|papers(?:/' + UUID + '(?:/sessions/' + UUID + ')?)?|chat(?:/status|/threads(?:/' + UUID + ')?)?|archive/(?:stats|search|pull-status)|booklets(?:/' + UUID + '(?:/pdf/(?:problem|solution))?)?|sets/recommended|lab-queue|diagrams/(?:unassigned|manage)|registry(?:/(?:facets|preferences|' + UUID + '))?|assets/(?:models3d|pdb|animations|audio_cache|charts)/[a-z0-9_.-]+)$',
+  '^/(?:summary|labs/catalog|hub/(?:dashboard|graph)|overview-stats|collections|chapters/[a-z0-9._-]+/(?:hub|uncategorized|sheets)|papers(?:/' + UUID + '(?:/sessions/' + UUID + ')?)?|chat(?:/status|/threads(?:/' + UUID + ')?)?|archive/(?:stats|search|pull-status)|booklets(?:/' + UUID + '(?:/pdf/(?:problem|solution))?)?|sets/recommended|lab-queue|diagrams/(?:unassigned|manage)|registry(?:/(?:facets|preferences|' + UUID + '))?|assets/(?:models3d|pdb|animations|audio_cache|charts)/[a-z0-9_.-]+)$',
   'i'
 );
 const HUB_WRITE = new RegExp(
-  '^/(?:hub/(?:prompt|import/(?:preview|commit)|questions|graph/links)|taxonomy/(?:subjects|chapters|subtopics|auto-sync)|question-taxonomy/batch|bulk-import|diagrams/(?:bulk-delete|chapter-prompt)|chapters/[a-z0-9._-]+/(?:bind-tutor|bind-question|sheets)|papers(?:/' + UUID + '/sessions(?:/' + UUID + '/submit)?)?|chat(?:/message)?|archive/(?:promote|promote-proofs|pull-hf)|booklets(?:/' + UUID + '/(?:upload|extract))?|sets/(?:generate|submit-batch)|lab-queue(?:/(?:enqueue|batch-prompt|\\d+/generate))?|registry(?:/' + UUID + '/bind)?|studio/(?:build-prompt|validate-paste|generate-lab)|audio/synthesize|assets/upload)$',
+  '^/(?:labs/restore-prebuild|hub/(?:prompt|import/(?:preview|commit)|questions|graph/links)|taxonomy/(?:subjects|chapters|subtopics|auto-sync)|question-taxonomy/batch|bulk-import|diagrams/(?:bulk-delete|chapter-prompt)|chapters/[a-z0-9._-]+/(?:bind-tutor|bind-question|sheets)|papers(?:/' + UUID + '/sessions(?:/' + UUID + '/submit)?)?|chat(?:/message)?|archive/(?:promote|promote-proofs|pull-hf)|booklets(?:/' + UUID + '/(?:upload|extract))?|sets/(?:generate|submit-batch)|lab-queue(?:/(?:enqueue|batch-prompt|\\d+/generate))?|registry(?:/' + UUID + '/bind)?|studio/(?:build-prompt|validate-paste|generate-lab)|audio/synthesize|assets/upload)$',
   'i'
 );
 const EDIT_ROUTE = new RegExp('^/(?:notes/' + UUID + '|questions/\\d+/(?:rubric|taxonomy)|diagrams/\\d+|taxonomy/(?:subjects|chapters|subtopics)/[a-z0-9._-]+|registry/' + UUID + ')$', 'i');

@@ -291,3 +291,60 @@ test('v3.5.0: SSO cache deduplicates concurrent requests, non-JSON 502 normalize
   assert.equal(badGateway.body.error, 'MOCK_UNAVAILABLE');
   assert.equal(badGateway.body.upstream_status, 502);
 });
+
+test('Phase 6 BFF allowlists /summary, /labs/catalog, and /labs/restore-prebuild with auth', async t => {
+  const upstreamCalls = [];
+  const app = createApp({
+    env: {
+      PUBLIC_BASE_URL: 'https://stem.tpwork.site',
+      CENTRAL_PORTAL_URL: 'https://nexus.test',
+      MOCK_API_INTERNAL_URL: 'http://mock.test:3090'
+    },
+    katexDir: tmpdir(),
+    fetchImpl: async (address, init = {}) => {
+      const url = new URL(address);
+      if (url.hostname === 'nexus.test') {
+        const auth = new Headers(init.headers || {}).get('authorization') || '';
+        if (auth === 'Bearer valid-sso') {
+          return Response.json({ authenticated: true, id: 5, username: 'learner', role: 'admin' });
+        }
+        return Response.json({ authenticated: false }, { status: 401 });
+      }
+      upstreamCalls.push({
+        method: init.method,
+        path: url.pathname + url.search,
+        headers: Object.fromEntries(new Headers(init.headers || {}).entries())
+      });
+      return Response.json({ ok: true, proxied: url.pathname });
+    }
+  });
+  const baseUrl = await startServer(t, app);
+  const authHeaders = { authorization: 'Bearer valid-sso' };
+
+  for (const [method, path, body] of [
+    ['GET', '/bff/summary', undefined],
+    ['GET', '/bff/labs/catalog', undefined],
+    ['POST', '/bff/labs/restore-prebuild', { dry_run: true }]
+  ]) {
+    const anon = await request(baseUrl, method, path, { body });
+    assert.equal(anon.status, 401, `${method} ${path} should require auth`);
+
+    const res = await request(baseUrl, method, path, { headers: authHeaders, body });
+    assert.equal(res.status, 200, `${method} ${path} failed: ${JSON.stringify(res.body)}`);
+    assert.equal(res.body.ok, true);
+  }
+
+  assert.ok(upstreamCalls.some(c => c.method === 'GET' && c.path === '/api/v1/stem/summary'));
+  assert.ok(upstreamCalls.some(c => c.method === 'GET' && c.path === '/api/v1/stem/labs/catalog'));
+  assert.ok(upstreamCalls.some(c => c.method === 'POST' && c.path === '/api/v1/stem/labs/restore-prebuild'));
+
+  for (const [method, path] of [
+    ['POST', '/bff/summary'],
+    ['POST', '/bff/labs/catalog'],
+    ['GET', '/bff/labs/restore-prebuild']
+  ]) {
+    const res = await request(baseUrl, method, path, { headers: authHeaders });
+    assert.equal(res.status, 403, `${method} ${path} should be 403`);
+    assert.equal(res.body.error, 'BFF_ROUTE_NOT_ALLOWED');
+  }
+});

@@ -110,6 +110,12 @@
     return copy(source);
   }
 
+  function getJsxThemePalette(theme = document.documentElement.dataset.theme) {
+    return theme === 'cream' || theme === 'oneclick'
+      ? { bg: '#fdfbf7', axis: '#4a5568', label: '#1e1a15', point: '#0f766e' }
+      : { bg: '#151923', axis: '#a4b1c5', label: '#eef1f6', point: '#2dd4bf' };
+  }
+
   async function renderLegacyClick(target, renderer, spec, triggerBtn) {
     if (sources[renderer]) {
       const url = verifiedEmbed(renderer, spec.url);
@@ -126,6 +132,8 @@
     if (renderer === 'jsxgraph') {
       await load('/assets/jsxgraph.js');
       if (!host.JXG?.JSXGraph) throw new Error('JSXGraph');
+      if (!target.isConnected) return;
+      target._jxgCleanup?.();
       if (!document.querySelector('link[href="/assets/jsxgraph.css"]')) {
         const styling = document.createElement('link');
         styling.rel = 'stylesheet';
@@ -137,7 +145,9 @@
       target.style.width = '100%';
       target.style.minHeight = '320px';
       target.style.height = '340px';
-      target.style.background = '#ffffff';
+      const palette = getJsxThemePalette();
+      target.style.background = palette.bg;
+      target.style.color = palette.label;
       target.replaceChildren();
       const rawPts = Array.isArray(spec.points) && spec.points.length ? spec.points : [{ label: 'A', xy: [-2, -1] }, { label: 'B', xy: [2, -1] }, { label: 'C', xy: [0, 2] }];
       const xs = rawPts.map(p => Number(p.xy?.[0] || 0));
@@ -146,6 +156,7 @@
       const board = host.JXG.JSXGraph.initBoard(target.id, {
         boundingbox: [Math.min(...xs) - margin, Math.max(...ys) + margin, Math.max(...xs) + margin, Math.min(...ys) - margin],
         axis: Boolean(spec.axis),
+        defaultAxes: { x: { strokeColor: palette.axis, ticks: { strokeColor: palette.axis, label: { strokeColor: palette.label } } }, y: { strokeColor: palette.axis, ticks: { strokeColor: palette.axis, label: { strokeColor: palette.label } } } },
         showCopyright: false,
         showNavigation: true,
         pan: { enabled: true, needShift: false },
@@ -155,18 +166,42 @@
         name: p.label || '',
         fixed: p.fixed === true,
         size: 4,
-        color: '#0f766e',
-        fillColor: '#14b8a6',
-        strokeColor: '#0f172a'
+        color: palette.point,
+        fillColor: palette.point,
+        strokeColor: palette.label,
+        label: { strokeColor: palette.label }
       }));
+      const segments = [];
       (spec.edges || []).forEach(e => {
         if (points[e[0]] && points[e[1]]) {
-          board.create('segment', [points[e[0]], points[e[1]]], { strokeColor: '#1e293b', strokeWidth: 2 });
+          segments.push(board.create('segment', [points[e[0]], points[e[1]]], { strokeColor: palette.label, strokeWidth: 2 }));
         }
       });
-      requestAnimationFrame(() => {
-        try { board.resizeContainer(target.clientWidth || 520, target.clientHeight || 340); } catch {}
-      });
+      const resize = () => {
+        if (target.clientWidth && target.clientHeight) {
+          try { board.resizeContainer(target.clientWidth, target.clientHeight); } catch {}
+        }
+      };
+      const ro = typeof ResizeObserver === 'function' ? new ResizeObserver(resize) : null;
+      ro?.observe(target);
+      const ac = new AbortController();
+      host.addEventListener('3pstem:theme-change', () => {
+        const pal = getJsxThemePalette();
+        target.style.background = pal.bg;
+        target.style.color = pal.label;
+        for (const axis of Object.values(board.defaultAxes || {})) axis.setAttribute?.({
+          strokeColor: pal.axis, label: { strokeColor: pal.label },
+          ticks: { strokeColor: pal.axis, label: { strokeColor: pal.label } }
+        });
+        for (const point of points) point.setAttribute?.({ fillColor: pal.point, strokeColor: pal.label, label: { strokeColor: pal.label } });
+        for (const seg of segments) seg.setAttribute?.({ strokeColor: pal.label });
+        board.update?.();
+      }, { signal: ac.signal });
+      target._jxgCleanup = () => {
+        ac.abort(); ro?.disconnect(); target._jxgCleanup = null;
+        try { host.JXG.JSXGraph.freeBoard(board); } catch {}
+      };
+      requestAnimationFrame(resize);
       return;
     }
     if (renderer === 'function_plot') {
@@ -209,6 +244,13 @@
     if (renderer === 'interactive_html' && host.StemSandbox) return host.StemSandbox.mount(target, spec, options);
     if (renderer === 'svg') { paintVector(target, spec); return null; }
 
+    if (renderer === 'jsxgraph' && options.eager !== false) {
+      let disposed = false;
+      renderLegacyClick(target, renderer, spec).then(() => {
+        if (disposed) target._jxgCleanup?.();
+      }).catch(() => { if (!disposed && target.isConnected) paintVector(target, spec); });
+      return { dispose() { disposed = true; target._jxgCleanup?.(); } };
+    }
     if (options.eager !== false && !sources[renderer]) {
       renderLegacyClick(target, renderer, spec).catch(() => {
         if (renderer === 'jsxgraph' || renderer === 'function_plot') paintVector(target, spec, renderer === 'function_plot');
@@ -516,7 +558,8 @@
 
   function disposeWithin(parent) {
     parent?.querySelectorAll('.diagram-frame').forEach(frame => frame.dispose?.());
+    parent?.querySelectorAll('.jxgbox').forEach(board => board._jxgCleanup?.());
   }
 
-  host.StemDiagrams = { append, mountRenderer, openFullscreenLab, disposeWithin, verifiedEmbed, RENDERER_LABELS };
+  host.StemDiagrams = { append, mountRenderer, openFullscreenLab, disposeWithin, verifiedEmbed, RENDERER_LABELS, getJsxThemePalette };
 })(window);

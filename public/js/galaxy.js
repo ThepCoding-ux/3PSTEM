@@ -6,6 +6,377 @@
     biology: '#4cc38a'
   };
 
+  const CORE_STEM_ORDER = ['math', 'physics', 'chemistry', 'biology'];
+  const CORE_STEM_IDS = new Set(CORE_STEM_ORDER);
+
+  const DATASET_SLUG_MAP = {
+    cn_k12: 'คลังคณิตศาสตร์ K-12',
+    olympiads: 'คลังโอลิมปิก',
+    amc_aime: 'AMC / AIME',
+    aops_forum: 'AoPS Forum',
+    omni_math: 'Omni-MATH',
+    numina_math: 'NuminaMath',
+    math_arena: 'MathArena',
+    putnam: 'Putnam'
+  };
+
+  const PRESERVED_ACRONYMS = new Set([
+    'POSN', 'PAT', 'TGAT', 'TPAT', 'AMC', 'AIME', 'IMO', 'IPHO', 'ICHO', 'IBO',
+    'IJSO', 'TBO', 'TMO', 'TPHO', 'TCHO', 'STEM', 'AP', 'IB', 'SAT', 'ACT',
+    'MIT', 'AOPS', 'K12', 'M1', 'M2', 'M3', 'M4', 'M5', 'M6', 'P1', 'P2', 'P3', 'P4', 'P5', 'P6'
+  ]);
+
+  const NON_STEM_PATTERN = /(สังคมศึกษา|เศรษฐศาสตร์|ประวัติศาสตร์|ภูมิศาสตร์|ภาษาอังกฤษ|ภาษาไทย|ภาษาจีน|ภาษาญี่ปุ่น|ภาษาเกาหลี|ภาษาฝรั่งเศส|หน้าที่พลเมือง|พระพุทธศาสนา|สุขศึกษา|พลศึกษา|ศิลปะ|ดนตรี|การงานอาชีพ|\b(history|economics|english|thai|social\s*studies|civic|geography|literature|language|arts|music|religion)\b)/i;
+
+  const UUID_FULL_OR_PREFIX_RE = /(?<![0-9a-f])[0-9a-f]{8}-[0-9a-f]{4}(?:-[0-9a-f]{4})?(?:-[0-9a-f]{4})?(?:-[0-9a-f]{2,12})?(?![0-9a-f])/gi;
+  const FILE_EXT_RE = /\.(?:pdf|md|docx?|csv|jsonl?)\b/gi;
+  const SNAKE_ARTIFACT_RE = /\b[A-Za-z0-9]+(?:_[A-Za-z0-9]+){2,}\b/g;
+
+  function foldDedupeKey(label) {
+    return String(label || '')
+      .toLowerCase()
+      .replace(/[\s\-–—_·:,;|/()[\]{}.]+/g, '')
+      .trim();
+  }
+
+  function humanizeSnakeArtifact(token) {
+    const parts = token.split('_').filter(Boolean);
+    if (parts.length < 3) return token;
+    // Drop trailing numeric index or lone single-letter artifact tag (e.g. ..._T_1)
+    while (parts.length > 2 && /^\d+$/.test(parts[parts.length - 1])) {
+      parts.pop();
+    }
+    while (parts.length > 2 && /^[A-Za-z]$/.test(parts[parts.length - 1])) {
+      parts.pop();
+    }
+    const cleaned = parts.map(raw => {
+      const upper = raw.toUpperCase();
+      if (PRESERVED_ACRONYMS.has(upper)) return upper;
+      const partMatch = /^(PART|SET|BOOK|VOL|CH|EX)(\d+)$/i.exec(raw);
+      if (partMatch) {
+        const word = partMatch[1][0].toUpperCase() + partMatch[1].slice(1).toLowerCase();
+        return `${word} ${partMatch[2]}`;
+      }
+      if (/^[A-Za-z]+$/.test(raw)) {
+        return raw[0].toUpperCase() + raw.slice(1).toLowerCase();
+      }
+      return raw;
+    });
+    return cleaned.join(' ');
+  }
+
+  function cleanRawText(raw) {
+    let text = String(raw ?? '').trim();
+    if (!text) return '';
+
+    const exactSlug = DATASET_SLUG_MAP[text.toLowerCase()];
+    if (exactSlug) return exactSlug;
+
+    // Replace known dataset slugs inside compound strings
+    for (const [slug, label] of Object.entries(DATASET_SLUG_MAP)) {
+      const re = new RegExp(`\\b${slug}\\b`, 'gi');
+      text = text.replace(re, label);
+    }
+
+    // Strip full or truncated UUIDs
+    text = text.replace(UUID_FULL_OR_PREFIX_RE, ' ');
+    // Strip file extensions (.pdf, .md, etc.)
+    text = text.replace(FILE_EXT_RE, ' ');
+    // Strip Obsidian arrows
+    text = text.replace(/\s*(?:->|-->|=>|→|⟶)\s*/g, ' ');
+    // Strip hashtag tokens while preserving numeric question refs (e.g. ข้อ #12)
+    text = text.replace(/(^|\s)#(?!\d+\b)[a-zA-Z0-9_\u0E00-\u0E7F-]+/g, '$1');
+    // Normalize snake_case artifact codes (e.g. POSN_PART3_M6_KORAKOCH_T_1)
+    text = text.replace(SNAKE_ARTIFACT_RE, match => {
+      const slugHit = DATASET_SLUG_MAP[match.toLowerCase()];
+      return slugHit || humanizeSnakeArtifact(match);
+    });
+    // Replace remaining stray underscores with spaces
+    text = text.replace(/_/g, ' ');
+    // Collapse whitespace and trim stray edge punctuation
+    text = text
+      .replace(/\s+/g, ' ')
+      .replace(/^[\s\-–—·:,;|/]+|[\s\-–—·:,;|/]+$/g, '')
+      .trim();
+
+    return text;
+  }
+
+  function isNonStemText(rawText) {
+    return NON_STEM_PATTERN.test(String(rawText || ''));
+  }
+
+  /**
+   * Pure client-side sanitizer guard for graph nodes.
+   * Returns a sanitized clone, or null if the node must be dropped.
+   */
+  function sanitizeGraphNode(node, scope = 'stem') {
+    if (!node || typeof node !== 'object') return null;
+    const normalizedScope = scope === 'all' ? 'all' : 'stem';
+    const kind = String(node.kind || '').toLowerCase();
+    const subjId = String(
+      node.subject_id ?? node.subjectId ?? node.canonical_subject ?? (kind === 'subject' ? node.id : '') ?? ''
+    ).trim().toLowerCase();
+
+    if (normalizedScope === 'stem') {
+      if (kind === 'subject' && !CORE_STEM_IDS.has(subjId)) return null;
+      if (node.is_core_stem === false) return null;
+      if (subjId && !CORE_STEM_IDS.has(subjId)) return null;
+    }
+
+    const rawLabel = node.display_title || node.name_th || node.label || node.title || node.contest_name || '';
+    const rawOriginal = node.title || node.contest_name || node.name_th || node.label || '';
+    const cleaned = cleanRawText(rawLabel) || cleanRawText(rawOriginal);
+
+    // Drop unlabeled / UUID-only / artifact-only nodes
+    if (!cleaned) return null;
+
+    // Check raw subject/label strings for non-STEM terms when scope === 'stem'
+    if (normalizedScope === 'stem') {
+      const checkSubject = String(node.subject || node.sublabel || '');
+      if (isNonStemText(cleaned) || isNonStemText(rawOriginal) || isNonStemText(checkSubject)) {
+        return null;
+      }
+    }
+
+    const dedupeKey = foldDedupeKey(cleaned);
+    if (!dedupeKey) return null;
+
+    return {
+      ...node,
+      label: cleaned,
+      display_title: cleaned,
+      name_th: node.name_th != null ? cleaned : node.name_th,
+      dedupeKey
+    };
+  }
+
+  /**
+   * Pure deterministic collision-free label placement solver.
+   * Checks right, below, above, left and vertical nudge offsets (±14, ±28, ±42 px).
+   * Guarantees zero overlapping bounding boxes among returned labels.
+   */
+  function placeLabelsCollisionFree(candidates, options = {}) {
+    const width = Math.max(120, Number(options.width) || 800);
+    const height = Math.max(120, Number(options.height) || 500);
+    const pad = Number.isFinite(options.pad) ? Number(options.pad) : 6;
+    const minLeft = Number.isFinite(options.minLeft) ? Number(options.minLeft) : 10;
+    const minRight = Number.isFinite(options.minRight) ? Number(options.minRight) : 10;
+    const minTop = Number.isFinite(options.minTop) ? Number(options.minTop) : 60;
+    const minBottom = Number.isFinite(options.minBottom) ? Number(options.minBottom) : 10;
+
+    if (!Array.isArray(candidates) || !candidates.length) return [];
+
+    const ordered = candidates
+      .map((c, idx) => ({ c, idx, prio: Number(c?.priority ?? 0) }))
+      .sort((a, b) => (b.prio - a.prio) || (a.idx - b.idx));
+
+    const placed = [];
+    const maxXLimit = Math.max(minLeft, width - minRight);
+    const maxYLimit = Math.max(minTop, height - minBottom);
+
+    const clampBox = (x, y, w, h) => ({
+      x: Math.max(minLeft, Math.min(maxXLimit - w, x)),
+      y: Math.max(minTop, Math.min(maxYLimit - h, y)),
+      w,
+      h
+    });
+
+    const overlapsAny = box => placed.some(b =>
+      box.x < b.x + b.w + pad &&
+      box.x + box.w + pad > b.x &&
+      box.y < b.y + b.h + pad &&
+      box.y + box.h + pad > b.y
+    );
+
+    const nudges = [14, -14, 28, -28, 42, -42];
+
+    for (const { c } of ordered) {
+      if (!c) continue;
+      const w = Math.max(8, Number(c.w) || 48);
+      const h = Math.max(8, Number(c.h) || 18);
+      const ax = Number(c.anchorX) || 0;
+      const ay = Number(c.anchorY) || 0;
+      const align = c.align || 'center';
+      const baseX = align === 'left' ? ax : (align === 'right' ? ax - w : ax - w / 2);
+      const baseY = Number.isFinite(c.baseY) ? c.baseY : ay;
+
+      const rightX = Math.max(ax + 14, baseX + w + pad + 4);
+      const leftX = Math.min(ax - w - 14, baseX - w - pad - 4);
+      const slots = [
+        [baseX, baseY],
+        // Right, below, above, left (clearing center box cleanly)
+        [rightX, baseY],
+        [baseX, ay + h + pad + 4],
+        [baseX, ay - h - pad - 4],
+        [leftX, baseY]
+      ];
+
+      for (const dy of nudges) {
+        slots.push([baseX, baseY + dy]);
+        slots.push([rightX, baseY + dy]);
+        slots.push([leftX, baseY + dy]);
+        slots.push([baseX, ay + h + pad + 4 + dy]);
+        slots.push([baseX, ay - h - pad - 4 + dy]);
+      }
+
+      let chosen = null;
+      for (const [sx, sy] of slots) {
+        const box = clampBox(sx, sy, w, h);
+        if (box.w <= maxXLimit - minLeft + 0.5 && box.h <= maxYLimit - minTop + 0.5 && !overlapsAny(box)) {
+          chosen = box;
+          break;
+        }
+      }
+
+      // Deterministic nearest non-overlapping vertical fallback for required primary labels
+      if (!chosen && c.required && w <= maxXLimit - minLeft + 0.5 && h <= maxYLimit - minTop + 0.5) {
+        const xLanes = [baseX, rightX, leftX, minLeft, maxXLimit - w];
+        const stepY = Math.max(6, Math.round(h / 2));
+        const maxSteps = Math.ceil((maxYLimit - minTop) / stepY) + 1;
+        outer: for (let s = 1; s <= maxSteps; s++) {
+          for (const dir of [1, -1]) {
+            const ty = baseY + dir * s * stepY;
+            if (ty < minTop || ty + h > maxYLimit) continue;
+            for (const tx of xLanes) {
+              const box = clampBox(tx, ty, w, h);
+              if (!overlapsAny(box)) {
+                chosen = box;
+                break outer;
+              }
+            }
+          }
+        }
+      }
+
+      if (chosen) {
+        placed.push({ ...c, x: chosen.x, y: chosen.y, w: chosen.w, h: chosen.h });
+      }
+    }
+
+    return placed;
+  }
+
+  function sanitizeGraphData(raw, scope = 'stem') {
+    const normalizedScope = scope === 'all' ? 'all' : 'stem';
+    const rawSubjects = Array.isArray(raw?.subjects) ? raw.subjects : [];
+    const seenChapterKeys = new Set();
+    const seenIds = new Set();
+    const subjects = [];
+
+    for (const s of rawSubjects) {
+      const safeSub = sanitizeGraphNode({ ...s, kind: 'subject' }, normalizedScope);
+      if (!safeSub || safeSub.id == null || seenIds.has(String(safeSub.id))) continue;
+      seenIds.add(String(safeSub.id));
+
+      const seenSubChapKeys = new Set();
+      const chapters = [];
+      for (const ch of (Array.isArray(s.chapters) ? s.chapters : [])) {
+        const safeCh = sanitizeGraphNode({ ...ch, kind: 'chapter', subject_id: safeSub.id }, normalizedScope);
+        if (!safeCh || safeCh.id == null || seenIds.has(String(safeCh.id))) continue;
+        seenIds.add(String(safeCh.id));
+        if (seenSubChapKeys.has(safeCh.dedupeKey)) {
+          continue;
+        }
+        seenSubChapKeys.add(safeCh.dedupeKey);
+        seenChapterKeys.add(safeCh.dedupeKey);
+
+        const subtopics = [];
+        const seenTopicKeys = new Set();
+        for (const tp of (Array.isArray(ch.subtopics) ? ch.subtopics : [])) {
+          const safeTp = sanitizeGraphNode({ ...tp, kind: 'subtopic', subject_id: safeSub.id, chapter_id: safeCh.id }, normalizedScope);
+          if (!safeTp || safeTp.id == null || seenIds.has(String(safeTp.id)) || seenTopicKeys.has(safeTp.dedupeKey)) continue;
+          seenIds.add(String(safeTp.id));
+          seenTopicKeys.add(safeTp.dedupeKey);
+          subtopics.push(safeTp);
+        }
+
+        chapters.push({
+          ...safeCh,
+          name_th: safeCh.label,
+          questions: Number(safeCh.questions ?? safeCh.curated_questions ?? 0),
+          ready_labs: Number(safeCh.total_labs ?? safeCh.ready_labs ?? safeCh.diagrams ?? 0),
+          bkt_mastery_pct: safeCh.bkt_mastery_pct == null ? null : Number(safeCh.bkt_mastery_pct),
+          subtopics
+        });
+      }
+
+      chapters.sort((a, b) => String(a.id).localeCompare(String(b.id)));
+      subjects.push({
+        ...safeSub,
+        name_th: safeSub.label,
+        color: /^#[0-9a-f]{3,8}$/i.test(safeSub.color || '') ? safeSub.color : (COLORS[safeSub.id] || '#2dd4bf'),
+        questions: Number(safeSub.questions ?? safeSub.curated_questions ?? chapters.reduce((n, c) => n + c.questions, 0)),
+        ready_labs: Number(safeSub.total_labs ?? safeSub.ready_labs ?? chapters.reduce((n, c) => n + c.ready_labs, 0)),
+        bkt_mastery_pct: safeSub.bkt_mastery_pct == null ? null : Number(safeSub.bkt_mastery_pct),
+        chapters
+      });
+    }
+
+    // Deterministic subject ordering: core STEM first in canonical order
+    subjects.sort((a, b) => {
+      const ia = CORE_STEM_ORDER.indexOf(String(a.id).toLowerCase());
+      const ib = CORE_STEM_ORDER.indexOf(String(b.id).toLowerCase());
+      if (ia >= 0 && ib >= 0) return ia - ib;
+      if (ia >= 0) return -1;
+      if (ib >= 0) return 1;
+      return String(a.id).localeCompare(String(b.id));
+    });
+
+    const seenPackKeys = new Set(seenChapterKeys);
+    const collections = [];
+    for (const col of (Array.isArray(raw?.collections) ? raw.collections : [])) {
+      const safeCol = sanitizeGraphNode({ ...col, kind: 'collection' }, normalizedScope);
+      if (!safeCol) continue;
+      if (safeCol.id == null && safeCol.collection_id == null) continue;
+      const packId = 'col:' + String(safeCol.collection_id ?? safeCol.id).replace(/^col:/, '');
+      if (seenIds.has(packId) || seenPackKeys.has(safeCol.dedupeKey)) continue;
+      seenIds.add(packId);
+      seenPackKeys.add(safeCol.dedupeKey);
+      collections.push({
+        ...safeCol,
+        title: safeCol.label,
+        total: Number(safeCol.question_count ?? safeCol.total ?? 0)
+      });
+    }
+
+    const contests = [];
+    for (const ct of (Array.isArray(raw?.contests) ? raw.contests : [])) {
+      const safeCt = sanitizeGraphNode({ ...ct, kind: 'contest' }, normalizedScope);
+      if (!safeCt) continue;
+      const contestId = String(safeCt.id || 'contest:' + safeCt.label);
+      if (seenIds.has(contestId) || seenPackKeys.has(safeCt.dedupeKey)) continue;
+      seenIds.add(contestId);
+      seenPackKeys.add(safeCt.dedupeKey);
+      contests.push({
+        ...safeCt,
+        contest_name: safeCt.label,
+        total: Number(safeCt.total ?? 0)
+      });
+    }
+
+    const synapses = [];
+    for (const syn of (Array.isArray(raw?.synapses) ? raw.synapses : [])) {
+      if (!syn?.source_node || !syn?.target_node) continue;
+      synapses.push({
+        ...syn,
+        label: cleanRawText(syn.label || 'เชื่อมโยง') || 'เชื่อมโยง'
+      });
+    }
+
+    return {
+      ...raw,
+      subjects,
+      collections,
+      contests,
+      synapses,
+      obsidian_notes: (Array.isArray(raw?.obsidian_notes) ? raw.obsidian_notes : []).filter(Boolean).map(n => ({ ...n, title: cleanRawText(n.title) || 'โน้ต Obsidian' })),
+      reference_links: (Array.isArray(raw?.reference_links) ? raw.reference_links : []).filter(Boolean).map(n => ({ ...n, title: cleanRawText(n.title) || 'ลิงก์อ้างอิง' })),
+      updated_at: raw?.updated_at || null
+    };
+  }
+
+
   const icon = (name, size = 15) => (host.StemIcons ? host.StemIcons.svg(name, size) : '');
   const esc = s => (host.StemMath ? host.StemMath.escape(s) : String(s ?? ''));
   const isOneClick = () => document.documentElement.dataset.theme === 'oneclick';
@@ -42,14 +413,14 @@
     let lastSyncedAt = null;
     let syncNote = '';
 
-    let graphData = buildGraphFromFallback(taxonomy, dashboard);
+    let graphData = sanitizeGraphData(buildGraphFromFallback(taxonomy, dashboard));
     let model = computeLayout(graphData);
 
     function buildGraphFromFallback(tax, dash) {
       const dashSub = new Map((dash?.subjects || []).map(s => [s.id, s]));
       const dashCh = new Map();
       for (const s of (dash?.subjects || [])) {
-        for (const c of (s.chapters || [])) dashCh.set(c.id, c);
+        for (const c of (Array.isArray(s.chapters) ? s.chapters : [])) dashCh.set(c.id, c);
       }
       const subjects = (tax?.subjects || []).map(s => {
         const ds = dashSub.get(s.id) || {};
@@ -65,7 +436,7 @@
           errors: ds.errors || 0,
           notes: ds.notes ?? null,
           uncategorized: ds.uncategorized || 0,
-          chapters: (s.chapters || []).map(c => {
+          chapters: (Array.isArray(s.chapters) ? s.chapters : []).map(c => {
             const dc = dashCh.get(c.id) || {};
             return {
               id: c.id,
@@ -101,14 +472,14 @@
         : rawSubjectsAll;
       const hasAnyPopulated = rawSubjects.some(s =>
         (s.questions || 0) > 0 || (s.notes || 0) > 0 || (s.diagrams || 0) > 0 ||
-        (s.chapters || []).some(c => (c.questions || 0) > 0 || (c.notes || 0) > 0 || (c.diagrams || 0) > 0 || (c.errors || 0) > 0)
+        (Array.isArray(s.chapters) ? s.chapters : []).some(c => (c.questions || 0) > 0 || (c.notes || 0) > 0 || (c.diagrams || 0) > 0 || (c.errors || 0) > 0)
       );
       const useFiltered = populatedOnly && hasAnyPopulated;
       const subjects = rawSubjects
         .map(s => {
           const keptCh = useFiltered
-            ? (s.chapters || []).filter(c => (c.questions || 0) > 0 || (c.notes || 0) > 0 || (c.diagrams || 0) > 0 || (c.errors || 0) > 0 || c.id === selectedNodeId)
-            : (s.chapters || []);
+            ? (Array.isArray(s.chapters) ? s.chapters : []).filter(c => (c.questions || 0) > 0 || (c.notes || 0) > 0 || (c.diagrams || 0) > 0 || (c.errors || 0) > 0 || c.id === selectedNodeId)
+            : (Array.isArray(s.chapters) ? s.chapters : []);
           return { ...s, chapters: keptCh };
         })
         .filter(s => !useFiltered || s.chapters.length > 0 || (s.questions || 0) > 0 || s.id === selectedNodeId);
@@ -122,6 +493,7 @@
       const addNode = n => {
         if (n.vx == null) n.vx = 0;
         if (n.vy == null) n.vy = 0;
+        if (nodeMap.has(n.id)) return nodeMap.get(n.id);
         nodeMap.set(n.id, n);
         nodes.push(n);
         return n;
@@ -192,8 +564,8 @@
 
           if (showSubtopics) {
             const subs = useFiltered
-              ? (ch.subtopics || []).filter(tp => (tp.questions || 0) > 0 || tp.id === selectedNodeId)
-              : (ch.subtopics || []);
+              ? (Array.isArray(ch.subtopics) ? ch.subtopics : []).filter(tp => (tp.questions || 0) > 0 || tp.id === selectedNodeId)
+              : (Array.isArray(ch.subtopics) ? ch.subtopics : []);
             subs.forEach((tp, tIdx) => {
               const tAngle = cAngle + ((tIdx - (subs.length - 1) / 2) * 0.42);
               const tDist = 54 + (tIdx % 2) * 18;
@@ -334,7 +706,7 @@
     stage.className = 'galaxy-stage';
     const canvas = document.createElement('canvas');
     canvas.className = 'galaxy-canvas';
-    canvas.setAttribute('aria-label', 'Knowledge Constellation and Neural Map');
+    canvas.setAttribute('aria-label', 'แผนที่ความรู้');
 
     // Single clean top HUD bar (no duplicate corner HUD)
     const hud = document.createElement('div');
@@ -365,6 +737,7 @@
     searchInput.setAttribute('aria-label', 'ค้นหาวิชา บท หรือสนามสอบในแผนที่');
     searchInput.addEventListener('input', () => {
       searchQuery = searchInput.value.trim().toLowerCase();
+      scheduleRender();
       if (searchQuery) {
         const hit = model.nodes.find(n => (n.label || '').toLowerCase().includes(searchQuery));
         if (hit) focusNode(hit, false);
@@ -406,9 +779,10 @@
     const pulseToggleBtn = mkHudBtn('', 'Neural Pulse', neuralPulse, () => {
       neuralPulse = !neuralPulse;
       pulseToggleBtn.setAttribute('aria-pressed', String(neuralPulse));
+      scheduleRender();
     });
     const syncBtn = mkHudBtn('', 'ซิงก์สด', null, () => refreshLiveGraph(true));
-    const zoomInBtn = mkHudBtn('plus', 'ขยาย', null, () => { cam.targetScale = Math.min(2.6, cam.targetScale * 1.25); });
+    const zoomInBtn = mkHudBtn('plus', 'ขยาย', null, () => { cam.targetScale = Math.min(2.6, cam.targetScale * 1.25); scheduleRender(); });
     const fitAllBtn = mkHudBtn('rotateCcw', 'Fit All', null, () => resetFit());
 
     hudActions.append(pulseToggleBtn, popToggleBtn, subToggleBtn, contestToggleBtn, syncBtn, zoomInBtn, fitAllBtn);
@@ -465,7 +839,10 @@
     wrap.append(stage, inspector);
     const outer = document.createElement('div');
     outer.className = 'galaxy-container';
-    outer.append(wrap, navStrip);
+    const heading = document.createElement('h2');
+    heading.className = 'galaxy-title';
+    heading.textContent = 'แผนที่ความรู้';
+    outer.append(heading, wrap, navStrip);
     container.replaceChildren(outer);
 
     function nodeXY(n) {
@@ -579,6 +956,7 @@
     }
 
     function renderInspector() {
+      scheduleRender();
       inspector.replaceChildren();
       const sel = selectedNodeId ? model.nodeMap.get(selectedNodeId) : null;
 
@@ -611,19 +989,20 @@
           const focusBtn = document.createElement('button');
           focusBtn.type = 'button'; focusBtn.className = 'primary';
           const lbl = document.createElement('span');
-          lbl.textContent = 'เริ่มฝึกบทนี้ใน /practice';
+          lbl.textContent = 'ฝึก 5 ข้อบทนี้';
           focusBtn.append(lbl);
-          focusBtn.addEventListener('click', () => onStartPractice({ chapter_id: sel.id, subject_id: sel.subjectId, title: `ฝึกทำ · ${sel.label}` }));
+          focusBtn.title = 'เริ่มฝึกบทนี้ใน /practice';
+          focusBtn.addEventListener('click', () => onStartPractice({ chapter_id: sel.id, subject_id: sel.subjectId, count: 5, title: `ฝึกทำ · ${sel.label}` }));
           ctas.append(focusBtn);
         }
         const notesBtn = document.createElement('button');
         notesBtn.type = 'button';
-        notesBtn.innerHTML = `${icon('book', 15)}<span>เปิดตำรา & เนื้อหา</span>`;
+        notesBtn.innerHTML = `${icon('book', 15)}<span>ดูโน้ต Obsidian</span>`;
         notesBtn.addEventListener('click', () => onSelectChapter?.({ subject_id: sel.subjectId, chapter_id: sel.id }, 'notes'));
 
         const labBtn = document.createElement('button');
         labBtn.type = 'button';
-        labBtn.innerHTML = `${icon('flask', 15)}<span>คิวทำ Lab & ห้องทดลอง</span>`;
+        labBtn.innerHTML = `${icon('flask', 15)}<span>เปิด Lab บทนี้</span>`;
         labBtn.addEventListener('click', () => onSelectChapter?.({ subject_id: sel.subjectId, chapter_id: sel.id }, 'lab'));
 
         const qBtn = document.createElement('button');
@@ -917,14 +1296,17 @@
       }
     }
 
+    let graphRequestId = 0;
     async function refreshLiveGraph(forceRefit = false) {
       if (!api) return;
       try {
-        const res = await api('/hub/graph');
+        const request = ++graphRequestId;
+        const res = await api('/hub/graph?local=1&scope=stem&source_pool=curated');
+        if (request !== graphRequestId) return;
         if (!wrap.isConnected || !res?.subjects) return;
         lastSyncedAt = res.updated_at || new Date().toISOString();
         syncNote = '';
-        graphData = res;
+        graphData = sanitizeGraphData(res);
         model = computeLayout(graphData);
         if (forceRefit) fitDone = false;
         paintQuickStrip();
@@ -1178,29 +1560,12 @@
         drawPolyhedralCore(ctx, cx0, cy0, 26 * Math.min(1.25, Math.max(0.75, cam.scale)), tickTime, cream, oneClick);
       }
 
-      // Track label bounding boxes to prevent colliding pill cards
-      const placedLabels = [];
-      const tryPlaceLabel = (anchorX, anchorY, text, color, subtle, align = 'center') => {
-        ctx.font = '400 10.5px "IBM Plex Sans Thai", sans-serif';
-        const tw = ctx.measureText(text).width;
-        const padX = 6, boxW = tw + padX * 2, boxH = 16;
-        let x = align === 'left' ? anchorX : (align === 'right' ? anchorX - boxW : anchorX - boxW / 2);
-        if (align === 'left' && x + boxW > w - 12 && anchorX > boxW + 24) {
-          x = anchorX - boxW - 22;
-        }
-        const y = anchorY;
-        const collides = placedLabels.some(b => x < b.x + b.w + 4 && x + boxW + 4 > b.x && y < b.y + b.h + 2 && y + boxH + 2 > b.y);
-        if (collides) return;
-        placedLabels.push({ x, y, w: boxW, h: boxH });
-        ctx.fillStyle = oneClick ? 'rgba(255,255,255,0.9)' : (cream ? 'rgba(247,244,238,0.92)' : 'rgba(6,8,13,0.82)');
-        ctx.strokeStyle = subtle ? 'transparent' : (oneClick ? 'rgba(15,23,42,0.14)' : 'rgba(238,240,245,0.12)');
-        ctx.lineWidth = 0.8;
-        ctx.fillRect(x, y, boxW, boxH);
-        if (!subtle) ctx.strokeRect(x, y, boxW, boxH);
-        ctx.fillStyle = subtle ? (cream ? '#5e554a' : '#9aa3b2') : (cream ? '#1f1b16' : '#e4e8f0');
-        ctx.textAlign = 'center';
-        ctx.textBaseline = 'middle';
-        ctx.fillText(text, x + boxW / 2, y + boxH / 2);
+      const labelCandidates = [];
+      const tryPlaceLabel = (anchorX, anchorY, text, color, subtle, align = 'center', priority = 0) => {
+        if (anchorX < 0 || anchorX > w || anchorY < 0 || anchorY > h) return;
+        ctx.font = '500 11.5px "IBM Plex Sans Thai", sans-serif';
+        labelCandidates.push({ anchorX, anchorY, text, color, subtle, align, priority,
+          required: priority >= 80, w: ctx.measureText(text).width + 12, h: 19 });
       };
 
       // Draw nodes in layer order: collections/contests/subtopics -> chapters -> subjects
@@ -1249,7 +1614,7 @@
           ctx.font = '600 11.5px "IBM Plex Sans Thai", sans-serif';
           ctx.textAlign = 'center';
           ctx.textBaseline = 'middle';
-          ctx.fillText(n.label, sx, sy);
+          tryPlaceLabel(sx, sy + rr + 4, n.label, n.color, false, 'center', 100);
         } else {
           ctx.fillStyle = n.color;
           ctx.beginPath(); ctx.arc(sx, sy, n.kind === 'chapter' ? 3.4 : 2.3, 0, Math.PI * 2); ctx.fill();
@@ -1259,14 +1624,25 @@
               ? `${n.label} (${n.questions > 999 ? (n.questions / 1000).toFixed(1) + 'k' : n.questions})`
               : n.label;
             if (viewMode === 'neural') {
-              tryPlaceLabel(sx + rr + 6, sy - 8, txt.slice(0, 26), n.color, n.kind === 'subtopic', 'left');
+              tryPlaceLabel(sx + rr + 6, sy - 8, txt.slice(0, 26), n.color, n.kind === 'subtopic', 'left', isActive ? 120 : n.kind === 'chapter' ? 80 : 20);
             } else {
-              tryPlaceLabel(sx, sy + rr + 4, txt.slice(0, 26), n.color, n.kind === 'subtopic', 'center');
+              tryPlaceLabel(sx, sy + rr + 4, txt.slice(0, 26), n.color, n.kind === 'subtopic', 'center', isActive ? 120 : n.kind === 'chapter' ? 80 : 20);
             }
           }
         }
         ctx.restore();
       }
+      const hudHeight = hud.getBoundingClientRect().bottom - stage.getBoundingClientRect().top;
+      const placedLabels = placeLabelsCollisionFree(labelCandidates, { width: w, height: h, minTop: Math.max(8, hudHeight + 4), pad: 3 });
+      for (const lbl of placedLabels) {
+        ctx.fillStyle = cream ? '#f7f4ee' : '#151923';
+        ctx.fillRect(lbl.x, lbl.y, lbl.w, lbl.h);
+        ctx.fillStyle = cream ? '#1f1b16' : '#e4e8f0';
+        ctx.font = '500 11.5px "IBM Plex Sans Thai", sans-serif';
+        ctx.textAlign = 'center'; ctx.textBaseline = 'middle';
+        ctx.fillText(lbl.text, lbl.x + lbl.w / 2, lbl.y + lbl.h / 2);
+      }
+
     }
 
     function hitNode(clientX, clientY) {
@@ -1300,6 +1676,7 @@
     });
 
     canvas.addEventListener('pointermove', e => {
+      scheduleRender();
       if (draggingNode && dragLast) {
         const dx = (e.clientX - dragLast[0]) / cam.scale;
         const dy = (e.clientY - dragLast[1]) / cam.scale;
@@ -1341,6 +1718,7 @@
       e.preventDefault();
       const factor = e.deltaY < 0 ? 1.12 : 0.89;
       cam.targetScale = Math.max(0.28, Math.min(2.8, cam.targetScale * factor));
+      scheduleRender();
     }, { passive: false });
 
     canvas.addEventListener('click', e => {
@@ -1357,22 +1735,34 @@
       }
     });
 
-    let rafId = 0, paused = false;
-    const loop = () => {
-      if (!wrap.isConnected || paused) { rafId = 0; return; }
+    let rafId = 0, paused = false, framesLeft = 0, destroyed = false;
+    function loop() {
+      rafId = 0;
+      if (destroyed || paused || !wrap.isConnected) return;
+      if (framesLeft <= 1) {
+        cam.x = cam.targetX; cam.y = cam.targetY; cam.scale = cam.targetScale;
+      }
       renderFrame();
-      rafId = requestAnimationFrame(loop);
-    };
+      if (--framesLeft > 0) rafId = requestAnimationFrame(loop);
+    }
+    function scheduleRender() {
+      if (destroyed || paused || !wrap.isConnected) return;
+      framesLeft = isReducedMotion() ? 1 : 36;
+      if (!rafId) rafId = requestAnimationFrame(loop);
+    }
     const setPaused = next => {
       paused = Boolean(next);
       if (paused) {
-        if (rafId) { cancelAnimationFrame(rafId); rafId = 0; }
-      } else if (!rafId && wrap.isConnected) {
-        rafId = requestAnimationFrame(loop);
-      }
+        if (rafId) cancelAnimationFrame(rafId);
+        rafId = 0;
+      } else scheduleRender();
     };
+    const removalObserver = typeof MutationObserver === 'function' ? new MutationObserver(() => { if (!wrap.isConnected) destroy(); }) : null;
+    removalObserver?.observe(document.body, { childList: true, subtree: true });
+    const sizeObserver = typeof ResizeObserver === 'function' ? new ResizeObserver(scheduleRender) : null;
+    sizeObserver?.observe(stage);
     const ac = new AbortController();
-    window.addEventListener('3pstem:theme-change', renderFrame, { signal: ac.signal });
+    window.addEventListener('3pstem:theme-change', scheduleRender, { signal: ac.signal });
     window.addEventListener('3pstem:data-changed', () => refreshLiveGraph(), { signal: ac.signal });
     document.addEventListener('visibilitychange', () => setPaused(document.hidden), { signal: ac.signal });
     const vpObs = host.StemLoader?.observeViewport
@@ -1380,20 +1770,17 @@
       : null;
 
     renderInspector();
-    rafId = requestAnimationFrame(loop);
+    scheduleRender();
     refreshLiveGraph();
 
-    return {
-      refresh: refreshLiveGraph,
-      setPaused,
-      destroy() {
-        paused = true;
-        vpObs?.disconnect?.();
-        cancelAnimationFrame(rafId);
-        ac.abort();
-      }
-    };
+    function destroy() {
+      if (destroyed) return;
+      destroyed = true; paused = true; ++graphRequestId;
+      sizeObserver?.disconnect(); removalObserver?.disconnect();
+      vpObs?.disconnect?.(); cancelAnimationFrame(rafId); ac.abort();
+    }
+    return { refresh: refreshLiveGraph, setPaused, destroy };
   }
 
-  host.StemGalaxy = { mount };
+  host.StemGalaxy = { mount, sanitizeGraphData, sanitizeGraphNode, cleanRawText, placeLabelsCollisionFree };
 })(window);

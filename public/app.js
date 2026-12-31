@@ -159,14 +159,23 @@ function selectedPath() {
 }
 
 function syncTabs() {
-  const active = state.tab === 'overview' ? 'overview'
+  const activeWorkspace = state.tab === 'overview' ? 'learn'
+    : state.tab === 'chat' ? 'learn'
+    : (state.tab === 'dashboard' || state.tab === 'chapters' || state.tab === 'notes') ? 'graph'
+    : (state.tab === 'practice' || state.tab === 'questions') ? 'practice'
+    : (state.tab === 'lab' || state.tab === 'lab-manager') ? 'labs'
+    : 'learn';
+  const activeView = state.tab === 'overview' ? 'overview'
     : state.tab === 'chat' ? 'chat'
     : state.tab === 'dashboard' ? 'dashboard'
     : state.tab === 'practice' ? 'practice'
     : (state.tab === 'lab-manager' || (state.tab === 'lab' && !state.target.chapter_id)) ? 'lab'
     : (state.target.chapter_id || ['chapters', 'notes', 'lab'].includes(state.tab)) ? 'chapters' : 'questions';
-  for (const link of $('sections').querySelectorAll('[data-view]')) {
-    if (link.dataset.view === active) link.setAttribute('aria-current', 'page');
+  for (const link of $('sections').querySelectorAll('a')) {
+    const matches = link.dataset.workspace
+      ? link.dataset.workspace === activeWorkspace
+      : link.dataset.view === activeView;
+    if (matches) link.setAttribute('aria-current', 'page');
     else link.removeAttribute('aria-current');
   }
   $('study-utility')?.removeAttribute('aria-current');
@@ -325,6 +334,8 @@ async function startQuickPractice(opts = {}) {
     collection_id: colId,
     contest_name: opts.contest_name || '',
     source_pool: opts.source_pool || 'curated',
+    has_lab: opts.has_lab ? '1' : '',
+    diff_min: opts.diff_min ?? null, diff_max: opts.diff_max ?? null,
     mode: opts.mode || '',
     error_drill: Boolean(opts.error_drill),
     count,
@@ -346,7 +357,7 @@ async function startQuickPractice(opts = {}) {
     window.__launchStemPracticeSet({
       set: res.set,
       questions: res.questions,
-      forceSplit: opts.forceSplit === true,
+      forceSplit: opts.forceSplit === true || Boolean(opts.has_lab),
       onNextSet: prevIds => startQuickPractice({ ...opts, exclude_ids: prevIds })
     });
   } catch (err) {
@@ -1048,11 +1059,19 @@ async function displayQuestions(container, generation, before = '', signal = und
 }
 
 let activeViewAbort = null;
+let activeLearnHub = null;
+let activeLabStudio = null;
+let activeGalaxy = null;
+let activePracticeWorkbench = null;
 let lastPrimaryRoute = null;
 
 async function reload() {
   const generation = ++state.generation;
   activeViewAbort?.abort?.();
+  activeLearnHub?.unmount?.(); activeLearnHub = null;
+  activeLabStudio?.unmount?.(); activeLabStudio = null;
+  activeGalaxy?.destroy?.(); activeGalaxy = null;
+  activePracticeWorkbench?.unmount?.(); activePracticeWorkbench = null;
   if (activePracticeCleanup) {
     try { activePracticeCleanup(); } catch {}
     activePracticeCleanup = null;
@@ -1085,13 +1104,33 @@ async function reload() {
   document.body.classList.toggle('is-dashboard-page', state.tab === 'dashboard');
   document.body.classList.toggle('is-practice-page', state.tab === 'practice');
   document.body.classList.toggle('is-chat-page', state.tab === 'chat');
+  document.body.classList.toggle('is-lab-page', state.tab === 'lab');
+  document.body.classList.toggle('is-graph-page', state.tab === 'chapters' || state.tab === 'dashboard');
+  window.__stemTarget = state.target;
   dashboard.hidden = true;
   wbHome.hidden = true;
   if (state.tab !== 'notes') $('uploads').hidden = true;
 
   try {
     if (isOverview) {
-      window.StemStudyHome.renderHome(content);
+      activeLearnHub = window.StemLearnHub.mount(content, window.StemStore, {
+        api, requestOptions, message, taxonomy: state.taxonomy,
+        startPractice: startQuickPractice,
+        resume: async () => {
+          const saved = window.StemFocusRunner.loadPracticeSession?.();
+          if (saved?.questions?.length) return window.StemStudyHome.navigate('practice');
+          const entry = window.StemStore.state.summary?.resume;
+          if (entry?.kind === 'question' && entry.id) {
+            const result = await api('/questions?question_id=' + encodeURIComponent(entry.id));
+            if (result.items?.length) return launchSingleQuestion(result.items[0]);
+          }
+          if (entry?.kind === 'lab') return window.StemStudyHome.navigate('lab', { chapter_id: entry.chapter_id }, { lab_id: entry.id });
+          if (entry?.chapter_id) return window.StemStudyHome.navigate('notes', { chapter_id: entry.chapter_id });
+          window.StemStudyHome.navigate('questions', {}, { subview: 'sets' });
+        },
+        navigate: (ws, p) => window.StemStore.actions.navigate(ws, p),
+        openNotes: target => choose(target, {}, 'notes')
+      });
     } else if (state.tab === 'chat' && window.StemChatStudio) {
       const initialPrompt = state.prompt || '';
       state.prompt = '';
@@ -1204,7 +1243,16 @@ async function reload() {
         content.append(empty);
       }
     } else if (state.tab === 'chapters') {
-      window.StemStudyHome.renderChapters(content);
+      activeGalaxy = window.StemGalaxy.mount(content, {
+        api, requestOptions, message, taxonomy: state.taxonomy, dashboard: state.dashboard,
+        activeTarget: state.target, defaultMode: 'neural',
+        onSelectChapter: (target, tab) => choose(target, {}, tab),
+        onSelectCollection: colId => choose({}, { collection_id: String(colId), subview: 'sets' }, 'questions'),
+        onOpenTab: tab => window.StemStudyHome.navigate(tab),
+        onOpenCopilot: (target, label) => window.StemStore.actions.openCopilot({ target, label }),
+        onOpenCandidates: subjId => choose({ subject_id: subjId }, { subview: 'bank' }, 'questions'),
+        onTaxonomyUpdate: applyTaxonomyUpdate, onStartPractice: opts => startQuickPractice(opts)
+      });
     } else if (state.tab === 'lab-manager') {
       window.StemLabManager.render(content,signal);
     } else if (state.tab === 'notes') {
@@ -1240,35 +1288,19 @@ async function reload() {
         });
       }
     } else if (state.tab === 'lab') {
-      if (state.target.chapter_id && typeof loadChapterPanel === 'function') {
-        await loadChapterPanel(content, generation, 'lab');
-      } else {
+      if (state.labSubView === 'queue' || state.labSubView === 'manage') {
         displayGlobalLab(content, signal);
+      } else {
+        activeLabStudio = window.StemLabStudio.mount(content, window.StemStore, {
+          api, requestOptions, message, taxonomy: state.taxonomy, target: state.target,
+          requestedLabId: state.requestedLabId,
+          labContext: item => labContext(item, { subject_id: item.subject_id, chapter_id: item.chapter_id }),
+          scope: state.target.subject_id && !window.StemLabStudio.isCoreStemSubject(state.target.subject_id) ? 'all' : 'stem'
+        });
       }
     } else if (state.tab === 'questions') {
-      let bankHost = content;
-      if (window.StemBankView?.mountShell) {
-        const mounted = window.StemBankView.mountShell(content, {
-          api,
-          activeSubView: state.questionSubView,
-          onSelectSubView: view => window.StemStudyHome.navigate('questions', {}, { subview: view })
-        });
-        bankHost = mounted?.subHost || content;
-      } else {
-        const tabs = node('nav', '', 'lab-switcher-bar');
-        tabs.setAttribute('aria-label', 'มุมมองคลังโจทย์');
-        for (const [view, label] of [
-          ['sets', 'ชุดข้อสอบ 3PMock'], ['bank', 'สำรวจโจทย์รายข้อ'],
-          ['freehand', 'แสดงวิธีทำ / พิสูจน์'], ['errors', 'ทบทวนข้อผิด'],
-          ['archive', 'คลังโจทย์กลาง EN']
-        ]) {
-          const tab = button(label, () => window.StemStudyHome.navigate('questions', {}, { subview: view }), 'chip-btn');
-          tab.setAttribute('aria-pressed', String(state.questionSubView === view));
-          tabs.append(tab);
-        }
-        content.append(tabs);
-      }
-
+      const renderLegacySubview = async (bankHost, requestedView, subSignal) => {
+        const signal = subSignal || activeViewAbort?.signal;
       if (state.questionSubView === 'errors') {
         const errBox = node('section', '', 'callout is-warning');
         errBox.append(
@@ -1529,6 +1561,26 @@ async function reload() {
         if (state.questionId) bankHost.append(button('กลับไปดูโจทย์ทั้งหมด', () => { state.questionId = ''; return reload(); }));
         await displayQuestions(bankHost, generation, '', signal);
       }
+      };
+      if (window.StemPracticeWorkbench?.mount && !state.questionId && !state.uncategorized && !(state.collectionId && state.questionSubView === 'sets')) {
+        activePracticeWorkbench = window.StemPracticeWorkbench.mount(content, window.StemStore, {
+          api, requestOptions, message, taxonomy: state.taxonomy, target: state.target,
+          subview: state.questionSubView, collectionId: state.collectionId, search: state.search,
+          archiveLab: state.archiveLab, startPractice: startQuickPractice, launchSingleQuestion,
+          openPrompt: typeof openPrompt === 'function' ? openPrompt : undefined,
+          openImport: typeof openImport === 'function' ? openImport : undefined,
+          onRefresh: () => refreshDashboard().catch(() => {}),
+          onNavigateSubview: view => window.StemStudyHome.navigate('questions', {}, { subview: view }),
+          renderSubview: renderLegacySubview
+        });
+      } else {
+        // Preserve scoped bank and collection deep links.
+        const mounted = window.StemBankView?.mountShell(content, {
+          api, activeSubView: state.questionSubView,
+          onSelectSubView: view => window.StemStudyHome.navigate('questions', {}, { subview: view })
+        });
+        await renderLegacySubview(mounted?.subHost || content, state.questionSubView, signal);
+      }
     }
     if (generation === state.generation) $('status').textContent = '';
   } catch (err) {
@@ -1634,26 +1686,52 @@ $('upload-form').addEventListener('submit', async event => {
 });
 
 $('sections').addEventListener('click', event => {
-  const view = event.target.closest('[data-view]')?.dataset.view;
-  if (!view || !state.taxonomy || event.button !== 0 || event.metaKey || event.ctrlKey || event.shiftKey || event.altKey) return;
+  const link = event.target.closest('a[data-workspace], a[data-view]');
+  if (!link || !state.taxonomy || event.button !== 0 || event.metaKey || event.ctrlKey || event.shiftKey || event.altKey) return;
   event.preventDefault();
+  const view = link.dataset.view || window.StemStore?.WORKSPACE_TO_TAB?.[link.dataset.workspace] || 'overview';
   window.StemStudyHome.navigate(view);
 });
 
 const managementButton = $('study-utility');
 const managementPanel = $('study-manage-panel');
 function manage(open) {
-  managementButton.setAttribute('aria-expanded', String(open));
-  managementPanel.hidden = !open;
+  if (window.StemAdminSheet?.toggle) {
+    if (open) window.StemAdminSheet.open();
+    else window.StemAdminSheet.close();
+    return;
+  }
+  managementButton?.setAttribute('aria-expanded', String(open));
+  if (managementPanel) managementPanel.hidden = !open;
 }
-managementButton.addEventListener('click', () => manage(managementPanel.hidden));
+managementButton?.addEventListener('click', () => {
+  if (window.StemAdminSheet?.toggle) window.StemAdminSheet.toggle();
+  else manage(Boolean(managementPanel?.hidden));
+});
+$('ai-key-pill')?.addEventListener('click', () => {
+  if (window.StemAdminSheet?.open) window.StemAdminSheet.open('ai');
+  else if (typeof window.openEngine === 'function') window.openEngine().catch(() => {});
+});
 document.addEventListener('click', event => {
-  if (!managementPanel.contains(event.target) && !managementButton.contains(event.target)) manage(false);
+  if (managementPanel && !managementPanel.hidden && !managementPanel.contains(event.target) && !managementButton?.contains(event.target)) manage(false);
 });
 document.addEventListener('keydown', event => {
-  if (event.key === 'Escape' && !managementPanel.hidden) { manage(false); managementButton.focus(); }
+  if (event.key === 'Escape' && managementPanel && !managementPanel.hidden) { manage(false); managementButton?.focus(); }
 });
-managementPanel.addEventListener('click', event => { if (event.target.closest('button')) manage(false); });
+managementPanel?.addEventListener('click', event => { if (event.target.closest('button')) manage(false); });
+window.addEventListener('3pstem:route-change', event => {
+  const detail = event?.detail || {};
+  const mappedView = detail.legacyTab || window.StemStore?.WORKSPACE_TO_TAB?.[detail.workspace] || 'overview';
+  const p = detail.params || {};
+  const nextTarget = {};
+  if (p.subject_id) nextTarget.subject_id = p.subject_id;
+  if (p.chapter_id) nextTarget.chapter_id = p.chapter_id;
+  if (p.subtopic_id) nextTarget.subtopic_id = p.subtopic_id;
+  choose(nextTarget, p, mappedView, { fromLocation: true });
+  if (p.open_admin && window.StemAdminSheet?.open) {
+    queueMicrotask(() => window.StemAdminSheet.open(p.open_admin));
+  }
+});
 for (const [id, view, subview] of [
   ['study-lab-manager', 'lab-manager', ''], ['study-lab-queue', 'lab', 'queue'], ['study-pdf-import', 'questions', 'arena'],
   ['study-papers', 'questions', 'papers'], ['study-sets', 'questions', 'sets'], ['study-bank', 'questions', 'bank']
@@ -1756,7 +1834,7 @@ $('tax-manage-toggle')?.addEventListener('click', el => {
 
 $('tax-uncategorized')?.addEventListener('click', () => openUncategorizedQueue());
 
-window.__stemCopilot = window.StemCopilot?.create({
+window.__stemCopilot = window.StemCopilot?.mountSlideOver(window.StemStore, {
   api,
   requestOptions,
   message,
@@ -1766,13 +1844,37 @@ window.__stemCopilot = window.StemCopilot?.create({
     if (state.target.chapter_id === chapterId && state.tab === 'questions') reload().catch(() => {});
   }
 });
-$('copilot-toggle')?.addEventListener('click', () => {
-  if (window.StemStudyHome?.navigate) {
+function toggleHeaderCopilot() {
+  if (window.StemStore?.actions?.toggleCopilot && window.__stemCopilot) {
+    window.StemStore.actions.toggleCopilot();
+    const expanded = Boolean(window.StemStore.state?.copilot?.open);
+    $('copilot-toggle')?.setAttribute('aria-expanded', String(expanded));
+  } else if (window.__stemCopilot?.toggle) {
+    window.__stemCopilot.toggle();
+    const isOpen = Boolean($('copilot-drawer') && !$('copilot-drawer').hidden);
+    $('copilot-toggle')?.setAttribute('aria-expanded', String(isOpen));
+  } else if (window.StemStudyHome?.navigate) {
     window.StemStudyHome.navigate('chat', state.target || {});
-  } else {
-    window.__stemCopilot?.toggle();
   }
+}
+$('copilot-toggle')?.addEventListener('click', toggleHeaderCopilot);
+$('study-quick-copilot')?.addEventListener('click', toggleHeaderCopilot);
+$('copilot-close')?.addEventListener('click', () => {
+  if (window.StemStore?.actions?.closeCopilot) {
+    window.StemStore.actions.closeCopilot();
+  }
+  $('copilot-toggle')?.setAttribute('aria-expanded', 'false');
 });
+
+if (window.StemStore?.subscribe) {
+  window.StemStore.subscribe((storeState, storeMeta) => {
+    if (typeof window.syncKeyPill === 'function') {
+      window.syncKeyPill(storeMeta?.readyKeys, storeMeta?.totalKeys);
+    }
+    const copilotBtn = $('copilot-toggle');
+    if (copilotBtn) copilotBtn.setAttribute('aria-expanded', String(Boolean(storeState?.copilot?.open)));
+  });
+}
 
 async function loadMasteryOverview() {
   try {
@@ -1792,9 +1894,11 @@ async function loadMasteryOverview() {
 }
 
 async function bootTaxonomy() {
+  window.StemStore?.actions?.init?.().catch(() => {});
   const cached = loadTaxonomyCache();
   if (cached && !state.taxonomy) {
     state.taxonomy = cached;
+    if (window.StemStore?.state) window.StemStore.state.taxonomy = cached;
     buildTaxonomy();
     window.StemStudyHome.showLocation();
     window.StemStudyHome.refreshBadge();
@@ -1803,6 +1907,7 @@ async function bootTaxonomy() {
     api('/taxonomy?source_pool=curated').then(fresh => {
       if (!fresh) return;
       state.taxonomy = fresh;
+      if (window.StemStore?.state) window.StemStore.state.taxonomy = fresh;
       saveTaxonomyCache(fresh);
       if (state.masteryItems.length && window.StemMasteryUI?.buildChapterMasteryMap) {
         state.masteryByChapter = window.StemMasteryUI.buildChapterMasteryMap(state.masteryItems, fresh);
@@ -1820,6 +1925,7 @@ async function bootTaxonomy() {
   try {
     const taxonomy = await api('/taxonomy?source_pool=curated');
     state.taxonomy = taxonomy;
+    if (window.StemStore?.state) window.StemStore.state.taxonomy = taxonomy;
     saveTaxonomyCache(taxonomy);
     buildTaxonomy();
     window.StemStudyHome.showLocation();

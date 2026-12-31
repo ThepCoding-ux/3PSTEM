@@ -95,36 +95,63 @@
     };
   }
 
+  const THAI_SUBJECT_MAP = {
+    'คณิตศาสตร์': 'math',
+    'ฟิสิกส์': 'physics',
+    'เคมี': 'chemistry',
+    'ชีววิทยา': 'biology',
+    math: 'math',
+    mathematics: 'math',
+    physics: 'physics',
+    chemistry: 'chemistry',
+    biology: 'biology'
+  };
+
+  const NON_STEM_RE = /(สังคมศึกษา|สังคม|ภาษาอังกฤษ|ภาษาไทย|เศรษฐศาสตร์|ประวัติศาสตร์|ภูมิศาสตร์|หน้าที่พลเมือง|วรรณคดี|ศาสนา|social|english|thai|economics|history|geography|civics|literature|humanities)/i;
+
+  function resolveSubject(q = {}) {
+    const direct = String(q.stem_subject_id || '').trim().toLowerCase();
+    if (direct && THAI_SUBJECT_MAP[direct]) return THAI_SUBJECT_MAP[direct];
+    if (direct && NON_STEM_RE.test(direct)) return 'non_stem';
+
+    const ch = String(q.stem_chapter_id || '').trim().toLowerCase();
+    const chPrefix = ch.includes('.') ? ch.split('.')[0] : '';
+    if (chPrefix && THAI_SUBJECT_MAP[chPrefix]) return THAI_SUBJECT_MAP[chPrefix];
+    if (chPrefix && NON_STEM_RE.test(chPrefix)) return 'non_stem';
+
+    for (const rawField of [q.canonical_subject, q.subject]) {
+      const val = String(rawField || '').trim();
+      if (!val) continue;
+      if (THAI_SUBJECT_MAP[val.toLowerCase()]) return THAI_SUBJECT_MAP[val.toLowerCase()];
+      if (THAI_SUBJECT_MAP[val]) return THAI_SUBJECT_MAP[val];
+      if (NON_STEM_RE.test(val)) return 'non_stem';
+      return 'non_stem';
+    }
+    if (direct) return 'non_stem';
+    return '';
+  }
+
   function starterForChapter(chapterId, preferredRenderer = '') {
-    const chList = host.StemStarterLabs?.forChapter?.(chapterId) || [];
-    if (preferredRenderer) {
-      const hit = chList.find(l => l.renderer === preferredRenderer);
-      if (hit) return hit;
-    }
-    if (chList.length) return chList[0];
-    const all = host.StemStarterLabs?.LABS || [];
-    if (preferredRenderer) {
-      const hitAll = all.find(l => l.renderer === preferredRenderer);
-      if (hitAll) return hitAll;
-    }
-    return all[0] || null;
+    const list = host.StemStarterLabs?.forChapter?.(chapterId) || [];
+    return (preferredRenderer ? list.find(l => l.renderer === preferredRenderer) : list[0]) || null;
   }
 
   function inferForQuestion(q = {}) {
     const text = `${q.title || ''}\n${q.content || ''}`;
     const low = text.toLowerCase();
     const ch = String(q.stem_chapter_id || '');
-    const sub = String(q.stem_subject_id || '');
+    const sub = resolveSubject(q);
+    if (sub === 'non_stem' || (ch && sub && !ch.startsWith(sub + '.'))) return null;
     const title = String(q.title || 'เครื่องมือทด 3PSTEM').slice(0, 80);
 
     // 1. Physics electricity -> Circuit Simulator
-    if (ch === 'physics.electricity' || /circuit|resistor|voltage|capacitor|ohm|ammeter|วงจรไฟฟ้า/i.test(low)) {
+    if ((!sub || sub === 'physics') && (ch === 'physics.electricity' || (!ch && /circuit|resistor|voltage|capacitor|ohm|ammeter|วงจรไฟฟ้า/i.test(low)))) {
       const starter = starterForChapter('physics.electricity', 'circuit_sim');
       if (starter) return { renderer: starter.renderer, spec: starter.spec, label: 'กระดานวงจรไฟฟ้า (Circuit Sim)', isAutoTool: true, extractedExprs: [] };
     }
 
     // 2. Physics optics / wave / SHM / projectile
-    if (ch === 'physics.waves' || ch === 'physics.mechanics' || /wave|optics|lens|projectile|harmonic|คลื่น|แสง|โปรเจกไทล์/i.test(low)) {
+    if ((!sub || sub === 'physics') && (ch === 'physics.waves' || ch === 'physics.mechanics' || /wave|optics|lens|projectile|harmonic|คลื่น|แสง|โปรเจกไทล์/i.test(low))) {
       const starter = starterForChapter(ch || 'physics.waves', 'optics_wave');
       if (starter) return { renderer: starter.renderer, spec: starter.spec, label: 'ห้องจำลองฟิสิกส์ (Sim)', isAutoTool: true, extractedExprs: [] };
     }
@@ -146,6 +173,8 @@
       const starter = starterForChapter('math.calculus', 'surface_3d');
       if (starter) return { renderer: 'surface_3d', spec: starter.spec, label: 'พื้นผิวสามมิติ', isAutoTool: true, extractedExprs: [] };
     }
+
+    if (sub && sub !== 'math') return null;
 
     // 5. Try extracting real functions directly from the question text
     const extracted = extractExpressionsFromContent(q.content || '');
@@ -171,13 +200,13 @@
     }
 
     // 6. Geometry interactive starter
-    if (ch === 'math.geometry' || /\b(triangle|circle|chord|tangent|polygon|circumscribed|inscribed)\b|สามเหลี่ยม|วงกลม/i.test(low)) {
+    if (ch === 'math.geometry' || (!ch && /\b(triangle|circle|chord|tangent|polygon|circumscribed|inscribed)\b|สามเหลี่ยม|วงกลม/i.test(low))) {
       const starter = starterForChapter('math.geometry', 'jsxgraph');
       if (starter) return { renderer: starter.renderer, spec: starter.spec, label: 'กระดานเรขาคณิต (Geometry)', isAutoTool: true, extractedExprs: [] };
     }
 
     // 7. Default Interactive 2D Grapher
-    const fallbackStarter = starterForChapter(ch || 'math.algebra', 'graph_2d');
+    const fallbackStarter = starterForChapter(ch, 'graph_2d');
     if (fallbackStarter) {
       return { renderer: fallbackStarter.renderer, spec: fallbackStarter.spec, label: 'กราฟ 2 มิติ & พารามิเตอร์', isAutoTool: true, extractedExprs: [] };
     }
