@@ -22,16 +22,34 @@
     ['always', 'แสดงระหว่างทำ'], ['hint', 'เปิดเป็นคำใบ้'], ['solution_only', 'เฉพาะตอนดูเฉลย']
   ];
 
+  const filters = [
+    ['all', 'ทั้งหมด'], ['has_lab', 'มี Lab แล้ว'], ['multi_version', 'มีหลายเวอร์ชัน'],
+    ['unverified', 'รอยืนยัน Lab'], ['verified', 'ยืนยันแล้ว (Verified)'], ['no_lab', 'ยังไม่มี Lab']
+  ];
+  const reviewLabels = { verified: 'Verified Lab', unverified: 'รอยืนยัน', archived: 'เก็บเข้ากรุ' };
+  const versionName = item => 'v' + item.version_no;
+
   function displayTitle(q) {
     return String(q.title || q.content || 'โจทย์').replace(/<[^>]+>/g, ' ').replace(/\s+/g, ' ').trim().slice(0, 130);
   }
 
   function badge(q, verifiedOnly) {
     const lab = q.verified_labs?.[0];
+    if (!verifiedOnly && q.primary_lab) return reviewBadge(q.primary_lab);
     const label = lab ? (verifiedOnly ? (lab.source === 'resource' && !labTypes[lab.renderer] ? 'Dual-Mode' : labTypes[lab.renderer] || (q.stem_subject_id === 'biology' ? 'Bio' : q.stem_subject_id === 'physics' ? 'Physics' : '2D'))
       : 'มี Lab · ' + (rendererOptions.find(([key]) => key === lab.renderer)?.[1] || (lab.source === 'resource' ? 'Dual-Mode' : lab.renderer)))
       : q.in_lab_queue ? 'อยู่ในคิวสร้าง' : 'ยังไม่มี Lab';
     return node('span', label, 'qw-badge ' + (lab ? 'is-ready' : q.in_lab_queue ? 'is-queued' : ''));
+  }
+
+  function reviewBadge(item) {
+    return node('span', reviewLabels[item.review_status], 'qw-badge ' +
+      (item.review_status === 'verified' ? 'is-ready' : item.review_status === 'unverified' ? 'is-queued' : ''));
+  }
+
+  function versionBadges(container, q) {
+    if (q.primary_lab) container.append(node('span', versionName(q.primary_lab) + ' · ใช้งานอยู่', 'qw-badge'));
+    if (q.lab_version_count > 1) container.append(node('span', q.lab_version_count + ' เวอร์ชัน', 'qw-badge'));
   }
 
   function rich(parent, value, tag = 'div') {
@@ -138,8 +156,8 @@
       controls.set(key, field(form, name, control));
       return control;
     };
-    if (!verifiedOnly) add('lab_status', 'สถานะ Lab', dropdown([
-      ['', 'ทั้งหมด'], ['ready', 'มี Lab แล้ว'], ['missing', 'ยังไม่มี Lab'], ['queued', 'อยู่ในคิวสร้าง'], ['errors', 'Error Log']
+    if (!verifiedOnly) add('lab_status', 'คิวและข้อผิดพลาด', dropdown([
+      ['', 'ทุกข้อ'], ['queued', 'อยู่ในคิวสร้าง'], ['errors', 'Error Log']
     ]));
     const subject = add('subject_id', 'วิชา', dropdown([['', 'ทุกวิชา'], ...taxonomy.subjects.map(s => [s.id, s.name_th])]));
     const chapter = add('chapter_id', 'บทเรียน', dropdown([['', 'ทุกบทเรียน']]));
@@ -181,6 +199,28 @@
     root.append(form, split);
     container.append(root);
 
+    let activeFilter = 'all';
+    let currentPanel = 'versions';
+    let reviewAnchor = '';
+    const filterButtons = new Map();
+    if (!verifiedOnly) {
+      const bar = node('div', '', 'qw-version-filters');
+      bar.setAttribute('role', 'group');
+      bar.setAttribute('aria-label', 'ตัวกรองเวอร์ชัน Lab');
+      for (const [key, label] of filters) {
+        const count = node('span', '', 'qw-filter-count tabular-num');
+        const control = button(label, () => {
+          activeFilter = key;
+          for (const [id, item] of filterButtons) item.control.setAttribute('aria-pressed', String(id === key));
+          resetAndLoad();
+        }, 'chip-btn');
+        control.setAttribute('aria-pressed', String(key === activeFilter));
+        control.append(count);
+        filterButtons.set(key, { control, count });
+        bar.append(control);
+      }
+      root.prepend(bar);
+    }
     const rows = new Map();
     let selected = null;
     let next = null;
@@ -209,14 +249,17 @@
       const title = button(displayTitle(q), () => inspect(q, { reveal: true }), 'qw-row-title');
       title.setAttribute('aria-pressed', String(selected?.id === q.id));
       const top = node('div', '', 'qw-row-top');
-      top.append(node('span', 'Q#' + q.id, 'qw-id'), badge(q, verifiedOnly));
+      const badges = node('div', '', 'qw-version-badges');
+      versionBadges(badges, q);
+      badges.append(badge(q, verifiedOnly));
+      top.append(node('span', 'Q#' + q.id, 'qw-id'), badges);
       const sub = taxonomy.subjects.find(s => s.id === q.stem_subject_id);
       const chap = sub?.chapters.find(c => c.id === q.stem_chapter_id);
       const labels = [sub?.name_th || q.subject, chap?.name_th, q.collection_display_title || q.collection_title || q.contest_name].filter(Boolean);
       const meta = node('p', labels.join(' · '), 'qw-meta');
       const foot = node('div', '', 'qw-row-foot');
       const actions = node('div', '', 'tools');
-      if (q.has_lab) actions.append(button(verifiedOnly ? 'พรีวิว Lab' : 'เปิด Lab', () => inspect(q, { reveal: true, jumpToLab: true })));
+      if (q.has_lab || q.lab_version_count) actions.append(button(verifiedOnly ? 'พรีวิว Lab' : 'เปิด Lab', () => inspect(q, { reveal: true, jumpToLab: true })));
       actions.append(button('ฝึกข้อนี้', () => practice(q), verifiedOnly ? 'primary' : ''));
       if (!verifiedOnly) foot.append(node('span', `ทำ ${q.attempt_count || 0} · ผิดพลาด ${q.error_count || 0}`, 'qw-meta tabular-num'));
       foot.append(actions);
@@ -242,6 +285,7 @@
       stopPreview();
       const request = new AbortController();
       previewRequest = request;
+      if (selected?.id !== q.id) currentPanel = 'versions';
       markSelected(q);
       root.classList.toggle('is-detail', reveal || root.classList.contains('is-detail'));
       const head = node('header', '', 'qw-detail-head');
@@ -256,6 +300,7 @@
       head.append(back, metadata, heading);
       const actions = node('div', '', 'tools');
       actions.append(button('ฝึกข้อนี้', () => practice(q), 'primary'));
+      if (verifiedOnly) actions.append(button('จัดการเวอร์ชัน', () => window.StemStore.actions.navigate('manage', { question_id: q.id })));
       head.append(actions);
 
       const stem = node('section', '', 'qw-question-stem');
@@ -294,6 +339,9 @@
       if (isAdmin) {
         labActions.append(
           button('เพิ่ม Lab', () => labEditor(q, null, refresh)),
+          button('Hybrid AI Lab Studio', () => StemAiLabStudio.open({
+            question_id: q.id, question: q, subject_id: q.stem_subject_id, chapter_id: q.stem_chapter_id
+          }, refresh)),
           button('คัดลอก AI Lab Prompt', async control => {
             control.disabled = true;
             try {
@@ -325,7 +373,39 @@
         }
       }
 
-      detail.replaceChildren(head, actionStatus, ...(verifiedOnly ? [lab, stem] : [stem]));
+      detail.replaceChildren(head, actionStatus);
+      const info = node('div', '', 'qw-question-info');
+      const testPanel = node('section', '', 'qw-version-test');
+      const stage = node('div', '', 'qw-preview');
+      const previewTitle = node('h3', 'พรีวิว Lab');
+      const previewControl = node('div', '', 'qw-version-preview-control');
+      testPanel.append(previewTitle, previewControl, stage);
+      info.append(stem);
+      const tabs = node('nav', '', 'qw-version-tabs');
+      tabs.setAttribute('aria-label', 'ส่วนของรายละเอียดโจทย์');
+      const panelControls = new Map();
+      function openPanel(panel) {
+        currentPanel = panel;
+        for (const [name, control] of panelControls) control.setAttribute('aria-pressed', String(name === panel));
+        lab.hidden = panel !== 'versions';
+        testPanel.hidden = panel === 'info';
+        info.hidden = panel !== 'info';
+      }
+      if (verifiedOnly) detail.append(lab, stem);
+      else {
+        for (const [name, title] of [
+          ['versions', 'เวอร์ชัน Lab (' + (q.lab_version_count || 0) + ')'],
+          ['preview', 'พรีวิว & ทดสอบ'],
+          ['info', 'ข้อมูลโจทย์ & หมวดหมู่']
+        ]) {
+          const control = button(title, () => openPanel(name), 'chip-btn');
+          panelControls.set(name, control);
+          tabs.append(control);
+        }
+        detail.append(tabs, lab, testPanel, info);
+        stage.append(node('p', 'เลือกเวอร์ชันเพื่อทดสอบ Lab', 'hint'));
+        openPanel(jumpToLab ? 'preview' : currentPanel);
+      }
       if (isAdmin && !verifiedOnly) {
         const taxonomyPanel = node('section', '', 'qw-classification');
         taxonomyPanel.append(node('h3', 'จัดหมวดโจทย์'));
@@ -340,103 +420,120 @@
             refresh();
           } catch (error) { actionStatus.textContent = message(error); control.disabled = false; }
         }));
-        detail.append(taxonomyPanel);
+        info.append(taxonomyPanel);
       }
-      if (!verifiedOnly) detail.append(lab);
+
       if (reveal && small.matches) {
         heading.focus({ preventScroll: true });
         detail.scrollIntoView({ block: 'start' });
       }
 
       try {
-        const options = { signal: request.signal };
-        const [diagrams, resources] = await Promise.all([
-          api(labRoute(q.id) + '/diagrams' + (isAdmin ? '?include_solution=1' : ''), options),
-          api(labRoute(q.id) + '/labs' + (isAdmin ? '?admin_preview=1' : ''), options)
-        ]);
+        const response = await api(labRoute(q.id) + '/labs' + (isAdmin ? '?admin_preview=1' : ''), { signal: request.signal });
         if (request.signal.aborted) return;
-        const verified = new Set((q.verified_labs || []).map(item => item.source + ':' + item.id));
-        const labs = [
-          ...(diagrams.items || []).map(item => ({ item, kind: 'diagram', label: item.spec?.title || item.lab_code || item.renderer })),
-          ...(resources.question_labs || []).map(item => ({ item, kind: 'resource', label: item.title }))
-        ].filter(({ item, kind }) => !verifiedOnly || verified.has(kind + ':' + item.id));
+        const versions = (response.versions || []).filter(item => !verifiedOnly ||
+          item.is_primary && item.review_status === 'verified');
         labBody.replaceChildren();
-        if (!labs.length) {
-          labBody.append(node('p', 'ยังไม่มี Lab สำหรับข้อนี้', 'hint'));
-          return;
-        }
-        const stage = node('div', '', 'qw-preview');
-        async function change(control, method, endpoint, data, confirmation) {
-          if (confirmation && !window.confirm(confirmation)) return;
-          control.disabled = true;
-          try {
-            await api(endpoint, data ? requestOptions(method, data) : { method });
-            refresh();
-          } catch (err) { actionStatus.textContent = message(err); }
-          finally { control.disabled = false; }
-        }
-        function preview({ item, kind }) {
+        function preview(item) {
           if (mountedLab?.dispose) mountedLab.dispose();
           else mountedLab?.destroy?.();
           mountedLab = null;
-          StemDiagrams.disposeWithin(stage);
           stage.replaceChildren();
-          if (kind === 'resource') {
+          previewTitle.textContent = 'พรีวิว ' + versionName(item) + ' · ' + item.title;
+          if (item.lab_source === 'resource') {
             mountedLab = StemResourceStudio.launchResourceViewer(item, stage, {
-              managed: false, solutionUnlocked: resources.solution_unlocked
+              managed: false, solutionUnlocked: response.solution_unlocked
             });
             if (!mountedLab) stage.append(node('p', 'Lab นี้ยังไม่มี Workbench ให้เล่น', 'hint'));
-          } else {
+          } else if (item.spec) {
             mountedLab = StemDiagrams.mountRenderer(stage, item.renderer, item.spec, { eager: true, inline: true });
+          } else {
+            stage.append(node('p', 'เปิด Lab นี้ไม่ได้ ตรวจรูปแบบสเปกแล้วบันทึกใหม่', 'hint'));
           }
         }
         if (verifiedOnly) {
-          const picker = dropdown(labs.map(({ label }, index) => [index, label]));
-          if (labs.length > 1) field(labBody, 'เลือก Lab', picker);
-          picker.addEventListener('change', () => preview(labs[Number(picker.value)]));
-          labBody.append(stage);
-          preview(labs[0]);
-        } else {
-          for (const [index, entry] of labs.entries()) {
-            const { item, kind, label } = entry;
-            const card = node('article', '', 'qw-lab-item');
-            const controls = node('div', '', 'tools');
-            const endpoint = kind === 'resource' ? '/registry/' + encodeURIComponent(item.id) : '/diagrams/' + item.id;
-            controls.append(button('พรีวิว / เล่น', () => {
-              card.append(stage);
-              preview(entry);
-            }));
-            if (isAdmin || item.can_manage) {
-              if (kind === 'resource' && item.binding_id) {
-                controls.append(button(item.hidden_for_practice ? 'แสดงในโจทย์นี้' : 'ซ่อนจากโจทย์นี้', control =>
-                  change(control, 'PATCH', endpoint + '/bind/' + item.binding_id, { hidden_for_practice: !item.hidden_for_practice })));
-              }
-              controls.append(button('แก้ไข / แทนที่', () => labEditor(q, item, refresh)));
-              const unbind = kind === 'resource'
-                ? endpoint + '/bind/' + item.binding_id : labRoute(q.id) + endpoint;
-              if (kind === 'diagram' || item.binding_id) {
-                controls.append(button('ยกเลิกผูกกับข้อนี้', control => change(control, 'DELETE', unbind, null, 'ยกเลิกการผูก Lab นี้กับ Q#' + q.id + '?')));
-              }
-              controls.append(button('ลบ Lab', control => change(control, 'DELETE', endpoint, null, 'ลบ Lab นี้ออกจากคลังและทุกข้อที่ผูกไว้?'), 'danger-quiet'));
-              if (kind === 'diagram') {
-                const select = dropdown(visibilityOptions, item.visibility);
-                field(card, 'การแสดงผล', select);
-                select.addEventListener('change', async () => {
-                  await change(select, 'PATCH', endpoint, { visibility: select.value });
-                  if (select.isConnected) select.value = item.visibility;
-                });
-              }
-            }
-            card.prepend(node('h4', label));
-            card.append(controls);
-            labBody.append(card);
-            if (jumpToLab && index === 0) {
-              card.append(stage);
-              preview(entry);
-            }
-          }
-          if (jumpToLab) lab.scrollIntoView({ block: 'start' });
+          if (versions[0]) {
+            labBody.append(stage);
+            preview(versions[0]);
+          } else labBody.append(node('p', 'ยังไม่มี Lab หลักที่ยืนยันแล้ว', 'hint'));
+          return;
         }
+        if (!versions.length) labBody.append(node('p', 'ยังไม่มีเวอร์ชัน Lab สำหรับข้อนี้', 'hint'));
+        for (const item of versions) {
+          const card = node('article', '', 'qw-lab-item qw-version-card');
+          const badges = node('div', '', 'qw-version-badges');
+          badges.append(node('span', versionName(item), 'qw-badge tabular-num'));
+          if (item.is_primary) badges.append(node('span', 'ใช้งานอยู่ (หลัก)', 'qw-badge is-ready'));
+          const kind = item.lab_source === 'resource'
+            ? (item.resource_kind === '2d_problem_lab' ? 'Dual-Mode' : StemResourceStudio.KIND_LABELS?.[item.resource_kind] || item.resource_kind)
+            : rendererOptions.find(([key]) => key === item.renderer)?.[1] || item.renderer;
+          badges.append(reviewBadge(item), node('span', kind, 'qw-badge'));
+          const date = node('time', item.created_at ? new Date(item.created_at.replace(' ', 'T') + (item.created_at.endsWith('Z') ? '' : 'Z')).toLocaleString('th-TH') : '', 'qw-meta');
+          if (item.created_at) date.dateTime = item.created_at.replace(' ', 'T');
+          const controls = node('div', '', 'tools');
+          card.append(badges, node('h4', item.title), date, controls);
+          const notes = node('details', '', 'qw-version-note');
+          notes.append(node('summary', 'บันทึกการตรวจทาน'));
+          const note = isAdmin ? field(notes, 'บันทึกการตรวจทาน', input('text', item.version_note || '')) : null;
+          if (note) note.maxLength = 1000;
+          else if (item.version_note) card.append(node('p', item.version_note, 'hint'));
+          const versionEndpoint = labRoute(q.id) + '/labs/' + encodeURIComponent(item.lab_key);
+          async function mutate(control, action) {
+            if (action === 'delete' && !window.confirm('ลบการผูก ' + versionName(item) + ' กับ Q#' + q.id + '?')) return;
+            control.disabled = true;
+            try {
+              if (action === 'delete') {
+                const data = await api(versionEndpoint, { method: 'DELETE' });
+                reviewAnchor = data.primary?.lab_key || '';
+              } else {
+                await api(versionEndpoint, requestOptions('PATCH', { action, version_note: note.value }));
+                reviewAnchor = item.lab_key;
+              }
+              currentPanel = 'versions';
+              refresh();
+            } catch (error) { actionStatus.textContent = message(error); }
+            finally { control.disabled = false; }
+          }
+          controls.append(button('พรีวิว', () => {
+            preview(item);
+            previewControl.querySelector('select').value = item.lab_key;
+            openPanel('preview');
+            tabs.scrollIntoView({ block: 'start' });
+          }));
+          if (isAdmin) {
+            if (item.review_status === 'archived') controls.append(button('กู้คืน', control => mutate(control, 'restore')));
+            else {
+              if (!item.is_primary) controls.append(button('ตั้งเป็นหลัก', control => mutate(control, 'set_primary')));
+              controls.append(item.review_status === 'verified'
+                ? button('ยกเลิกการยืนยัน', control => mutate(control, 'unverify'))
+                : button('ยืนยัน Lab', control => mutate(control, 'verify'), 'primary'));
+              if (!item.is_shared) controls.append(button('แก้ไข Lab', () => labEditor(q, item, refresh)));
+              controls.append(button('เก็บเข้ากรุ', control => mutate(control, 'archive')));
+            }
+            controls.append(button('ลบเวอร์ชันนี้', control => mutate(control, 'delete'), 'danger-quiet'));
+            notes.append(button('บันทึกการตรวจทาน', control => mutate(control, 'note'), 'btn-quiet'));
+            card.append(notes);
+          }
+          if (item.lab_key === reviewAnchor) {
+            reviewAnchor = '';
+            requestAnimationFrame(() => {
+              if (!card.isConnected) return;
+              const first = controls.querySelector('button');
+              first?.focus({ preventScroll: true });
+              card.scrollIntoView({ block: 'start' });
+            });
+          }
+          labBody.append(card);
+        }
+        const primary = versions.find(item => item.is_primary);
+        if (versions.length) {
+          const first = primary || versions[0];
+          const select = dropdown(versions.map(item => [item.lab_key, versionName(item) + ' · ' + item.title]), first.lab_key);
+          field(previewControl, 'เวอร์ชันที่ทดสอบ', select);
+          select.addEventListener('change', () => preview(versions.find(item => item.lab_key === select.value)));
+          preview(first);
+        }
+        if (jumpToLab) testPanel.scrollIntoView({ block: 'start' });
       } catch (err) {
         if (!request.signal.aborted) labBody.textContent = message(err);
       }
@@ -447,7 +544,14 @@
       const request = new AbortController();
       listRequest = request;
       const query = new URLSearchParams({ limit: '18' });
-      if (verifiedOnly) query.set('has_lab', '1');
+      if (verifiedOnly) {
+        query.set('has_lab', '1');
+        query.set('lab_filter', 'verified');
+        query.set('primary_lab_only', '1');
+      } else {
+        if (activeFilter !== 'all') query.set('lab_filter', activeFilter);
+        if (!before) query.set('include_lab_counts', '1');
+      }
       for (const [key, control] of controls) if (control.value.trim()) query.set(key, control.value.trim());
       if (before) query.set('before', before);
       status.textContent = 'กำลังโหลด…';
@@ -455,6 +559,9 @@
       try {
         const data = await api('/questions?' + query, { signal: request.signal });
         if (request.signal.aborted) return;
+        if (data.lab_counts) {
+          for (const [key, item] of filterButtons) item.count.textContent = Number(data.lab_counts[key] || 0).toLocaleString('th-TH');
+        }
         if (!before) { rows.clear(); list.replaceChildren(); }
         for (const q of data.items) list.append(makeRow(q));
         next = data.next_before;
@@ -464,7 +571,11 @@
           let match = data.items.find(item => String(item.id) === String(prefer));
           if (!match && prefer) {
             const direct = new URLSearchParams({ question_id: prefer });
-            if (verifiedOnly) direct.set('has_lab', '1');
+            if (verifiedOnly) {
+              direct.set('has_lab', '1');
+              direct.set('lab_filter', 'verified');
+              direct.set('primary_lab_only', '1');
+            }
             match = (await api('/questions?' + direct, { signal: request.signal })).items[0];
           }
           if (request.signal.aborted) return;

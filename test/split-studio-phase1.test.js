@@ -263,3 +263,26 @@ test('Focus Workbench hydrates resources even with preloaded empty diagrams, wit
   assert.ok(!flatten(left).some(n => n.className === 'fr-lab-empty'));
   assert.ok(flatten(left).some(n => n.tagName === 'IFRAME'));
 });
+
+test('Focus version selection is explicit and skips archived Labs', () => {
+  const { selectLabVersion } = require('../public/js/focus-runner.js');
+  const old = { lab_key: 'diagram-37', review_status: 'verified' };
+  const primary = { lab_key: 'resource-9', is_primary: true, review_status: 'unverified' };
+  const archived = { lab_key: 'resource-10', is_primary: true, review_status: 'archived' };
+  assert.equal(selectLabVersion([archived, old, primary]), primary);
+  assert.equal(selectLabVersion([old, primary], old.lab_key), old);
+  assert.equal(selectLabVersion([archived, old], archived.lab_key), null);
+});
+
+test('question inspector, verified library and Hybrid Studio consume the version contract', () => {
+  const manager = read('public/js/question-workspaces.js');
+  const studio = read('public/js/ai-lab-studio.js');
+  const server = read('server.js');
+  assert.match(manager, /include_lab_counts/);
+  assert.match(manager, /query.set\('lab_filter', 'verified'\)/);
+  assert.match(manager, /item\.is_primary && item\.review_status === 'verified'/);
+  assert.match(manager, /ลบเวอร์ชันนี้/);
+  assert.match(studio, /targetInfo\.versions\.length && !saveMode\.value/);
+  assert.match(studio, /expected_lab_key:/);
+  assert.match(server, /labs\/\(\?:resource\|diagram\)/);
+});

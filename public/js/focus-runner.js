@@ -212,6 +212,11 @@
     }
   }
 
+  function selectLabVersion(versions, selectedKey) {
+    const available = versions.filter(item => item.review_status !== 'archived');
+    return available.find(item => item.lab_key === selectedKey) || available.find(item => item.is_primary) || null;
+  }
+
   function launchSet({
     set = {}, questions = [], api, requestOptions, message,
     onDone, onNextSet, forceSplit = false, practiceLab, openPrompt, openImport,
@@ -505,12 +510,10 @@
     const isDrawn = q => DRAWN_FORMATS.has(questionFormat(q));
     const hasCustomAlwaysLab = q => Array.isArray(q.diagrams) && q.diagrams.some(d => (d.visibility || 'always') !== 'solution_only');
 
-    // An empty (or populated) diagram array says nothing about stem_resources.
-    // Only skip hydration when both question Lab sources have been loaded.
-    const loadedDiagramIds = new Set(
-      questions.filter(q => Array.isArray(q?.diagrams) &&
-        (Array.isArray(q.dual_labs?.question_labs) || Array.isArray(q.dual_labs?.items))).map(q => q.id)
-    );
+    // Refresh the primary selection even when resuming a locally saved session.
+    const loadedDiagramIds = new Set(initialState ? [] : questions.filter(q => q._freshLabResponse).map(q => q.id));
+    const versionRefreshPending = new Set(questions.filter(q => !loadedDiagramIds.has(q.id) &&
+      (q.lab_version_count || Array.isArray(q.dual_labs?.versions) || (initialState && q.has_lab))).map(q => q.id));
 
     async function ensureQuestionDiagrams(q) {
       if (!q || !api || loadedDiagramIds.has(q.id)) return;
@@ -527,6 +530,7 @@
         }
         q.hidden_solution_diagrams = Number(res?.hidden_solution_diagrams || 0);
         if (dualRes?.ok) {
+          versionRefreshPending.delete(q.id);
           q.dual_labs = {
             ...dualRes,
             question_labs: Array.isArray(dualRes.question_labs) ? dualRes.question_labs : (Array.isArray(dualRes.items) ? dualRes.items : []),
@@ -534,10 +538,11 @@
             chapter_diagrams: Array.isArray(dualRes.chapter_diagrams) ? dualRes.chapter_diagrams : []
           };
         }
+        if (!dualRes?.ok) loadedDiagramIds.delete(q.id);
         if (questions[idx]?.id === q.id && !finished && !disposed) {
-          const hasQLab = Boolean(q.diagrams?.length || q.dual_labs?.question_labs?.length);
+          const hasQLab = Boolean(q.dual_labs?.versions?.length || q.diagrams?.length || q.dual_labs?.question_labs?.length);
           const hasChLab = Boolean(q.dual_labs?.chapter_labs?.length || q.dual_labs?.chapter_diagrams?.length);
-          if (hasQLab && !['pdf', 'canvas'].includes(leftModes.get(q.id)) && (q.verified_labs?.length || hasCustomAlwaysLab(q) || q.dual_labs?.question_labs?.length || set.include_solution_diagrams)) {
+          if (hasQLab && !['pdf', 'canvas'].includes(leftModes.get(q.id)) && (q.dual_labs?.versions?.length || q.verified_labs?.length || hasCustomAlwaysLab(q) || q.dual_labs?.question_labs?.length || set.include_solution_diagrams)) {
             leftModes.set(q.id, 'question_lab');
             setSplitState(true, 'question_lab');
           } else if (splitOpen) {
@@ -655,7 +660,9 @@
         .filter(item => verified('resource', item.id));
       const chapterDualLabs = Array.isArray(q.dual_labs?.chapter_labs) ? q.dual_labs.chapter_labs : [];
       const chapterDiagrams = Array.isArray(q.dual_labs?.chapter_diagrams) ? q.dual_labs.chapter_diagrams : [];
-      const qLabCount = qDiagrams.length + questionDualLabs.length;
+      const versions = versionRefreshPending.has(q.id) ? [] : Array.isArray(q.dual_labs?.versions)
+        ? q.dual_labs.versions.filter(item => item.review_status !== 'archived') : null;
+      const qLabCount = versions ? versions.length : qDiagrams.length + questionDualLabs.length;
       const chLabCount = chapterDualLabs.length + chapterDiagrams.length;
       const fmt = questionFormat(q);
 
@@ -672,7 +679,7 @@
 
       vsModes.replaceChildren();
       const modeChoices = [
-        ['question_lab', qLabCount ? `แล็บประจำข้อ (${qLabCount})` : 'แล็บประจำข้อ'],
+        ['question_lab', !versions && qLabCount ? `แล็บประจำข้อ (${qLabCount})` : 'แล็บประจำข้อ'],
         ['chapter_lab', chLabCount ? `แล็บประจำบท (${chLabCount})` : 'แล็บประจำบท'],
         ['canvas', isDrawn(q) ? 'กระดาษแสดงวิธีทำ' : 'กระดานทด (Canvas)']
       ];
@@ -691,7 +698,7 @@
       }
 
       vsActions.replaceChildren();
-      if (!qLabCount) {
+      if (!qLabCount && !versionRefreshPending.has(q.id)) {
         const queueBtn = el('button', 'btn-quiet', '+ ใส่คิวทำ Lab');
         if (host.StemLabQueueSync?.bindButton) {
           host.StemLabQueueSync.bindButton(queueBtn, q, {
@@ -794,7 +801,58 @@
             activeLeftInstance = host.StemDiagrams.mountRenderer(stageHost, overrideAutoSpec.renderer, overrideAutoSpec.spec, { eager: true, inline: true });
           }
         } else if (mode === 'question_lab') {
-          if (questionDualLabs.length && host.StemResourceStudio?.launchResourceViewer) {
+          if (versionRefreshPending.has(q.id)) {
+            vsMount.append(el('p', 'hint', 'กำลังโหลดเวอร์ชัน Lab หลัก…'));
+          }
+          if (versions?.length) {
+            const selected = selectLabVersion(versions, activeLabIds.get(q.id));
+            const tools = el('div', 'tools fr-version-controls');
+            if (versions.length > 1 || !selected) {
+              const picker = el('select');
+              picker.setAttribute('aria-label', 'เวอร์ชัน Lab');
+              if (!selected) picker.add(new Option('เลือกเวอร์ชัน', ''));
+              for (const item of versions) {
+                const name = 'v' + item.version_no + (item.is_primary ? ' · หลัก' : '');
+                const option = new Option(name, item.lab_key, false, item === selected);
+                option.title = item.title;
+                picker.add(option);
+              }
+              picker.addEventListener('change', () => {
+                activeLabIds.set(q.id, picker.value);
+                renderVisualStage(q);
+                vsMount.querySelector('.fr-version-controls select')?.focus();
+              });
+              tools.append(picker);
+            }
+            if (runnerMode !== 'exam') {
+              const manage = el('a', 'button', 'จัดการเวอร์ชัน');
+              manage.href = '/?workspace=manage&question_id=' + encodeURIComponent(q.id);
+              manage.addEventListener('click', event => {
+                if (event.button || event.metaKey || event.ctrlKey || event.shiftKey || event.altKey) return;
+                if (!host.StemStore?.actions) return;
+                event.preventDefault();
+                if (!isPageMode) dialog.close();
+                host.StemStore.actions.navigate('manage', { question_id: q.id });
+              });
+              tools.append(manage);
+            }
+            vsMount.append(tools);
+            if (!selected) {
+              vsMount.append(el('p', 'hint', 'Lab หลักยังเปิดไม่ได้สำหรับข้อนี้'));
+            } else {
+              const title = el('h3', 'fr-version-title', selected.title);
+              const stage = el('div', 'fr-version-stage');
+              vsMount.append(title, stage);
+              if (selected.lab_source === 'resource') {
+                activeLeftInstance = host.StemResourceStudio?.launchResourceViewer?.(selected, stage, {
+                  managed: false, solutionUnlocked: Boolean(q.dual_labs.solution_unlocked)
+                });
+              } else if (selected.spec) {
+                host.StemDiagrams?.append(stage, selected, { questionId: q.id, revealed: set.verified_lab_only || selected.visibility !== 'hint', eager: true, viewport: false });
+              }
+            }
+          }
+          if (!versions && questionDualLabs.length && host.StemResourceStudio?.launchResourceViewer) {
             const dlWrap = el('div', 'fr-vs-dual-list');
             const dlHead = el('div', 'fr-vs-banner');
             dlHead.append(
@@ -808,7 +866,7 @@
               managed: false, solutionUnlocked: Boolean(q.dual_labs?.solution_unlocked)
             });
           }
-          if (qDiagrams.length && host.StemDiagrams) {
+          if (!versions && qDiagrams.length && host.StemDiagrams) {
             const wrap = el('div', 'diagram-list fr-vs-diagrams');
             vsMount.append(wrap);
             const selectedId = activeLabIds.get(q.id);
@@ -866,7 +924,7 @@
               revealed: set.verified_lab_only || current.visibility !== 'hint', eager: true, viewport: false
             });
           }
-          if (!qLabCount) {
+          if (!qLabCount && !versionRefreshPending.has(q.id)) {
             if (chLabCount) {
               const tip = el('div', 'fr-vs-banner');
               const switchChBtn = el('button', 'chip-btn', `เปิดแล็บประจำบท (${chLabCount})`);
@@ -1798,7 +1856,7 @@
         }
         queueActions.append(addQueueBtn);
 
-        if (qDual.length && host.StemDualLabViewer?.mount) {
+        if (!Array.isArray(q.dual_labs?.versions) && qDual.length && host.StemDualLabViewer?.mount) {
           const dlBox = el('section', 'callout');
           dlBox.append(el('h4', '', q.dual_labs.solution_unlocked ? 'แล็บประจำข้อ (ปลดล็อก Solution Lab แล้ว)' : 'แล็บประจำข้อ (Workbench พร้อมใช้)'));
           const dlSlot = el('div', '', '');
@@ -2629,7 +2687,7 @@
           chapter_id: q.stem_chapter_id, session_title: set.title || q.stem_chapter_name || q.title, split: wantSplit
         } }));
       }
-      if ((q.has_lab || q.verified_labs?.length || Number(q.diagram_count || 0) > 0 || (wantSplit && prefMode !== 'canvas')) && !loadedDiagramIds.has(q.id)) {
+      if ((q.lab_version_count || q.has_lab || q.verified_labs?.length || Number(q.diagram_count || 0) > 0 || (wantSplit && prefMode !== 'canvas')) && !loadedDiagramIds.has(q.id)) {
         ensureQuestionDiagrams(q);
       }
 
@@ -3141,6 +3199,7 @@
 
   host.StemFocusRunner = { launchSet, renderSetsHub, questionFormat };
   Object.assign(host.StemFocusRunner, {
+    selectLabVersion,
     loadPracticeSession,
     savePracticeSession,
     figureUrl,

@@ -65,6 +65,95 @@
     qContentIn.rows = 3;
     qContentIn.value = initial.question?.content || initial.question_content || '';
 
+    const targetSummary = el('section', '', 'ai-version-target');
+    targetSummary.setAttribute('aria-label', 'โจทย์ที่จะบันทึก Lab');
+    const saveSettings = el('div', '', 'ai-version-save');
+    const saveMode = host.field(saveSettings, 'วิธีบันทึก Lab', host.dropdown([['', 'เลือกวิธีบันทึก']]));
+    const targetStatus = el('p', '', 'hint');
+    targetStatus.setAttribute('role', 'status');
+    let lookup;
+    let targetInfo;
+    let inspectedQuestionId;
+    let commitButton;
+    function syncCommit() {
+      if (!commitButton) return;
+      commitButton.disabled = scopeSel.value === 'question' && (!targetInfo ||
+        Number(qIdIn.value) !== targetInfo.id || (targetInfo.versions.length > 0 && !saveMode.value));
+    }
+    saveMode.addEventListener('change', syncCommit);
+    async function inspectTarget() {
+      lookup?.abort();
+      targetInfo = null;
+      saveSettings.hidden = true;
+      targetSummary.replaceChildren();
+      targetSummary.hidden = scopeSel.value !== 'question';
+      syncCommit();
+      if (targetSummary.hidden) return;
+      targetSummary.append(targetStatus);
+      const id = Number(qIdIn.value);
+      if (!Number.isSafeInteger(id) || id < 1) {
+        targetStatus.textContent = 'ระบุ Q# เพื่อดูโจทย์ก่อนบันทึก';
+        return;
+      }
+      targetStatus.textContent = 'กำลังตรวจสอบ Q#' + id + '…';
+      const request = new AbortController();
+      lookup = request;
+      try {
+        const [questions, labs] = await Promise.all([
+          host.api('/questions?question_id=' + id, { signal: request.signal }),
+          host.api('/questions/' + id + '/labs?admin_preview=1', { signal: request.signal })
+        ]);
+        if (request.signal.aborted) return;
+        const q = questions.items?.[0];
+        if (!q) throw new Error('ไม่พบโจทย์ Q#' + id);
+        targetInfo = { id, subject_id: q.stem_subject_id, chapter_id: q.stem_chapter_id,
+          versions: labs.versions || [], primary: labs.versions?.find(item => item.is_primary) };
+        if (inspectedQuestionId !== id) {
+          if (Number(initial.question_id) !== id) {
+            conceptIn.value = q.title || '';
+            qContentIn.value = q.content || '';
+          }
+          if (q.stem_subject_id && [...picker.subject.options].some(option => option.value === q.stem_subject_id)) {
+            picker.subject.value = q.stem_subject_id;
+            picker.subject.dispatchEvent(new Event('change'));
+            if (q.stem_chapter_id) picker.chapter.value = q.stem_chapter_id;
+          }
+          inspectedQuestionId = id;
+        }
+        const heading = el('h3', 'Q#' + id + ' · ' + (q.title || 'โจทย์ที่จะบันทึก'), '');
+        const stem = el('div', '', 'ai-version-stem');
+        host.StemMath?.renderInto(stem, q.content || q.title);
+        if (!host.StemMath) stem.textContent = q.content || q.title;
+        targetSummary.replaceChildren(heading, stem);
+        if (q.choices?.length) {
+          const choices = el('ul', '', 'ai-version-choices');
+          for (const choice of q.choices) {
+            const text = typeof choice === 'object' ? choice?.text ?? choice?.content ?? '' : choice;
+            const li = el('li', text);
+            host.StemMath?.renderInto(li, text);
+            choices.append(li);
+          }
+          targetSummary.append(choices);
+        }
+        if (targetInfo.versions.length) {
+          saveMode.replaceChildren(new Option('เลือกวิธีบันทึก', ''),
+            new Option('บันทึกเป็นเวอร์ชันใหม่ (v' + labs.next_version_no + ' และตั้งเป็นหลัก)', 'new_version'));
+          if (targetInfo.primary) saveMode.append(new Option('แทนที่เวอร์ชันปัจจุบัน (ไม่สร้างซ้ำ)', 'replace_active'));
+          saveMode.value = '';
+          saveSettings.hidden = false;
+        }
+        syncCommit();
+      } catch (error) {
+        if (!request.signal.aborted) targetStatus.textContent = host.message ? host.message(error) : error.message;
+      }
+    }
+    function changeTarget() {
+      renderLivePreview(null);
+      inspectTarget();
+    }
+    scopeSel.addEventListener('change', changeTarget);
+    qIdIn.addEventListener('input', changeTarget);
+
     const gearPanel = el('div', '', 'ai-studio-gear');
     const previewHost = el('div', '', 'ai-studio-preview');
     const warnBox = el('div', '', 'callout is-warning');
@@ -79,10 +168,11 @@
       const target = picker.read();
       const scope = scopeSel.value || 'question';
       const qVal = Number(qIdIn.value);
+      const matchedQuestion = scope === 'question' && targetInfo?.id === qVal ? targetInfo : null;
       return {
         scope,
-        subject_id: target.subject_id || '',
-        chapter_id: target.chapter_id || '',
+        subject_id: (matchedQuestion ? matchedQuestion.subject_id : target.subject_id) || '',
+        chapter_id: (matchedQuestion ? matchedQuestion.chapter_id : target.chapter_id) || '',
         question_id: (scope === 'question' && Number.isSafeInteger(qVal) && qVal > 0) ? qVal : null,
         depth_level: depthSel.value,
         lab_kind: kindSel.value,
@@ -105,6 +195,7 @@
       activePreview?.dispose?.();
       activePreview = null;
       previewHost.replaceChildren();
+      commitButton = null;
       latestCandidate = candidate;
       if (!candidate) return;
 
@@ -124,6 +215,10 @@
           }
           if (ctx.scope === 'question' && !ctx.question_id) {
             throw new Error('กรุณาระบุรหัสโจทย์สำหรับแล็บประจำข้อ หรือสลับขอบเขตเป็นแล็บประจำบท');
+          }
+          if (ctx.scope === 'question' && (!targetInfo || targetInfo.id !== ctx.question_id ||
+            (targetInfo.versions.length && !saveMode.value))) {
+            throw new Error('ตรวจสอบโจทย์และเลือกวิธีบันทึกก่อน');
           }
           const bindings = [];
           if (ctx.scope === 'question' && ctx.question_id) {
@@ -157,6 +252,10 @@
             depth_level: candidate.depth_level || ctx.depth_level || 'L2_HS',
             title: candidate.title,
             summary_th: candidate.summary_th || '',
+            ...(ctx.scope === 'question' ? {
+              save_mode: targetInfo.versions.length ? saveMode.value : 'new_version',
+              expected_lab_key: saveMode.value === 'replace_active' ? targetInfo.primary?.lab_key : undefined
+            } : {}),
             workbench_spec: candidate.workbench_spec || {},
             solution_spec: candidate.solution_spec || {},
             bindings
@@ -180,13 +279,16 @@
           dialog.close();
         } catch (err) {
           status.textContent = host.message ? host.message(err) : String(err?.message || err);
+          if (err?.message === 'ACTIVE_LAB_CHANGED') inspectTarget();
         } finally {
           if (!savedOk) {
             saving = false;
-            btn.disabled = false;
+            syncCommit();
           }
         }
       }, 'primary');
+      commitButton = saveBtn;
+      syncCommit();
       head.append(saveBtn);
       previewHost.append(head);
 
@@ -293,11 +395,13 @@
     }
 
     dialog.addEventListener('close', () => {
+      lookup?.abort();
       activePreview?.dispose?.();
       activePreview = null;
     }, { once: true });
 
-    body.append(tabs, ctxForm, gearPanel, warnBox, status, previewHost);
+    body.append(targetSummary, saveSettings, tabs, ctxForm, gearPanel, warnBox, status, previewHost);
+    inspectTarget();
     switchGear('copy');
   }
 
