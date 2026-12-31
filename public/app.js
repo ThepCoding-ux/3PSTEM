@@ -334,6 +334,8 @@ async function startQuickPractice(opts = {}) {
     collection_id: colId,
     contest_name: opts.contest_name || '',
     source_pool: opts.source_pool || 'curated',
+    has_lab: opts.has_lab ? '1' : '',
+    diff_min: opts.diff_min ?? null, diff_max: opts.diff_max ?? null,
     mode: opts.mode || '',
     error_drill: Boolean(opts.error_drill),
     count,
@@ -355,7 +357,7 @@ async function startQuickPractice(opts = {}) {
     window.__launchStemPracticeSet({
       set: res.set,
       questions: res.questions,
-      forceSplit: opts.forceSplit === true,
+      forceSplit: opts.forceSplit === true || Boolean(opts.has_lab),
       onNextSet: prevIds => startQuickPractice({ ...opts, exclude_ids: prevIds })
     });
   } catch (err) {
@@ -1057,11 +1059,15 @@ async function displayQuestions(container, generation, before = '', signal = und
 }
 
 let activeViewAbort = null;
+let activeLearnHub = null;
+let activePracticeWorkbench = null;
 let lastPrimaryRoute = null;
 
 async function reload() {
   const generation = ++state.generation;
   activeViewAbort?.abort?.();
+  activeLearnHub?.unmount?.(); activeLearnHub = null;
+  activePracticeWorkbench?.unmount?.(); activePracticeWorkbench = null;
   if (activePracticeCleanup) {
     try { activePracticeCleanup(); } catch {}
     activePracticeCleanup = null;
@@ -1103,7 +1109,24 @@ async function reload() {
 
   try {
     if (isOverview) {
-      window.StemStudyHome.renderHome(content);
+      activeLearnHub = window.StemLearnHub.mount(content, window.StemStore, {
+        api, requestOptions, message, taxonomy: state.taxonomy,
+        startPractice: startQuickPractice,
+        resume: async () => {
+          const saved = window.StemFocusRunner.loadPracticeSession?.();
+          if (saved?.questions?.length) return window.StemStudyHome.navigate('practice');
+          const entry = window.StemStore.state.summary?.resume;
+          if (entry?.kind === 'question' && entry.id) {
+            const result = await api('/questions?question_id=' + encodeURIComponent(entry.id));
+            if (result.items?.length) return launchSingleQuestion(result.items[0]);
+          }
+          if (entry?.kind === 'lab') return window.StemStudyHome.navigate('lab', { chapter_id: entry.chapter_id }, { lab_id: entry.id });
+          if (entry?.chapter_id) return window.StemStudyHome.navigate('notes', { chapter_id: entry.chapter_id });
+          window.StemStudyHome.navigate('questions', {}, { subview: 'sets' });
+        },
+        navigate: (ws, p) => window.StemStore.actions.navigate(ws, p),
+        openNotes: target => choose(target, {}, 'notes')
+      });
     } else if (state.tab === 'chat' && window.StemChatStudio) {
       const initialPrompt = state.prompt || '';
       state.prompt = '';
@@ -1258,29 +1281,8 @@ async function reload() {
         displayGlobalLab(content, signal);
       }
     } else if (state.tab === 'questions') {
-      let bankHost = content;
-      if (window.StemBankView?.mountShell) {
-        const mounted = window.StemBankView.mountShell(content, {
-          api,
-          activeSubView: state.questionSubView,
-          onSelectSubView: view => window.StemStudyHome.navigate('questions', {}, { subview: view })
-        });
-        bankHost = mounted?.subHost || content;
-      } else {
-        const tabs = node('nav', '', 'lab-switcher-bar');
-        tabs.setAttribute('aria-label', 'มุมมองคลังโจทย์');
-        for (const [view, label] of [
-          ['sets', 'ชุดข้อสอบ 3PMock'], ['bank', 'สำรวจโจทย์รายข้อ'],
-          ['freehand', 'แสดงวิธีทำ / พิสูจน์'], ['errors', 'ทบทวนข้อผิด'],
-          ['archive', 'คลังโจทย์กลาง EN']
-        ]) {
-          const tab = button(label, () => window.StemStudyHome.navigate('questions', {}, { subview: view }), 'chip-btn');
-          tab.setAttribute('aria-pressed', String(state.questionSubView === view));
-          tabs.append(tab);
-        }
-        content.append(tabs);
-      }
-
+      const renderLegacySubview = async (bankHost, requestedView, subSignal) => {
+        const signal = subSignal || activeViewAbort?.signal;
       if (state.questionSubView === 'errors') {
         const errBox = node('section', '', 'callout is-warning');
         errBox.append(
@@ -1541,6 +1543,26 @@ async function reload() {
         if (state.questionId) bankHost.append(button('กลับไปดูโจทย์ทั้งหมด', () => { state.questionId = ''; return reload(); }));
         await displayQuestions(bankHost, generation, '', signal);
       }
+      };
+      if (window.StemPracticeWorkbench?.mount && !state.questionId && !state.uncategorized && !(state.collectionId && state.questionSubView === 'sets')) {
+        activePracticeWorkbench = window.StemPracticeWorkbench.mount(content, window.StemStore, {
+          api, requestOptions, message, taxonomy: state.taxonomy, target: state.target,
+          subview: state.questionSubView, collectionId: state.collectionId, search: state.search,
+          archiveLab: state.archiveLab, startPractice: startQuickPractice, launchSingleQuestion,
+          openPrompt: typeof openPrompt === 'function' ? openPrompt : undefined,
+          openImport: typeof openImport === 'function' ? openImport : undefined,
+          onRefresh: () => refreshDashboard().catch(() => {}),
+          onNavigateSubview: view => window.StemStudyHome.navigate('questions', {}, { subview: view }),
+          renderSubview: renderLegacySubview
+        });
+      } else {
+        // Preserve scoped bank and collection deep links.
+        const mounted = window.StemBankView?.mountShell(content, {
+          api, activeSubView: state.questionSubView,
+          onSelectSubView: view => window.StemStudyHome.navigate('questions', {}, { subview: view })
+        });
+        await renderLegacySubview(mounted?.subHost || content, state.questionSubView, signal);
+      }
     }
     if (generation === state.generation) $('status').textContent = '';
   } catch (err) {
@@ -1794,7 +1816,7 @@ $('tax-manage-toggle')?.addEventListener('click', el => {
 
 $('tax-uncategorized')?.addEventListener('click', () => openUncategorizedQueue());
 
-window.__stemCopilot = window.StemCopilot?.create({
+window.__stemCopilot = window.StemCopilot?.mountSlideOver(window.StemStore, {
   api,
   requestOptions,
   message,

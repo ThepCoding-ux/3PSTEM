@@ -65,9 +65,9 @@
 
   async function render(container, {
     api, requestOptions, message, taxonomy, initialPrompt = '', initialChapterId = '',
-    onStartPractice, onNavigate
+    onStartPractice, onNavigate, questionId, compact = false, contextLabel = ''
   } = {}) {
-    const shell = el('div', 'chat-studio-shell');
+    const shell = el('div', 'chat-studio-shell' + (compact ? ' is-compact' : ''));
     container.replaceChildren(shell);
 
     let activeThreadId = '';
@@ -95,18 +95,12 @@
     chapSel.value = initialChapterId || '';
     ctxLabel.append(chapSel);
 
-    const keyStatusCard = el('section', 'chat-key-panel');
-    keyStatusCard.append(el('h3', '', 'สถานะ 4-Key Orchestrator'));
-    const keyList = el('div', 'chat-key-list');
-    keyList.append(el('p', 'hint', 'กำลังตรวจสอบสถานะคีย์...'));
-    keyStatusCard.append(keyList);
-
     const threadSection = el('section', 'chat-thread-section');
     threadSection.append(el('h3', '', 'ประวัติการสนทนา'));
     const threadList = el('div', 'chat-thread-list');
     threadSection.append(threadList);
 
-    sidebar.append(sideHead, ctxLabel, keyStatusCard, threadSection);
+    sidebar.append(sideHead, ctxLabel, threadSection);
 
     // Main Conversation Pane
     const main = el('section', 'chat-studio-main');
@@ -127,8 +121,9 @@
       });
       modeRail.append(b);
     }
-    const statusPill = el('span', 'pill-tag is-subtle', '4-Key Ready');
+    const statusPill = el('span', 'pill-tag is-subtle', '4-Key (–/4)');
     mainHead.append(modeRail, statusPill);
+    if (contextLabel) { const pill = el('span', 'pill-tag copilot-context-pill', contextLabel); pill.title = contextLabel; mainHead.append(pill); }
 
     const stream = el('div', 'chat-stream');
     stream.setAttribute('role', 'log');
@@ -301,22 +296,11 @@
     async function loadKeyStatus() {
       try {
         const st = await api('/chat/status');
-        if (!keyList.isConnected) return;
-        keyList.replaceChildren();
-        statusPill.textContent = st.any_key_configured
-          ? `4-Key Active (${st.own_keys_count}/4)`
-          : 'Offline Grounded Mode';
-        for (const r of (st.roles || [])) {
-          const row = el('div', 'chat-key-row');
-          row.append(
-            el('span', 'chat-key-dot ' + (r.configured ? (r.fallback_from ? 'is-fallback' : 'is-ready') : 'is-off')),
-            el('span', 'chat-key-name', ROLE_LABELS_TH[r.id] || r.id),
-            el('small', 'hint', r.configured ? (r.fallback_from ? 'Fallback' : 'พร้อมใช้') : 'ปิด')
-          );
-          keyList.append(row);
-        }
+        if (!statusPill.isConnected) return;
+        statusPill.textContent = `4-Key (${Number(st.own_keys_count || 0)}/4)`;
+        statusPill.title = st.any_key_configured ? '4-Key Orchestrator' : 'Offline Grounded Mode';
       } catch {
-        if (keyList.isConnected) keyList.replaceChildren(el('p', 'hint', 'ตรวจสอบสถานะคีย์ไม่สำเร็จ'));
+        statusPill.textContent = '4-Key (–/4)';
       }
     }
 
@@ -337,8 +321,10 @@
           b.title = titleTxt;
           b.setAttribute('aria-pressed', String(th.id === activeThreadId));
           b.addEventListener('click', async () => {
+            if (sending) return;
             activeThreadId = th.id;
             const detail = await api('/chat/threads/' + encodeURIComponent(th.id));
+            if (activeThreadId !== th.id || !shell.isConnected) return;
             stream.replaceChildren();
             for (const m of (detail.messages || [])) appendMessage(m);
             loadThreads();
@@ -361,9 +347,11 @@
         const res = await api('/chat', requestOptions('POST', {
           message: text,
           thread_id: activeThreadId || undefined,
-          chapter_id: chapSel.value || undefined,
+          chapter_id: chapSel.value || initialChapterId || undefined,
+          question_id: questionId || undefined,
           intent: activeMode === 'tutor' ? undefined : activeMode
         }));
+        if (!shell.isConnected) return;
         if (res.thread_id) activeThreadId = res.thread_id;
         appendMessage({
           ...(res.message || {}),
@@ -382,6 +370,7 @@
     }
 
     newChatBtn.addEventListener('click', () => {
+      if (sending) return;
       activeThreadId = '';
       renderWelcome();
       loadThreads();
@@ -403,8 +392,10 @@
     loadKeyStatus();
     loadThreads();
     if (initialPrompt) {
-      sendMessage(initialPrompt);
+      if (compact) promptInput.value = initialPrompt;
+      else sendMessage(initialPrompt);
     }
+    return { setPrompt: text => { promptInput.value = text; }, unmount: () => shell.remove() };
   }
 
   host.StemChatStudio = { render, isSafeExternalUrl };

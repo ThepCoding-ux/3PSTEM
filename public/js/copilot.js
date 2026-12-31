@@ -323,5 +323,59 @@
     return { open, close, toggle, setContext };
   }
 
-  host.StemCopilot = { create };
+  function mountDocked(container, store, opts = {}) {
+    const deps = opts.deps || opts;
+    const target = opts.target || opts.context?.target || {};
+    let disposed = false;
+    let handle;
+    const task = host.StemChatStudio.render(container, {
+      ...deps, compact: true, taxonomy: deps.taxonomy || deps.getTaxonomy?.() || store?.state?.taxonomy,
+      initialChapterId: target.chapter_id || opts.chapter_id || '',
+      questionId: opts.questionId || target.question_id,
+      initialPrompt: opts.initialPrompt || opts.prefillPrompt || '',
+      contextLabel: opts.label || opts.context?.label || '',
+      onStartPractice: deps.onStartPractice || host.__startStemPractice,
+      onNavigate: deps.onNavigate || ((...args) => host.StemStudyHome?.navigate?.(...args))
+    }).then(result => { handle = result; if (disposed) result?.unmount?.(); });
+    return { setPrompt: text => task.then(() => { if (!disposed) handle?.setPrompt?.(text); }),
+      unmount() { disposed = true; container.replaceChildren(); handle?.unmount?.(); } };
+  }
+
+  function mountSlideOver(store, deps) {
+    const legacy = create(deps);
+    const drawer = document.getElementById('copilot-drawer');
+    const legacyNodes = Array.from(drawer.children).slice(1);
+    const mount = document.createElement('div');
+    mount.className = 'copilot-orchestrator-host';
+    drawer.append(mount);
+    const switchBtn = document.createElement('button');
+    switchBtn.type = 'button';
+    switchBtn.className = 'btn-quiet';
+    switchBtn.textContent = 'สร้างข้อสอบ (เดิม)';
+    drawer.querySelector('.copilot-head-actions').prepend(switchBtn);
+    let target = {}, label = '', current, legacyMode = false;
+    function refresh() {
+      if (legacyMode) return;
+      current?.unmount();
+      current = mountDocked(mount, store, { ...deps, target, label });
+    }
+    function syncMode() {
+      for (const n of legacyNodes) n.style.display = legacyMode ? '' : 'none';
+      mount.hidden = legacyMode;
+      switchBtn.textContent = legacyMode ? '4-Key Copilot' : 'สร้างข้อสอบ (เดิม)';
+      if (!legacyMode && !current) refresh();
+    }
+    switchBtn.addEventListener('click', () => { legacyMode = !legacyMode; syncMode(); });
+    return {
+      open() { legacy.open(); syncMode(); },
+      close() { legacy.close(); },
+      toggle() { drawer.hidden ? this.open() : this.close(); },
+      setContext(next = {}, nextLabel = '') {
+        const changed = JSON.stringify(target) !== JSON.stringify(next);
+        target = { ...next }; label = nextLabel; legacy.setContext(target, label);
+        if (changed && current) refresh();
+      }
+    };
+  }
+  host.StemCopilot = { create, mountDocked, mountSlideOver };
 })(window);

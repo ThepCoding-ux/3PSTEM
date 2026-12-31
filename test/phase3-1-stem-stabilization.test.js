@@ -70,7 +70,7 @@ test('curated defaults and canonical auto-sync are wired throughout the frontend
   const app = read('public/app.js');
   const home = read('public/js/study-home.js');
   const dash = read('public/js/dashboard-view.js');
-  const bank = read('public/js/bank-view.js');
+  const bank = read('public/js/bank-view.js') + read('public/js/practice-workbench.js');
   const runner = read('public/js/focus-runner.js');
   assert.match(app, /state\.target\.chapter_id \|\| filters\.q \|\| filters\.has_lab \? 'bank' : 'sets'/);
   assert.match(app, /source_pool: state\.questionId \? 'all' : 'curated'/);

@@ -334,6 +334,38 @@
 
     // Adaptive Split Body: Centered Single Card OR Left Visual Stage (58%) + Right 3-Tab Panel (42%)
     const bodyWrap = el('div', 'fr-body');
+    const dockPane = el('aside', 'fr-dock-pane');
+    dockPane.hidden = true;
+    const dockHead = el('div', 'copilot-docked-head');
+    const dockLabel = el('span', 'copilot-context-pill', 'AI Copilot');
+    const dockClose = el('button', 'btn-quiet', 'ปิด');
+    dockClose.type = 'button';
+    dockHead.append(dockLabel, dockClose);
+    const dockHost = el('div', 'fr-copilot-dock');
+    dockPane.append(dockHead, dockHost);
+    const dockBtn = el('button', 'chip-btn fr-dock-toggle', 'AI Copilot');
+    dockBtn.type = 'button';
+    dockBtn.setAttribute('aria-pressed', 'false');
+    if (runnerMode !== 'exam') hudRight.insertBefore(dockBtn, exitBtn);
+    let docked = null, dockQuestion = null;
+    function setDockState(open, q = questions[idx], prompt = '') {
+      if (runnerMode === 'exam' || disposed || finished) return;
+      dockPane.hidden = !open;
+      bodyWrap.classList.toggle('has-dock', open);
+      dockBtn.setAttribute('aria-pressed', String(open));
+      if (!open) return;
+      if (docked && dockQuestion === q.id) { if (prompt) docked.setPrompt(prompt); return; }
+      docked?.unmount();
+      dockQuestion = q.id;
+      dockLabel.textContent = q.title || 'ข้อ #' + q.id;
+      dockLabel.title = dockLabel.textContent;
+      docked = host.StemCopilot?.mountDocked(dockHost, host.StemStore, {
+        api, requestOptions, message, target: { chapter_id: q.stem_chapter_id, question_id: q.id },
+        questionId: q.id, initialPrompt: prompt, label: dockLabel.textContent
+      });
+    }
+    dockBtn.addEventListener('click', () => setDockState(dockPane.hidden));
+    dockClose.addEventListener('click', () => setDockState(false));
 
     const visualStage = el('aside', 'fr-visual-stage');
     visualStage.hidden = true;
@@ -393,10 +425,10 @@
       event.preventDefault();
       resizeSplit(step);
     });
-    bodyWrap.append(visualStage, divider, stageScroll);
+    bodyWrap.append(visualStage, divider, stageScroll, dockPane);
 
     // Sticky Bottom Bar (3PApply Style)
-    const foot = el('footer', 'fr-foot');
+    const foot = el('footer', 'fr-foot fr-footer');
     const prevBtn = el('button', 'fr-nav-btn', '← ข้อก่อนหน้า');
     prevBtn.type = 'button';
     const centerBtn = el('button', 'primary fr-primary-btn', 'ตรวจคำตอบข้อนี้ + เก็บสถิติ');
@@ -441,6 +473,7 @@
       if (disposed) return;
       persistSession();
       disposed = true;
+      docked?.unmount();
       host.StemThaiReader?.stopSpeaking?.();
       try { if (typeof host.speechSynthesis !== 'undefined') host.speechSynthesis.cancel(); } catch {}
       clearSheet();
@@ -2113,16 +2146,7 @@
         askBtn.type = 'button';
         askBtn.addEventListener('click', () => {
           const promptText = `ช่วยอธิบายแนวคิดและจุดสำคัญของโจทย์ข้อนี้ทีละขั้น:\n${(q.content || '').slice(0, 600)}`;
-          if (host.StemStudyHome?.navigate) {
-            closeRunner();
-            host.StemStudyHome.navigate('chat', q.stem_chapter_id ? { chapter_id: q.stem_chapter_id } : {}, { prompt: promptText, question_id: String(q.id) });
-          } else {
-            closeRunner();
-            host.__stemCopilot.setContext(q.stem_chapter_id ? { chapter_id: q.stem_chapter_id } : {}, q.title || 'โจทย์คณิตศาสตร์');
-            host.__stemCopilot.open();
-            const cinp = document.getElementById('copilot-input');
-            if (cinp) cinp.value = promptText;
-          }
+          setDockState(true, q, promptText);
         });
         btnRow.append(askBtn);
       }
@@ -2146,6 +2170,7 @@
 
     async function checkCurrentPractice(opts = {}) {
       const q = questions[idx];
+      if (!dockPane.hidden) setDockState(true, q);
       const w = buildQuestionCard(q, idx);
       centerBtn.disabled = true;
       try {
@@ -2378,6 +2403,8 @@
     }
 
     function renderSummary() {
+      setDockState(false);
+      docked?.unmount();
       setSplitState(false);
       paletteDrawer.hidden = true;
       foot.hidden = true;
@@ -2582,6 +2609,7 @@
       host.StemThaiReader?.stopSpeaking?.();
       const q = questions[idx];
       counterPill.textContent = `ข้อ ${idx + 1} / ${questions.length}`;
+      if (!dockPane.hidden) setDockState(true, q);
       const w = buildQuestionCard(q, idx);
       cardHost.replaceChildren(w.card);
       if (results.has(q.id)) paintQuestionFeedback(q, results.get(q.id));
@@ -2602,7 +2630,7 @@
         lastRecordedQuestion = String(q.id);
         host.dispatchEvent(new CustomEvent('stem:resume', { detail: {
           kind: 'question', id: q.id, label: q.title || 'ข้อ #' + q.id,
-          chapter_id: q.stem_chapter_id, split: wantSplit
+          chapter_id: q.stem_chapter_id, session_title: set.title || q.stem_chapter_name || q.title, split: wantSplit
         } }));
       }
       if ((q.has_lab || Number(q.diagram_count || 0) > 0 || (wantSplit && prefMode !== 'canvas')) && !loadedDiagramIds.has(q.id)) {
@@ -2657,7 +2685,7 @@
     centerBtn.addEventListener('click', () => { handleCenterAction().catch(() => {}); });
 
     function onKeyDown(e) {
-      if (e.defaultPrevented || e.target === divider) return;
+      if (e.defaultPrevented || e.target === divider || dockPane.contains(e.target)) return;
       const tag = (e.target?.tagName || '').toLowerCase();
       if (['input', 'textarea', 'select'].includes(tag)) return;
       if (e.key === 'ArrowLeft' && idx > 0) { e.preventDefault(); idx -= 1; renderActive(); }
