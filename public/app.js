@@ -828,6 +828,13 @@ async function launchSingleQuestion(q, extra = {}) {
         hydrated.hidden_solution_diagrams = Number(r?.hidden_solution_diagrams || 0);
       }).catch(() => {}));
     }
+    // Question-bound stem_resources are independent of diagrams and chapter taxonomy.
+    // Hydrate them before opening Focus Workbench, using the practice-safe endpoint.
+    if (extra.verifiedOnly || hydrated.has_lab) {
+      reqs.push(api('/questions/' + encodeURIComponent(hydrated.id) + '/labs').then(r => {
+        if (r?.ok) hydrated.dual_labs = r;
+      }).catch(() => {}));
+    }
     if (reqs.length) await Promise.all(reqs);
   } catch {}
   window.__launchStemPracticeSet({

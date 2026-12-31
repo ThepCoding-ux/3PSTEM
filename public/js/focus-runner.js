@@ -505,8 +505,11 @@
     const isDrawn = q => DRAWN_FORMATS.has(questionFormat(q));
     const hasCustomAlwaysLab = q => Array.isArray(q.diagrams) && q.diagrams.some(d => (d.visibility || 'always') !== 'solution_only');
 
+    // An empty (or populated) diagram array says nothing about stem_resources.
+    // Only skip hydration when both question Lab sources have been loaded.
     const loadedDiagramIds = new Set(
-      questions.filter(q => Array.isArray(q?.diagrams)).map(q => q.id)
+      questions.filter(q => Array.isArray(q?.diagrams) &&
+        (Array.isArray(q.dual_labs?.question_labs) || Array.isArray(q.dual_labs?.items))).map(q => q.id)
     );
 
     async function ensureQuestionDiagrams(q) {
@@ -543,7 +546,7 @@
             }
             renderVisualStage(q);
           }
-          widgets.get(q.id)?.refreshLabControlsPane?.();
+          if (rightTabs.get(q.id) === 'lab') widgets.get(q.id)?.refreshLabControlsPane?.();
         }
       } catch {}
     }
@@ -770,19 +773,8 @@
         const goCanvas = el('button', 'chip-btn', 'สลับไปกระดานทด (Canvas)');
         goCanvas.type = 'button';
         goCanvas.addEventListener('click', () => setSplitState(true, 'canvas'));
-        const qBtn = el('button', 'chip-btn', '+ ใส่คิวทำ Lab');
-        if (host.StemLabQueueSync?.bindButton) {
-          host.StemLabQueueSync.bindButton(qBtn, q, {
-            api,
-            requestOptions,
-            idleLabel: '+ ใส่คิวทำ Lab',
-            onOpenLab: () => setSplitState(true, 'question_lab'),
-            toast: msg => host.StemStudyHome?.toast?.(msg)
-          });
-        } else {
-          qBtn.type = 'button';
-        }
-        ctaRow.append(goCanvas, qBtn);
+        // The stage toolbar already owns the queue action and its live status.
+        ctaRow.append(goCanvas);
         emptyBox.append(ctaRow);
         vsMount.append(emptyBox);
       };
@@ -1037,7 +1029,9 @@
       const renderStemText = () => {
         const useTh = langModes.get(q.id) === 'th' && q.translation?.content_th;
         const bodyTxt = useTh ? q.translation.content_th : q.content;
-        stemDiv.innerHTML = (q.title ? `<h3>${renderMath(q.title)}</h3>` : '') +
+        const normalize = value => String(value ?? '').trim().replace(/\s+/g, ' ');
+        const distinctTitle = q.title && normalize(q.title) !== normalize(bodyTxt);
+        stemDiv.innerHTML = (distinctTitle ? `<h3>${renderMath(q.title)}</h3>` : '') +
           (q.group_context ? `<p class="callout">${renderMath(q.group_context)}</p>` : '') +
           `<div class="fr-stem-text">${renderRichBody(bodyTxt, q.table_markdown)}</div>`;
         const src = figureUrl(q);
@@ -2635,7 +2629,7 @@
           chapter_id: q.stem_chapter_id, session_title: set.title || q.stem_chapter_name || q.title, split: wantSplit
         } }));
       }
-      if ((q.has_lab || Number(q.diagram_count || 0) > 0 || (wantSplit && prefMode !== 'canvas')) && !loadedDiagramIds.has(q.id)) {
+      if ((q.has_lab || q.verified_labs?.length || Number(q.diagram_count || 0) > 0 || (wantSplit && prefMode !== 'canvas')) && !loadedDiagramIds.has(q.id)) {
         ensureQuestionDiagrams(q);
       }
 
