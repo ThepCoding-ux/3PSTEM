@@ -198,7 +198,7 @@
     const [overviewStats, taxonomy, graph, recommended, aiInfo] = await Promise.all([
       fetchJson('/overview-stats').catch(() => null),
       fetchJson(`/taxonomy?source_pool=curated&scope=${encodeURIComponent(scope)}`).catch(() => null),
-      fetchJson('/hub/graph?local=1&source_pool=curated').catch(() => null),
+      fetchJson(`/hub/graph?local=1&scope=${encodeURIComponent(scope)}&source_pool=curated`).catch(() => null),
       fetchJson('/sets/recommended?source_pool=curated').catch(() => null),
       fetchJson('/ai').catch(() => null)
     ]);

@@ -295,13 +295,13 @@
       const available = stage.clientWidth;
       if (!available) return;
       // Give authored widgets space for their controls and graph labels before scaling the frame.
-      const layoutWidth = Math.max(720, available);
-      const scale = Math.max(0.75, available / layoutWidth);
+      const layoutWidth = Math.max(480, available);
+      const scale = Math.min(1, available / layoutWidth);
       layout.style.width = layoutWidth + 'px';
       layout.style.height = contentHeight + 'px';
       layout.style.transform = 'scale(' + scale + ')';
       frame.style.height = contentHeight + 'px';
-      viewport.style.width = Math.ceil(layoutWidth * scale) + 'px';
+      viewport.style.width = Math.floor(layoutWidth * scale) + 'px';
       viewport.style.height = Math.ceil(contentHeight * scale) + 'px';
     }
 

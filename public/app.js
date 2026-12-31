@@ -1060,6 +1060,8 @@ async function displayQuestions(container, generation, before = '', signal = und
 
 let activeViewAbort = null;
 let activeLearnHub = null;
+let activeLabStudio = null;
+let activeGalaxy = null;
 let activePracticeWorkbench = null;
 let lastPrimaryRoute = null;
 
@@ -1067,6 +1069,8 @@ async function reload() {
   const generation = ++state.generation;
   activeViewAbort?.abort?.();
   activeLearnHub?.unmount?.(); activeLearnHub = null;
+  activeLabStudio?.unmount?.(); activeLabStudio = null;
+  activeGalaxy?.destroy?.(); activeGalaxy = null;
   activePracticeWorkbench?.unmount?.(); activePracticeWorkbench = null;
   if (activePracticeCleanup) {
     try { activePracticeCleanup(); } catch {}
@@ -1100,7 +1104,7 @@ async function reload() {
   document.body.classList.toggle('is-dashboard-page', state.tab === 'dashboard');
   document.body.classList.toggle('is-practice-page', state.tab === 'practice');
   document.body.classList.toggle('is-chat-page', state.tab === 'chat');
-  document.body.classList.toggle('is-lab-page', state.tab === 'lab' && !state.target.chapter_id);
+  document.body.classList.toggle('is-lab-page', state.tab === 'lab');
   document.body.classList.toggle('is-graph-page', state.tab === 'chapters' || state.tab === 'dashboard');
   window.__stemTarget = state.target;
   dashboard.hidden = true;
@@ -1239,7 +1243,16 @@ async function reload() {
         content.append(empty);
       }
     } else if (state.tab === 'chapters') {
-      window.StemStudyHome.renderChapters(content);
+      activeGalaxy = window.StemGalaxy.mount(content, {
+        api, requestOptions, message, taxonomy: state.taxonomy, dashboard: state.dashboard,
+        activeTarget: state.target, defaultMode: 'neural',
+        onSelectChapter: (target, tab) => choose(target, {}, tab),
+        onSelectCollection: colId => choose({}, { collection_id: String(colId), subview: 'sets' }, 'questions'),
+        onOpenTab: tab => window.StemStudyHome.navigate(tab),
+        onOpenCopilot: (target, label) => window.StemStore.actions.openCopilot({ target, label }),
+        onOpenCandidates: subjId => choose({ subject_id: subjId }, { subview: 'bank' }, 'questions'),
+        onTaxonomyUpdate: applyTaxonomyUpdate, onStartPractice: opts => startQuickPractice(opts)
+      });
     } else if (state.tab === 'lab-manager') {
       window.StemLabManager.render(content,signal);
     } else if (state.tab === 'notes') {
@@ -1275,10 +1288,15 @@ async function reload() {
         });
       }
     } else if (state.tab === 'lab') {
-      if (state.target.chapter_id && typeof loadChapterPanel === 'function') {
-        await loadChapterPanel(content, generation, 'lab');
-      } else {
+      if (state.labSubView === 'queue' || state.labSubView === 'manage') {
         displayGlobalLab(content, signal);
+      } else {
+        activeLabStudio = window.StemLabStudio.mount(content, window.StemStore, {
+          api, requestOptions, message, taxonomy: state.taxonomy, target: state.target,
+          requestedLabId: state.requestedLabId,
+          labContext: item => labContext(item, { subject_id: item.subject_id, chapter_id: item.chapter_id }),
+          scope: state.target.subject_id && !window.StemLabStudio.isCoreStemSubject(state.target.subject_id) ? 'all' : 'stem'
+        });
       }
     } else if (state.tab === 'questions') {
       const renderLegacySubview = async (bankHost, requestedView, subSignal) => {

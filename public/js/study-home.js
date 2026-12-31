@@ -307,7 +307,7 @@
 
   function loadGraph() {
     if (!graphRequest) {
-      graphRequest = api('/hub/graph?local=1&source_pool=curated').then(value => {
+      graphRequest = api('/hub/graph?local=1&scope=stem&source_pool=curated').then(value => {
         graph = value;
         graphFailed = false;
         return value;
