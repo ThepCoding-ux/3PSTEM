@@ -2948,7 +2948,7 @@ body.is-overview .chapter-head { border: 0; padding: 0; margin-bottom: 1.1rem; }
 .study-chapter-list a, .study-map a { font-weight: 500; }
 .archive-lab-switch { grid-column: 1 / -1; border: 1px solid var(--border-strong); background: var(--surface); border-radius: .6rem; padding: .65rem .9rem; }
 .archive-lab-switch input { accent-color: var(--accent); }
-.study-toast { position: fixed; z-index: 80; bottom: 1rem; left: 1rem; max-width: min(30rem, calc(100% - 7rem)); padding: .75rem 1rem; background: var(--raised); border: 1px solid var(--border-strong); border-radius: .6rem; box-shadow: var(--shadow-float); }
+.study-toast { position: fixed; z-index: 85; bottom: 1rem; left: 1rem; max-width: min(30rem, calc(100% - 7rem)); padding: .75rem 1rem; background: var(--raised); border: 1px solid var(--border-strong); border-radius: .6rem; box-shadow: var(--shadow-float); }
 .fr-divider { position: relative; touch-action: none; cursor: col-resize; background: var(--surface); outline-offset: -2px; }
 .fr-divider::after { content: ''; position: absolute; top: calc(50% - 16px); left: calc(50% - 1px); width: 2px; height: 32px; border-radius: 2px; background: var(--muted); }
 .fr-divider:hover::after, .fr-divider:focus-visible::after { background: var(--accent); }
@@ -4899,6 +4899,11 @@ nexus-noggon,
   color: var(--accent);
 }
 
+:root[data-theme="cream"] .copilot-pill {
+  background: color-mix(in srgb, var(--accent) 9%, var(--surface));
+  color: #0b5f58;
+}
+
 .copilot-pill[aria-expanded="true"] {
   background: var(--accent);
   border-color: var(--accent);
@@ -4999,6 +5004,11 @@ nexus-noggon,
   color: var(--accent);
   background: var(--glass-lens);
   border-color: color-mix(in srgb, var(--accent) 45%, var(--border-strong));
+}
+
+:root[data-theme="cream"] .admin-sheet-tab[aria-selected="true"] {
+  color: #0b5f58;
+  background: color-mix(in srgb, var(--accent) 9%, var(--surface));
 }
 
 .admin-sheet-body {

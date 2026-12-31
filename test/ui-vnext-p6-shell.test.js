@@ -152,6 +152,16 @@ test('P6-2: study-home.js guards chapter auto-redirect when ?workspace= is prese
   const homeSrc = fs.readFileSync(path.join(ROOT, 'public/js/study-home.js'), 'utf8');
   assert.match(homeSrc, /!params\.has\('view'\)\s*&&\s*!params\.has\('workspace'\)/);
   assert.match(homeSrc, /WORKSPACE_TO_VIEW/);
+  assert.match(homeSrc, /if\s*\(view === 'lab-manager'\)\s*\{\s*view = 'lab';\s*filters\.tab = 'studio';/);
+  assert.doesNotMatch(homeSrc, /if\s*\(view === 'lab-manager'\)[\s\S]{0,160}filters\.tab = 'manage'/);
+  assert.doesNotMatch(homeSrc, /\['copilot-toggle',/);
+
+  const appSrc = fs.readFileSync(path.join(ROOT, 'public/app.js'), 'utf8');
+  assert.match(appSrc, /\$\('copilot-close'\)\?\.addEventListener\('click'/);
+  assert.match(appSrc, /if\s*\(p\.open_admin && window\.StemAdminSheet\?\.open\)/);
+
+  const sheetSrc = fs.readFileSync(path.join(ROOT, 'public/js/admin-sheet.js'), 'utf8');
+  assert.match(sheetSrc, /initialFocusTarget/);
 
   const wbSrc = fs.readFileSync(path.join(ROOT, 'public/workbench.js'), 'utf8');
   assert.match(wbSrc, /window\.openEngine\s*=\s*openEngine/);
@@ -177,9 +187,14 @@ test('P6-2: CSS enforces nexus-noggon suppression, dual theme tokens, z-index la
     assert.ok(css.includes(token), `app.css missing dual-theme token: ${token}`);
   }
 
-  // Admin sheet z-index layering (scrim 78, sheet 80 above fullscreen copilot 75)
+  // Admin sheet z-index layering (scrim 78, sheet 80 above fullscreen copilot 75, toast 85 above sheet)
   assert.match(css, /\.admin-sheet-scrim\s*\{[\s\S]*?z-index:\s*78;/);
   assert.match(css, /\.admin-sheet\s*\{[\s\S]*?z-index:\s*80;/);
+  assert.match(css, /\.study-toast\s*\{[^}]*z-index:\s*85;/);
+
+  // Cream theme AA contrast overrides (> 6:1) for tinted pill & active tab
+  assert.match(css, /:root\[data-theme="cream"\]\s+\.copilot-pill\s*\{[\s\S]*?background:\s*color-mix\(in srgb,\s*var\(--accent\)\s*9%,\s*var\(--surface\)\);[\s\S]*?color:\s*#0b5f58;/);
+  assert.match(css, /:root\[data-theme="cream"\]\s+\.admin-sheet-tab\[aria-selected="true"\]\s*\{[\s\S]*?color:\s*#0b5f58;[\s\S]*?background:\s*color-mix\(in srgb,\s*var\(--accent\)\s*9%,\s*var\(--surface\)\);/);
 
   // Duplicate chapter-head hidden on overview, lab, graph
   assert.match(css, /body\.is-overview\s+\.chapter-head[\s\S]*?body\.is-lab-page\s+\.chapter-head[\s\S]*?body\.is-graph-page\s+\.chapter-head[\s\S]*?display:\s*none;/);

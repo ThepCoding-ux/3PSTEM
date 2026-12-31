@@ -407,6 +407,10 @@
     scrim.hidden = false;
     sheet.hidden = false;
     paint();
+    const initialFocusTarget = sheet.querySelector?.('.admin-sheet-head button') || sheet.querySelector?.('[data-admin-tab]');
+    if (initialFocusTarget?.focus) {
+      try { initialFocusTarget.focus(); } catch {}
+    }
     host.requestAnimationFrame?.(() => {
       scrim.classList.add('is-open');
       sheet.classList.add('is-open');

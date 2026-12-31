@@ -1688,6 +1688,9 @@ window.addEventListener('3pstem:route-change', event => {
   if (p.chapter_id) nextTarget.chapter_id = p.chapter_id;
   if (p.subtopic_id) nextTarget.subtopic_id = p.subtopic_id;
   choose(nextTarget, p, mappedView, { fromLocation: true });
+  if (p.open_admin && window.StemAdminSheet?.open) {
+    queueMicrotask(() => window.StemAdminSheet.open(p.open_admin));
+  }
 });
 for (const [id, view, subview] of [
   ['study-lab-manager', 'lab-manager', ''], ['study-lab-queue', 'lab', 'queue'], ['study-pdf-import', 'questions', 'arena'],
@@ -1816,6 +1819,12 @@ function toggleHeaderCopilot() {
 }
 $('copilot-toggle')?.addEventListener('click', toggleHeaderCopilot);
 $('study-quick-copilot')?.addEventListener('click', toggleHeaderCopilot);
+$('copilot-close')?.addEventListener('click', () => {
+  if (window.StemStore?.actions?.closeCopilot) {
+    window.StemStore.actions.closeCopilot();
+  }
+  $('copilot-toggle')?.setAttribute('aria-expanded', 'false');
+});
 
 if (window.StemStore?.subscribe) {
   window.StemStore.subscribe((storeState, storeMeta) => {

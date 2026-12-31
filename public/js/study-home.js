@@ -24,7 +24,7 @@
   const quickTileSpecs = [
     ['study-sets', 'จัดชุดฝึกเอง', 'เลือกบท & ระดับความยาก', '<path d="M4 6h16M4 12h10M4 18h14"/><circle cx="18" cy="12" r="2"/>'],
     ['hub-sandbox', 'กระดานทด', 'วาดสูตรและทดเลขเร็ว', '<path d="M12 20h9M16.5 3.5a2.1 2.1 0 0 1 3 3L7 19l-4 1 1-4Z"/>'],
-    ['copilot-toggle', 'ผู้ช่วย AI', 'Socratic 2.0 & สรุปบท', '<path d="M12 3l1.9 4.6L18.5 9.5l-4.6 1.9L12 16l-1.9-4.6L5.5 9.5l4.6-1.9Z"/>'],
+    ['study-quick-copilot', 'ผู้ช่วย AI', 'Socratic 2.0 & สรุปบท', '<path d="M12 3l1.9 4.6L18.5 9.5l-4.6 1.9L12 16l-1.9-4.6L5.5 9.5l4.6-1.9Z"/>'],
     ['study-papers', 'ชุดที่บันทึกไว้', 'คลังข้อสอบที่จัดเก็บ', '<path d="M5 4h14v17l-7-4-7 4Z"/>']
   ];
   const KNOWN_PACK_TAGS = new Set([
@@ -182,13 +182,10 @@
       .map(key => [key, params.get(key) || '']));
     const openAdminTab = params.get('open_admin') || '';
     if (view === 'lab-manager') {
+      view = 'lab';
+      filters.tab = 'studio';
       if (window.StemAdminSheet?.open) {
-        view = 'lab';
-        filters.tab = 'manage';
         setTimeout(() => window.StemAdminSheet?.open?.('lab-manager'), 0);
-      } else {
-        view = 'lab';
-        filters.tab = 'manage';
       }
     } else if (openAdminTab && window.StemAdminSheet?.open) {
       setTimeout(() => window.StemAdminSheet?.open?.(openAdminTab), 0);
