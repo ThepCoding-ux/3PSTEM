@@ -358,3 +358,54 @@ body.is-chat-page #main { max-width: 1440px; }
   border-color: #855055;
   background: #342127;
 }
+
+.qw-version-filters, .qw-version-tabs, .qw-version-badges, .fr-version-controls {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 8px;
+  min-width: 0;
+}
+.qw-version-filters button, .qw-version-tabs button { min-height: 40px; }
+.qw-filter-count { color: var(--secondary); font-size: .82em; }
+.qw-filter-count:not(:empty) { margin-inline-start: 6px; }
+.qw-version-tabs { padding: 0 20px 12px; }
+.qw-version-badges { gap: 4px; }
+.qw-version-card { gap: 8px; padding-block: 12px; }
+.qw-version-card h4 { color: var(--text); font-size: 1rem; }
+.qw-version-card .tools { flex-wrap: wrap; }
+.qw-version-card > button { justify-self: start; }
+.qw-version-test { scroll-margin-top: calc(var(--workspace-masthead, 56px) + 12px); }
+.qw-version-test .qw-preview { margin-top: 12px; }
+.qw-question-info > section { padding: 16px 20px; border-top: 1px solid var(--border); }
+.qw-inspector [hidden], .ai-version-target[hidden], .ai-version-save[hidden] { display: none; }
+.ai-version-target {
+  margin-block: 12px;
+  padding: 12px 16px;
+  border: 1px solid var(--border-strong);
+  border-radius: var(--radius-md);
+  background: var(--surface);
+  overflow-wrap: anywhere;
+}
+.ai-version-target h3 { margin: 0 0 8px; }
+.ai-version-stem { max-height: 12rem; overflow: auto; }
+.ai-version-choices { padding-inline-start: 20px; margin-block: 8px 0; }
+.ai-version-save label, .ai-version-save select { min-width: 0; max-width: 100%; }
+.fr-version-controls { margin: 0; }
+.fr-version-title { margin: 0; font-size: 1rem; }
+.fr-version-stage { min-width: 0; }
+@media (max-width: 760px) {
+  .qw-version-tabs, .qw-question-info > section { padding-inline: 12px; }
+  .qw-version-tabs button { flex: 1 1 auto; min-width: 0; }
+  .qw-version-filters { gap: 4px; }
+}
+
+.qw-version-tabs, .qw-version-card { scroll-margin-top: calc(var(--workspace-masthead, 56px) + 12px); }
+.qw-version-note { color: var(--secondary); }
+.qw-version-note summary { cursor: pointer; width: fit-content; }
+.qw-version-note label { margin-block: 8px; }
+.qw-version-preview-control { margin-block: 8px; }
+.qw-version-preview-control label { margin: 0; }
+.qw-version-preview-control select { width: 100%; }
+.ai-version-save { margin-block: 12px; }
+.is-question-workspace .qw-detail-head h2:focus-visible { outline-offset: 4px; }

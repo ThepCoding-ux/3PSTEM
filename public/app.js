@@ -18,6 +18,7 @@ const blockLabels = {
 };
 
 const messages = {
+  ACTIVE_LAB_CHANGED: 'เวอร์ชันหลักเปลี่ยนแล้ว ตรวจสอบเวอร์ชันล่าสุดและเลือกวิธีบันทึกอีกครั้ง',
   STEM_BUDGET_LIMIT: 'ถึงวงเงิน AI เดือนนี้แล้ว',
   STEM_RATE_LIMIT: 'AI จำกัดคำขอชั่วคราว ลองใหม่ภายหลัง',
   GEMINI_KEY_REQUIRED: 'NET-LINK ยังไม่ได้ตั้งค่า Gemini',
@@ -830,9 +831,12 @@ async function launchSingleQuestion(q, extra = {}) {
     }
     // Question-bound stem_resources are independent of diagrams and chapter taxonomy.
     // Hydrate them before opening Focus Workbench, using the practice-safe endpoint.
-    if (extra.verifiedOnly || hydrated.has_lab) {
+    if (extra.verifiedOnly || hydrated.has_lab || hydrated.lab_version_count) {
       reqs.push(api('/questions/' + encodeURIComponent(hydrated.id) + '/labs').then(r => {
-        if (r?.ok) hydrated.dual_labs = r;
+        if (r?.ok) {
+          hydrated.dual_labs = r;
+          hydrated._freshLabResponse = true;
+        }
       }).catch(() => {}));
     }
     if (reqs.length) await Promise.all(reqs);
