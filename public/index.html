@@ -5,11 +5,12 @@
   <meta name="viewport" content="width=device-width, initial-scale=1">
   <title>3PSTEM · บทเรียนและห้องทดลอง</title>
   <link rel="stylesheet" href="/assets/katex/katex.min.css">
-  <link rel="stylesheet" href="/app.css?v=phase61-p64">
+  <link rel="stylesheet" href="/app.css?v=phase61-p62">
   <link rel="stylesheet" href="/css/motion.css?v=phase61">
+  <link rel="stylesheet" href="/css/workspaces.css?v=p62">
   <script defer src="/assets/katex/katex.min.js"></script>
   <script defer src="/assets/katex/contrib/mhchem.min.js"></script>
-  <script defer src="/assets/math.js?v=phase3-4"></script>
+  <script defer src="/assets/math.js?v=phase3-4-p62"></script>
   <script defer src="/js/icons.js?v=phase3-4"></script>
   <script defer src="/js/loader.js?v=phase3-4"></script>
   <script defer src="/js/math-eval.js?v=phase3-4"></script>
@@ -23,7 +24,7 @@
   <script defer src="/js/galaxy.js?v=phase61-p64"></script>
   <script defer src="/js/learning-path.js?v=phase3-4"></script>
   <script defer src="/js/exam-arena.js?v=phase52"></script>
-  <script defer src="/js/copilot.js?v=phase3-4"></script>
+  <script defer src="/js/copilot.js?v=p62"></script>
   <script defer src="/canvas.js?v=phase3-4"></script>
   <script defer src="/js/spatial-lab.js?v=phase3-4"></script>
   <script defer src="/js/study-sheets.js?v=phase3-4"></script>
@@ -31,7 +32,7 @@
   <script defer src="/js/mock-paper.js?v=phase3-4"></script>
   <script defer src="/js/import-center.js?v=phase3-4-stabilization"></script>
   <script defer src="/js/auto-lab.js?v=phase53"></script>
-  <script defer src="/js/lab-manager.js?v=phase4c1"></script>
+  <script defer src="/js/lab-manager.js?v=phase61-p62"></script>
   <script defer src="/js/lab-queue.js?v=phase53"></script>
   <script defer src="/js/thai-reader.js?v=phase3-lean"></script>
   <script defer src="/js/zoomable-chart.js?v=phase4c1"></script>
@@ -42,22 +43,23 @@
   <script defer src="/js/mastery-ui.js?v=phase52"></script>
   <script defer src="/js/english-audio-logic.js?v=phase4d1"></script>
   <script defer src="/js/english-audio-lab.js?v=phase4d1"></script>
-  <script defer src="/js/focus-runner.js?v=phase61"></script>
+  <script defer src="/js/focus-runner.js?v=phase61-p62"></script>
   <script defer src="/sandbox-libs/tools/pathway-engine-logic.js?v=phase4b1"></script>
   <script defer src="/sandbox-libs/tools/pathway-starters.js?v=phase4b1"></script>
   <script defer src="/js/flagship-tools.js?v=phase52"></script>
-  <script defer src="/js/resource-studio.js?v=phase61-p64"></script>
-  <script defer src="/js/chat-studio.js?v=phase61"></script>
+  <script defer src="/js/resource-studio.js?v=phase61-p62"></script>
+  <script defer src="/js/chat-studio.js?v=phase61-p62"></script>
   <script defer src="/js/dashboard-view.js?v=phase61-p64"></script>
   <script defer src="/js/bank-view.js?v=phase61"></script>
-  <script defer src="/js/stem-store.js?v=vnext-p6-p64"></script>
-  <script defer src="/js/admin-sheet.js?v=vnext-p6"></script>
-  <script defer src="/js/study-home.js?v=phase61-p64"></script>
+  <script defer src="/js/stem-store.js?v=p62"></script>
+  <script defer src="/js/admin-sheet.js?v=p62"></script>
+  <script defer src="/js/study-home.js?v=phase61-p62"></script>
   <script defer src="/js/learn-hub.js?v=vnext-p6"></script>
   <script defer src="/js/practice-workbench.js?v=vnext-p6"></script>
   <script defer src="/js/lab-studio.js?v=vnext-p64"></script>
-  <script defer src="/app.js?v=phase61-p64"></script>
-  <script defer src="/workbench.js?v=phase61"></script>
+  <script defer src="/js/question-workspaces.js?v=p62"></script>
+  <script defer src="/app.js?v=phase61-p62"></script>
+  <script defer src="/workbench.js?v=phase61-p62"></script>
   <script defer src="/hub.js?v=phase3-4-stabilization"></script>
 </head>
 <body>
@@ -88,17 +90,18 @@
 
     <nav id="sections" class="study-nav" aria-label="เมนูหลัก">
       <a href="/?workspace=learn" data-workspace="learn" data-view="overview" aria-current="page">ศูนย์เรียนรู้</a>
+      <a href="/?workspace=lab-questions" data-workspace="lab-questions" data-view="lab-questions">โจทย์พร้อม Lab</a>
       <a href="/?workspace=practice" data-workspace="practice" data-view="questions">ฝึกโจทย์</a>
       <a href="/?workspace=labs" data-workspace="labs" data-view="lab">Lab Studio</a>
+      <a href="/?workspace=chat" data-workspace="chat" data-view="chat">แชท AI</a>
       <a href="/?workspace=graph" data-workspace="graph" data-view="chapters">แผนที่ความรู้</a>
     </nav>
 
     <div class="masthead-actions">
-      <button type="button" id="ai-key-pill" class="ai-key-pill tabular-num" aria-label="สถานะ 4-Key AI Engine">4-Key (—/4)</button>
-      <button type="button" id="copilot-toggle" class="copilot-pill" aria-controls="copilot-drawer" aria-expanded="false">AI Copilot</button>
+      <button type="button" id="ai-key-pill" class="ai-key-pill tabular-num">4-Key</button>
       <button type="button" id="cmd-palette-trigger" class="btn-quiet kbd-trigger" aria-label="เปิด Command Palette"><span>ค้นหาด่วน</span><kbd>⌘K</kbd></button>
       <button type="button" id="theme" aria-pressed="false" aria-label="สลับธีมสว่างหรือมืด"><span>โหมดสว่าง</span></button>
-      <button id="study-utility" class="eco-trigger" type="button" aria-expanded="false" aria-controls="admin-sheet">จัดการ</button>
+      <button id="study-utility" type="button">จัดการโจทย์</button>
     </div>
     <div id="study-manage-panel" class="study-manage-panel" hidden aria-hidden="true" aria-label="เครื่องมือจัดการ">
       <section><h2>นำเข้าและซิงก์</h2>
@@ -180,36 +183,10 @@
 
   <aside id="copilot-drawer" class="copilot-drawer" aria-label="4-Key STEM Copilot" hidden>
     <header class="copilot-head">
-      <div>
-        <h2>STEM Copilot</h2>
-        <p id="copilot-context" class="pill-tag is-subtle">ทุกบท</p>
-      </div>
-      <div class="copilot-head-actions">
-        <select id="copilot-threads" aria-label="เลือกบทสนทนา"></select>
-        <button type="button" id="copilot-new" class="btn-quiet">ใหม่</button>
-        <button type="button" id="copilot-close" class="btn-quiet" aria-label="ปิด Copilot">ปิด</button>
-      </div>
+      <h2>STEM Copilot</h2>
+      <button type="button" id="copilot-close" class="btn-quiet" aria-label="ปิด Copilot">ปิด</button>
     </header>
-
-    <div class="copilot-modes" role="group" aria-label="โหมดของ Copilot">
-      <button type="button" data-copilot-intent="tutor" aria-pressed="true">ติวและถาม-ตอบ (Key 2)</button>
-      <button type="button" data-copilot-intent="generate_exam" aria-pressed="false">สร้างชุดข้อสอบ (Key 3)</button>
-    </div>
-
-    <div id="copilot-exam-options" class="copilot-exam-options" hidden>
-      <label class="inline-field">จำนวนข้อ
-        <input type="number" id="copilot-count" min="1" max="15" value="5" class="tabular-num">
-      </label>
-      <div id="copilot-formats" class="chip-row"></div>
-    </div>
-
-    <div id="copilot-messages" class="copilot-messages"></div>
-    <p id="copilot-status" class="hint" role="status"></p>
-
-    <form id="copilot-form" class="copilot-form">
-      <textarea id="copilot-input" rows="2" placeholder="ถามแนวคิด พิสูจน์สูตร หรือสั่งสร้างข้อสอบ..."></textarea>
-      <button type="submit" id="copilot-send" class="primary">ส่ง</button>
-    </form>
+    <div class="copilot-orchestrator-host"></div>
   </aside>
 
   <dialog id="upload">
@@ -252,7 +229,5 @@
     <p id="engine-status" role="status"></p>
   </dialog>
 
-  <div id="admin-sheet-scrim" class="admin-sheet-scrim" hidden></div>
-  <aside id="admin-sheet" class="admin-sheet" role="dialog" aria-modal="false" aria-label="ศูนย์จัดการระบบและสื่อ" hidden></aside>
 </body>
 </html>

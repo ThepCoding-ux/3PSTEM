@@ -136,8 +136,7 @@ function syncKeyPill(readyKeys, totalKeys = 4) {
   if (!pill) return;
   const hasCount = readyKeys !== null && readyKeys !== undefined && readyKeys !== '' && Number.isFinite(Number(readyKeys));
   const total = Math.max(1, Number(totalKeys) || 4);
-  const label = hasCount ? `${Math.max(0, Math.min(total, Number(readyKeys)))}/${total}` : `—/${total}`;
-  pill.textContent = `4-Key (${label})`;
+  pill.textContent = hasCount ? `4-Key (${Math.max(0, Math.min(total, Number(readyKeys)))}/${total})` : '4-Key';
   pill.classList.toggle('is-ready', hasCount && Number(readyKeys) > 0);
 }
 
@@ -147,24 +146,25 @@ async function engineBadge() {
   const { used, monthly_cap } = engineInfo.budget;
   const aiBtn = $('ai-settings');
   if (aiBtn) aiBtn.innerHTML = `${iconSvg('cpu', 15)}<span>AI Engine · ฿${price(used)} / ฿${price(monthly_cap)}</span>`;
-  const ready = engineInfo.ready_keys ?? engineInfo.readyKeys ?? window.StemStore?.meta?.readyKeys ?? null;
-  const total = engineInfo.total_keys ?? engineInfo.totalKeys ?? window.StemStore?.meta?.totalKeys ?? 4;
-  syncKeyPill(ready, total);
   return engineInfo;
 }
 
-async function openEngine() {
-  $('engine').showModal();
-  const body = $('engine-content'), status = $('engine-status');
+async function openEngine(container, signal) {
+  if (!container) $('engine').showModal();
+  const body = container || $('engine-content');
+  const status = container ? node('p', '', 'hint') : $('engine-status');
+  status.setAttribute('role', 'status');
   body.replaceChildren(window.StemLoader ? window.StemLoader.spinner('กำลังอ่านการตั้งค่า AI Engine…', { compact: true }) : node('p', 'กำลังอ่านการตั้งค่า…'));
   status.textContent = '';
   const data = await engineBadge();
+  if (signal?.aborted) return;
   const { used, monthly_cap, reserved } = data.budget;
   body.replaceChildren(node('p', 'ใช้แล้ว ฿' + price(used) + ' จากงบเดือนนี้ ฿' + price(monthly_cap), 'tabular-num'));
   if (reserved > 0) body.append(node('p', 'กันวงเงินไว้ ฿' + price(reserved) + ' สำหรับคำขอที่ยังไม่มียอดยืนยัน', 'hint tabular-num'));
   if (!data.is_admin) { body.append(node('p', 'การตั้งค่าโมเดลและคีย์สำหรับผู้ดูแล')); return; }
 
-  const { config, health } = await api('/ai?health=1');
+  const { config, health } = await api('/ai?health=1', { signal });
+  if (signal?.aborted) return;
   const form = document.createElement('form');
   const globalBudget = document.createElement('input');
   globalBudget.type = 'number'; globalBudget.min = '1'; globalBudget.step = '.01'; globalBudget.value = config.monthly;
@@ -254,12 +254,13 @@ async function openEngine() {
       const slots = saved.slots.map(s => ({ slot: s.slot, source: s.source.value, cap: Number(s.cap.value), inputRate: Number(s.inputRate.value), outputRate: Number(s.outputRate.value) }));
       const tasks = Object.fromEntries(Object.entries(saved.tasks).map(([task, t]) => [task, { slot: Number(t.slot.value), primary: t.primary.value.trim(), fallback: t.fallback.value.trim() }]));
       await api('/ai/config', requestOptions('POST', { monthly: Number(globalBudget.value), slots, tasks }));
-      await engineBadge();
+      await Promise.all([engineBadge(), window.StemStore.actions.refreshChatStatus()]);
       status.textContent = 'บันทึกแล้ว';
     } catch (error) { status.textContent = message(error); }
     finally { save.disabled = false; }
   });
   body.append(form);
+  if (container) body.append(status);
 }
 
 window.openEngine = openEngine;

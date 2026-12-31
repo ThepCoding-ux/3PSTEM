@@ -694,9 +694,10 @@ test('P6-3 dock uses the Phase 6.1 Orchestrator, scoped question and retains act
   assert.match(runner, /StemCopilot\?\.mountDocked/);
   assert.match(runner, /setDockState\(true, q, promptText\)/);
   assert.match(runner, /dockPane\.contains\(e\.target\)/);
-  assert.match(copilot, /StemChatStudio\.render\(container/);
+  assert.match(copilot, /StemChatStudio\.mountCompact\(container/);
+  assert.doesNotMatch(copilot, /StemChatStudio\.render\(/);
   assert.match(chat, /question_id: questionId/);
-  assert.match(chat, /api\('\/chat', requestOptions/);
+  assert.match(chat, /api\(generateExam \? '\/chat\/message' : '\/chat', requestOptions/);
   assert.doesNotMatch(chat, /\.innerHTML\s*=/);
-  assert.match(chat, /4-Key \(\$\{Number\(st\.own_keys_count/);
+  assert.match(chat, /4-Key \(\$\{meta\.readyKeys/);
 });

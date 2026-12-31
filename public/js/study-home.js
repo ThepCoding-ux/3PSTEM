@@ -81,7 +81,7 @@
   }
   const icon = (i, cls='') => graphic('<g fill="none" stroke="currentColor" stroke-width="1.6" stroke-linecap="round" stroke-linejoin="round">'+icons[i]+'</g>', '0 0 24 24', cls);
   const quickIcon = path => graphic('<g fill="none" stroke="currentColor" stroke-width="1.6" stroke-linecap="round" stroke-linejoin="round">'+path+'</g>');
-  const sections = ['chat', 'dashboard', 'practice', 'chapter', 'chapters', 'notes', 'lab', 'questions', 'lab-manager'];
+  const sections = ['lab-questions', 'manage', 'chat', 'dashboard', 'practice', 'chapter', 'chapters', 'notes', 'lab', 'questions', 'lab-manager'];
   let graph;
   let graphRequest;
   let graphFailed = false;
@@ -113,7 +113,12 @@
   const url = (view, target = {}, filters = {}) => {
     const search = new URLSearchParams();
     let basePath = '/';
-    if (view === 'chat') {
+    if (view === 'manage' || view === 'lab-manager' || (view === 'lab' && (filters.subview === 'queue' || ['queue', 'manage'].includes(filters.tab)))) {
+      search.set('workspace', 'manage');
+      search.set('tab', view === 'manage' ? (filters.tab || 'questions') : (filters.tab === 'manage' || view === 'lab-manager' ? 'lab-manager' : 'lab-queue'));
+    } else if (view === 'lab-questions') {
+      search.set('workspace', 'lab-questions');
+    } else if (view === 'chat') {
       basePath = '/chat';
     } else if (view === 'dashboard') {
       basePath = '/dashboard';
@@ -126,9 +131,6 @@
       basePath = '/lab';
       if (filters.tab && filters.tab !== 'studio') search.set('tab', filters.tab);
       else if (filters.subview === 'queue') search.set('tab', 'queue');
-    } else if (view === 'lab-manager') {
-      basePath = '/lab';
-      search.set('tab', 'manage');
     } else if (view === 'lab' && target?.chapter_id) {
       basePath = '/study';
       search.set('view', 'lab');
@@ -154,15 +156,9 @@
     if (!state.taxonomy) return;
     const params = new URLSearchParams(location.search);
     const cleanPath = String(location.pathname || '/').replace(/\/+$/, '') || '/';
-    const WORKSPACE_TO_VIEW = {
-      learn: 'overview',
-      practice: 'questions',
-      labs: 'lab',
-      graph: 'chapters'
-    };
     const requestedWorkspace = params.get('workspace') || '';
     let defaultView = 'overview';
-    if (WORKSPACE_TO_VIEW[requestedWorkspace]) defaultView = WORKSPACE_TO_VIEW[requestedWorkspace];
+    if (window.StemStore.WORKSPACE_TO_TAB[requestedWorkspace]) defaultView = window.StemStore.WORKSPACE_TO_TAB[requestedWorkspace];
     else if (cleanPath === '/chat') defaultView = 'chat';
     else if (cleanPath === '/dashboard') defaultView = 'dashboard';
     else if (cleanPath === '/practice') defaultView = 'practice';
@@ -180,15 +176,10 @@
     if (topic) target.subtopic_id = topic.id;
     const filters = Object.fromEntries(['tab', 'prompt', 'mode', 'q', 'subview', 'question_id', 'collection_id', 'lab_id', 'has_lab', 'source', 'difficulty', 'diffMin', 'diffMax']
       .map(key => [key, params.get(key) || '']));
-    const openAdminTab = params.get('open_admin') || '';
-    if (view === 'lab-manager') {
-      view = 'lab';
-      filters.tab = 'studio';
-      if (window.StemAdminSheet?.open) {
-        setTimeout(() => window.StemAdminSheet?.open?.('lab-manager'), 0);
-      }
-    } else if (openAdminTab && window.StemAdminSheet?.open) {
-      setTimeout(() => window.StemAdminSheet?.open?.(openAdminTab), 0);
+    const openAdminTab = params.get('open_admin');
+    if (view === 'lab-manager' || openAdminTab || (view === 'lab' && ['queue', 'manage'].includes(filters.tab))) {
+      filters.tab = openAdminTab || (view === 'lab-manager' || filters.tab === 'manage' ? 'lab-manager' : 'lab-queue');
+      view = 'manage';
     }
     if (view === 'chapter' || (chapter && (view === 'chapters' || (!params.has('view') && !params.has('workspace') && !['/lab', '/chat', '/dashboard', '/practice'].includes(cleanPath))))) {
       const href=location.href;

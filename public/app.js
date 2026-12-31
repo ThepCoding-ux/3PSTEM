@@ -160,13 +160,14 @@ function selectedPath() {
 
 function syncTabs() {
   const activeWorkspace = state.tab === 'overview' ? 'learn'
-    : state.tab === 'chat' ? 'learn'
+    : ['chat', 'lab-questions', 'manage'].includes(state.tab) ? state.tab
     : (state.tab === 'dashboard' || state.tab === 'chapters' || state.tab === 'notes') ? 'graph'
     : (state.tab === 'practice' || state.tab === 'questions') ? 'practice'
     : (state.tab === 'lab' || state.tab === 'lab-manager') ? 'labs'
     : 'learn';
   const activeView = state.tab === 'overview' ? 'overview'
     : state.tab === 'chat' ? 'chat'
+    : ['manage', 'lab-questions'].includes(state.tab) ? state.tab
     : state.tab === 'dashboard' ? 'dashboard'
     : state.tab === 'practice' ? 'practice'
     : (state.tab === 'lab-manager' || (state.tab === 'lab' && !state.target.chapter_id)) ? 'lab'
@@ -178,7 +179,8 @@ function syncTabs() {
     if (matches) link.setAttribute('aria-current', 'page');
     else link.removeAttribute('aria-current');
   }
-  $('study-utility')?.removeAttribute('aria-current');
+  if (state.tab === 'manage') $('study-utility')?.setAttribute('aria-current', 'page');
+  else $('study-utility')?.removeAttribute('aria-current');
   window.StemStudyHome.paintChapterNavigation();
 }
 
@@ -209,6 +211,7 @@ function choose(target, filters = {}, nextTab = null, { fromLocation = false } =
     $('crystallization-link').click();
     return;
   }
+  const previousTab = state.tab;
   const view = nextTab || (filters.collection_id || filters.question_id ? 'questions'
     : target.chapter_id ? 'chapter' : target.subject_id ? 'chapters' : 'overview');
   nextTab = view;
@@ -216,6 +219,7 @@ function choose(target, filters = {}, nextTab = null, { fromLocation = false } =
     window.StemStudyHome.navigate(view, target, filters);
     return;
   }
+  window.__stemCopilot?.close();
   state.target = target || {};
   state.search = filters.q || '';
   state.prompt = filters.prompt || '';
@@ -238,9 +242,12 @@ function choose(target, filters = {}, nextTab = null, { fromLocation = false } =
   const requestedLabTab = filters.tab || (filters.subview === 'queue' ? 'queue' : (nextTab === 'lab-manager' ? 'manage' : 'studio'));
   state.labSubView = ['studio', 'queue', 'manage'].includes(requestedLabTab) ? requestedLabTab : 'studio';
   if (nextTab === 'lab-manager') nextTab = 'lab';
+  state.workspaceTab = filters.tab || '';
   state.requestedLabId = filters.lab_id || '';
   const { subject, chapter, topic } = selectedPath();
   state.tab = nextTab;
+  syncTabs();
+  if (previousTab !== nextTab || nextTab === 'manage') window.scrollTo(0, 0);
 
   const activeCollection = state.collectionId
     ? (state.taxonomy?.collections || []).find(c => String(c.id) === String(state.collectionId))
@@ -252,7 +259,9 @@ function choose(target, filters = {}, nextTab = null, { fromLocation = false } =
     ? activeCollection.title
     : (topic?.name_th || chapter?.name_th || subject?.name_th || ({
       overview: 'หน้าหลัก',
-      chat: 'แชท AI Study Copilot',
+      chat: 'แชท AI',
+      manage: 'จัดการโจทย์ & Lab',
+      'lab-questions': 'โจทย์พร้อม Lab',
       dashboard: 'แดชบอร์ด & Neural Graph',
       practice: 'ห้องฝึกโจทย์เต็มจอ',
       chapters: 'บทเรียน',
@@ -283,7 +292,7 @@ function choose(target, filters = {}, nextTab = null, { fromLocation = false } =
   $('study-chapter-actions').hidden = !chapter;
   $('workspace').classList.remove('is-drawer-open');
   const studyView = Boolean(chapter) && ['notes','lab','questions'].includes(state.tab);
-  if (studyView || ['chat', 'dashboard', 'practice', 'lab', 'chapters', 'lab-manager'].includes(state.tab)) collapseStudyShelf();
+  if (studyView || ['chat', 'dashboard', 'practice', 'lab', 'chapters', 'lab-manager', 'lab-questions', 'manage'].includes(state.tab)) collapseStudyShelf();
   else {
     $('workspace').classList.remove('study-shelf-auto');
     $('sidebar-toggle').setAttribute('aria-expanded', String(
@@ -825,11 +834,13 @@ async function launchSingleQuestion(q, extra = {}) {
     set: {
       title: extra.title || hydrated.stem_chapter_name || hydrated.title || `ข้อ #${hydrated.id}`,
       runner_mode: 'practice',
-      include_solution_diagrams: Boolean(extra.fromLabQueue)
+      include_solution_diagrams: Boolean(extra.fromLabQueue),
+      verified_lab_only: Boolean(extra.verifiedOnly)
     },
     questions: [hydrated],
     practiceLab: extra.practiceLab,
-    forceSplit: extra.forceSplit !== false
+    forceSplit: extra.forceSplit !== false,
+    returnTo: extra.returnTo
   });
 }
 
@@ -1087,6 +1098,7 @@ async function reload() {
 
   const primaryRoute = state.tab === 'overview' ? 'overview'
     : state.tab === 'chat' ? 'chat'
+    : ['manage', 'lab-questions'].includes(state.tab) ? state.tab
     : state.tab === 'dashboard' ? 'dashboard'
     : state.tab === 'practice' ? 'practice'
     : (state.tab === 'lab' && !state.target.chapter_id) ? 'lab'
@@ -1104,6 +1116,7 @@ async function reload() {
   document.body.classList.toggle('is-dashboard-page', state.tab === 'dashboard');
   document.body.classList.toggle('is-practice-page', state.tab === 'practice');
   document.body.classList.toggle('is-chat-page', state.tab === 'chat');
+  document.body.classList.toggle('is-question-workspace', ['manage', 'lab-questions'].includes(state.tab));
   document.body.classList.toggle('is-lab-page', state.tab === 'lab');
   document.body.classList.toggle('is-graph-page', state.tab === 'chapters' || state.tab === 'dashboard');
   window.__stemTarget = state.target;
@@ -1131,21 +1144,30 @@ async function reload() {
         navigate: (ws, p) => window.StemStore.actions.navigate(ws, p),
         openNotes: target => choose(target, {}, 'notes')
       });
+    } else if (state.tab === 'manage') {
+      await window.StemAdminSheet.render(content, { tab: state.workspaceTab, signal, questionId: state.questionId });
+    } else if (state.tab === 'lab-questions') {
+      await window.StemQuestionWorkspaces.render(content, { signal, verifiedOnly: true, questionId: state.questionId });
     } else if (state.tab === 'chat' && window.StemChatStudio) {
+      const promoted = window.StemChatStudio.takePromotion();
       const initialPrompt = state.prompt || '';
       state.prompt = '';
-      await window.StemChatStudio.render(content, {
+      const chat = window.StemChatStudio.render(content, {
         api,
         requestOptions,
         message,
         target: state.target,
-        initialChapterId: state.target?.chapter_id || '',
+        initialChapterId: state.target?.chapter_id || promoted?.target?.chapter_id || '',
+        initialThreadId: promoted?.threadId,
+        initialDraft: promoted?.draft,
+        contextLabel: promoted?.label,
         initialPrompt,
-        questionId: state.questionId,
+        questionId: state.questionId || promoted?.target?.question_id,
         taxonomy: state.taxonomy,
         onStartPractice: opts => startQuickPractice(opts),
         onNavigate: (view, target, filters) => window.StemStudyHome.navigate(view, target, filters)
       });
+      signal?.addEventListener('abort', () => chat.unmount(), { once: true });
     } else if (state.tab === 'dashboard' && window.StemDashboardView) {
       await window.StemDashboardView.render(content, {
         api,
@@ -1213,7 +1235,7 @@ async function reload() {
           forceSplit: Boolean(payload.forceSplit),
           initialState,
           mountContainer: content,
-          onExit: () => window.StemStudyHome.navigate('questions', {}, { subview: 'sets' }),
+          onExit: payload.returnTo || (() => window.StemStudyHome.navigate('questions', {}, { subview: 'sets' })),
           api,
           requestOptions,
           message,
@@ -1693,32 +1715,8 @@ $('sections').addEventListener('click', event => {
   window.StemStudyHome.navigate(view);
 });
 
-const managementButton = $('study-utility');
-const managementPanel = $('study-manage-panel');
-function manage(open) {
-  if (window.StemAdminSheet?.toggle) {
-    if (open) window.StemAdminSheet.open();
-    else window.StemAdminSheet.close();
-    return;
-  }
-  managementButton?.setAttribute('aria-expanded', String(open));
-  if (managementPanel) managementPanel.hidden = !open;
-}
-managementButton?.addEventListener('click', () => {
-  if (window.StemAdminSheet?.toggle) window.StemAdminSheet.toggle();
-  else manage(Boolean(managementPanel?.hidden));
-});
-$('ai-key-pill')?.addEventListener('click', () => {
-  if (window.StemAdminSheet?.open) window.StemAdminSheet.open('ai');
-  else if (typeof window.openEngine === 'function') window.openEngine().catch(() => {});
-});
-document.addEventListener('click', event => {
-  if (managementPanel && !managementPanel.hidden && !managementPanel.contains(event.target) && !managementButton?.contains(event.target)) manage(false);
-});
-document.addEventListener('keydown', event => {
-  if (event.key === 'Escape' && managementPanel && !managementPanel.hidden) { manage(false); managementButton?.focus(); }
-});
-managementPanel?.addEventListener('click', event => { if (event.target.closest('button')) manage(false); });
+$('study-utility').addEventListener('click', () => window.StemStore.actions.navigate('manage'));
+$('ai-key-pill').addEventListener('click', () => window.StemStore.actions.navigate('manage', { tab: 'ai' }));
 window.addEventListener('3pstem:route-change', event => {
   const detail = event?.detail || {};
   const mappedView = detail.legacyTab || window.StemStore?.WORKSPACE_TO_TAB?.[detail.workspace] || 'overview';
@@ -1727,10 +1725,7 @@ window.addEventListener('3pstem:route-change', event => {
   if (p.subject_id) nextTarget.subject_id = p.subject_id;
   if (p.chapter_id) nextTarget.chapter_id = p.chapter_id;
   if (p.subtopic_id) nextTarget.subtopic_id = p.subtopic_id;
-  choose(nextTarget, p, mappedView, { fromLocation: true });
-  if (p.open_admin && window.StemAdminSheet?.open) {
-    queueMicrotask(() => window.StemAdminSheet.open(p.open_admin));
-  }
+  if (state.taxonomy) choose(nextTarget, p, mappedView, { fromLocation: true });
 });
 for (const [id, view, subview] of [
   ['study-lab-manager', 'lab-manager', ''], ['study-lab-queue', 'lab', 'queue'], ['study-pdf-import', 'questions', 'arena'],
@@ -1837,44 +1832,12 @@ $('tax-uncategorized')?.addEventListener('click', () => openUncategorizedQueue()
 window.__stemCopilot = window.StemCopilot?.mountSlideOver(window.StemStore, {
   api,
   requestOptions,
-  message,
-  getTaxonomy: () => state.taxonomy,
-  onExamCommitted: chapterId => {
-    if (typeof refreshDashboard === 'function') refreshDashboard().catch(() => {});
-    if (state.target.chapter_id === chapterId && state.tab === 'questions') reload().catch(() => {});
-  }
+  message
 });
-function toggleHeaderCopilot() {
-  if (window.StemStore?.actions?.toggleCopilot && window.__stemCopilot) {
-    window.StemStore.actions.toggleCopilot();
-    const expanded = Boolean(window.StemStore.state?.copilot?.open);
-    $('copilot-toggle')?.setAttribute('aria-expanded', String(expanded));
-  } else if (window.__stemCopilot?.toggle) {
-    window.__stemCopilot.toggle();
-    const isOpen = Boolean($('copilot-drawer') && !$('copilot-drawer').hidden);
-    $('copilot-toggle')?.setAttribute('aria-expanded', String(isOpen));
-  } else if (window.StemStudyHome?.navigate) {
-    window.StemStudyHome.navigate('chat', state.target || {});
-  }
-}
-$('copilot-toggle')?.addEventListener('click', toggleHeaderCopilot);
-$('study-quick-copilot')?.addEventListener('click', toggleHeaderCopilot);
-$('copilot-close')?.addEventListener('click', () => {
-  if (window.StemStore?.actions?.closeCopilot) {
-    window.StemStore.actions.closeCopilot();
-  }
-  $('copilot-toggle')?.setAttribute('aria-expanded', 'false');
+$('study-quick-copilot')?.addEventListener('click', () => window.StemStudyHome.navigate('chat', state.target));
+window.StemStore.subscribe((_storeState, meta) => {
+  window.syncKeyPill?.(meta.readyKeys, meta.totalKeys);
 });
-
-if (window.StemStore?.subscribe) {
-  window.StemStore.subscribe((storeState, storeMeta) => {
-    if (typeof window.syncKeyPill === 'function') {
-      window.syncKeyPill(storeMeta?.readyKeys, storeMeta?.totalKeys);
-    }
-    const copilotBtn = $('copilot-toggle');
-    if (copilotBtn) copilotBtn.setAttribute('aria-expanded', String(Boolean(storeState?.copilot?.open)));
-  });
-}
 
 async function loadMasteryOverview() {
   try {
@@ -1893,7 +1856,14 @@ async function loadMasteryOverview() {
   }
 }
 
+window.addEventListener('focus', () => window.StemStore.actions.refreshChatStatus().catch(() => {}));
+
 async function bootTaxonomy() {
+  if (typeof ResizeObserver === 'function') {
+    new ResizeObserver(([entry]) => {
+      document.documentElement.style.setProperty('--workspace-masthead', entry.target.offsetHeight + 'px');
+    }).observe(document.querySelector('.masthead'));
+  }
   window.StemStore?.actions?.init?.().catch(() => {});
   const cached = loadTaxonomyCache();
   if (cached && !state.taxonomy) {

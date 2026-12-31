@@ -95,11 +95,11 @@ test('Test 6-1 (3PSTEM): Full-page SPA routes (/chat, /dashboard, /practice, /st
   assert.ok(seen.some(s => s.url.endsWith('/api/v1/stem/chat') && s.method === 'POST'));
 });
 
-test('Test 6-2 (3PSTEM): ScreensDesign Hero (-> /chat), 7-link Responsive Topbar (Guardrail a), Full-Page /practice & Clean Teardown (Guardrail c)', () => {
+test('Test 6-2 (3PSTEM): ScreensDesign Hero (-> /chat), six-workspace responsive topbar (Guardrail a), Full-Page /practice & Clean Teardown (Guardrail c)', () => {
   const html = fs.readFileSync(path.join(ROOT, 'public/index.html'), 'utf8');
   const nav = html.match(/<nav id="sections"[^>]*>([\s\S]*?)<\/nav>/)[1];
   const links = Array.from(nav.matchAll(/<a\b[^>]*href="([^"]+)"[^>]*>/g), m => m[1]);
-  assert.deepEqual(links, ['/?workspace=learn', '/?workspace=practice', '/?workspace=labs', '/?workspace=graph']);
+  assert.deepEqual(links, ['/?workspace=learn', '/?workspace=lab-questions', '/?workspace=practice', '/?workspace=labs', '/?workspace=chat', '/?workspace=graph']);
 
   // Cache-bust ?v=phase6+ and new modules loaded
   for (const asset of [
@@ -157,7 +157,7 @@ test('Test 6-3 (3PSTEM): Restored Neural/Obsidian Graph Dashboard, Full-Page 4-K
   assert.match(galaxyJs, /เริ่มฝึกบทนี้ใน \/practice/, 'Graph inspector must provide CTA to practice in /practice');
 
   // 4-Key Chat Studio checks
-  assert.match(chatJs, /\/chat\/status/, 'chat-studio.js must load 4-Key status from /chat/status');
+  assert.match(chatJs, /store.actions.refreshChatStatus\(/, 'Chat must share the 4-Key status store with the masthead');
   assert.match(chatJs, /action_cards/, 'chat-studio.js must render structured interactive action_cards');
   assert.match(chatJs, /telemetry/, 'chat-studio.js must render Role Telemetry Pill');
 

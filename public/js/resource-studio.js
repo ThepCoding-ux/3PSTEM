@@ -223,28 +223,28 @@
     return b;
   }
 
-  function launchResourceViewer(item, stageHost) {
-    releaseActiveStage();
+  function launchResourceViewer(item, stageHost, { managed = true, solutionUnlocked = true } = {}) {
+    if (managed) releaseActiveStage();
     let spec;
-    if (item.resource_kind === '2d_problem_lab' && host.StemDualLabViewer?.mount) {
+    if ((item.resource_kind === '2d_problem_lab' || item.workbench_spec?.html) && host.StemDualLabViewer?.mount) {
       const hasSol = Boolean(item.solution_spec && typeof item.solution_spec === 'object' && Object.keys(item.solution_spec).length > 0);
       const inst = host.StemDualLabViewer.mount(stageHost, {
         ...item,
-        solution_unlocked: true,
-        has_solution_lab: hasSol
-      }, { showLockBanner: false });
-      if (inst) {
+        solution_unlocked: solutionUnlocked,
+        has_solution_lab: item.has_solution_lab || hasSol
+      }, { showLockBanner: !solutionUnlocked });
+      if (inst && managed) {
         acquireActiveStage(() => {
           inst.dispose?.();
           stageHost.replaceChildren();
         });
       }
-      stageHost.scrollIntoView?.({ behavior: 'smooth', block: 'nearest' });
+      if (managed) stageHost.scrollIntoView?.({ behavior: 'smooth', block: 'nearest' });
       return inst;
     }
     if (item.resource_kind === 'zoomable_chart') {
-      const inst = host.StemZoomableChart?.mount?.(stageHost, item);
-      if (inst) {
+      const inst = host.StemZoomableChart?.mount?.(stageHost, item, { inline: !managed });
+      if (inst && managed) {
         acquireActiveStage(() => {
           inst.dispose?.();
           stageHost.replaceChildren();
@@ -264,6 +264,7 @@
         return null;
       }
     } else {
+      if (!item.asset_path || !['glb_atlas_3d', 'molecular_3d'].includes(item.resource_kind)) return null;
       const isGlb = item.resource_kind === 'glb_atlas_3d';
       spec = {
         title: item.title,
@@ -276,13 +277,14 @@
       };
     }
     const instance = host.StemSandbox?.mount(stageHost, spec, {
+      inline: !managed,
       onAtlasResult: result => {
         host.StemStudyHome?.toast?.(
           'สรุปผล Atlas: ถูก ' + result.correct + '/' + result.total + ' (' + result.accuracy + '%)'
         );
       }
     });
-    if (instance) {
+    if (instance && managed) {
       acquireActiveStage(() => {
         instance.dispose();
         stageHost.replaceChildren();

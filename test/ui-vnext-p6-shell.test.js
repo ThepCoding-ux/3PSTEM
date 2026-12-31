@@ -29,47 +29,45 @@ function runImpeccableDetect(files, cwd) {
   }
 }
 
-test('P6-2: 4-Workspace IA, nexus-noggon removal, masthead actions, Admin Sheet shell & Phase 6.1 scripts preserved', () => {
+test('P6-2: Six-workspace IA, nexus-noggon removal, masthead actions, full-page manager & Phase 6.1 scripts preserved', () => {
   const html = fs.readFileSync(path.join(ROOT, 'public/index.html'), 'utf8');
 
-  // 4-Workspace IA inside <nav id="sections">
+  // Six workspaces inside <nav id="sections">
   const navMatch = html.match(/<nav id="sections"[^>]*>([\s\S]*?)<\/nav>/);
   assert.ok(navMatch, 'index.html must contain <nav id="sections">');
   const nav = navMatch[1];
   const links = Array.from(nav.matchAll(/<a\b([^>]*)>([^<]+)<\/a>/g), m => ({ attrs: m[1], text: m[2].trim() }));
-  assert.deepEqual(links.map(l => l.text), ['ศูนย์เรียนรู้', 'ฝึกโจทย์', 'Lab Studio', 'แผนที่ความรู้']);
+  assert.deepEqual(links.map(l => l.text), ['ศูนย์เรียนรู้', 'โจทย์พร้อม Lab', 'ฝึกโจทย์', 'Lab Studio', 'แชท AI', 'แผนที่ความรู้']);
   assert.match(nav, /href="\/\?workspace=learn"\s+data-workspace="learn"\s+data-view="overview"/);
+  assert.match(nav, /href="\/\?workspace=lab-questions"\s+data-workspace="lab-questions"\s+data-view="lab-questions"/);
+  assert.match(nav, /href="\/\?workspace=chat"\s+data-workspace="chat"\s+data-view="chat"/);
   assert.match(nav, /href="\/\?workspace=practice"\s+data-workspace="practice"\s+data-view="questions"/);
   assert.match(nav, /href="\/\?workspace=labs"\s+data-workspace="labs"\s+data-view="lab"/);
   assert.match(nav, /href="\/\?workspace=graph"\s+data-workspace="graph"\s+data-view="chapters"/);
 
   // Masthead actions
-  assert.match(html, /id="ai-key-pill"[^>]*>4-Key \(—\/4\)</);
-  assert.match(html, /id="copilot-toggle"[^>]*aria-controls="copilot-drawer"[^>]*aria-expanded="false"/);
+  assert.match(html, /id="ai-key-pill"[^>]*>4-Key</);
+  assert.doesNotMatch(html, /id="copilot-toggle"/);
   assert.match(html, /id="cmd-palette-trigger"[^>]*>[\s\S]*?⌘K/);
   assert.match(html, /id="theme"[^>]*aria-label="สลับธีมสว่างหรือมืด"/);
-  assert.match(html, /id="study-utility"[^>]*aria-expanded="false"[^>]*aria-controls="admin-sheet"/);
-
-  // Ensure no duplicate id="copilot-toggle"
-  assert.equal((html.match(/id="copilot-toggle"/g) || []).length, 1, 'id="copilot-toggle" must be unique');
+  assert.match(html, /id="study-utility"[^>]*>จัดการโจทย์</);
 
   // nexus-noggon.js removed globally
   assert.doesNotMatch(html, /nexus-noggon\.js/i, 'index.html must NOT load nexus-noggon.js');
 
-  // Hidden connector panel & Admin Sheet landmarks
+  // Hidden legacy connectors and absence of admin drawer landmarks
   assert.match(html, /id="study-manage-panel"[^>]*hidden[^>]*aria-hidden="true"/);
   for (const legacyId of ['add', 'study-pdf-import', 'study-bank', 'ai-settings', 'hub-prompt', 'study-lab-queue', 'study-lab-manager']) {
     assert.ok(html.includes(`id="${legacyId}"`), `index.html must retain legacy connector #${legacyId}`);
   }
-  assert.match(html, /id="admin-sheet-scrim"[^>]*hidden/);
-  assert.match(html, /id="admin-sheet"[^>]*role="dialog"[^>]*aria-modal="false"[^>]*hidden/);
+  assert.doesNotMatch(html, /id="admin-sheet(?:-scrim)?"/);
 
-  // New P6-2 scripts loaded before study-home.js & app.js
-  const storePos = html.indexOf('/js/stem-store.js?v=vnext-p6');
-  const sheetPos = html.indexOf('/js/admin-sheet.js?v=vnext-p6');
+  const storePos = html.indexOf('/js/stem-store.js?v=');
+  const sheetPos = html.indexOf('/js/admin-sheet.js?v=');
+  const questionsPos = html.indexOf('/js/question-workspaces.js?v=');
   const homePos = html.indexOf('/js/study-home.js?v=phase61');
   const appPos = html.indexOf('/app.js?v=phase61');
-  assert.ok(storePos > 0 && sheetPos > storePos && homePos > sheetPos && appPos > homePos);
+  assert.ok(storePos > 0 && sheetPos > storePos && homePos > sheetPos && questionsPos > homePos && appPos > questionsPos);
 
   // Phase 4A-6.1 scripts & ?v=phase61 cache-bust tags intact
   for (const asset of [
@@ -99,12 +97,12 @@ test('P6-2: 4-Workspace IA, nexus-noggon removal, masthead actions, Admin Sheet 
 
 test('P6-2: StemStore exposes { state, actions, meta, subscribe } and defaults readyKeys to null', () => {
   assert.ok(StemStore.state && StemStore.actions && StemStore.meta && typeof StemStore.subscribe === 'function');
-  assert.deepEqual(StemStore.WORKSPACES, ['learn', 'practice', 'labs', 'graph']);
-  assert.equal(StemStore.meta.readyKeys, null, 'readyKeys must default to null so pill shows 4-Key (—/4)');
+  assert.deepEqual(StemStore.WORKSPACES, ['learn', 'lab-questions', 'practice', 'labs', 'chat', 'graph', 'manage']);
+  assert.equal(StemStore.meta.readyKeys, null, 'readyKeys must be unknown until the status responds');
   assert.equal(StemStore.meta.totalKeys, 4);
   assert.equal(StemStore.meta.isAdmin, false);
 
-  for (const fn of ['init', 'navigate', 'refreshSummary', 'setScope', 'openCopilot', 'closeCopilot', 'toggleTheme', 'openAdminSheet']) {
+  for (const fn of ['init', 'navigate', 'refreshSummary', 'refreshChatStatus', 'setScope', 'openCopilot', 'closeCopilot', 'toggleTheme', 'openAdminSheet']) {
     assert.equal(typeof StemStore.actions[fn], 'function', `StemStore.actions.${fn} must be a function`);
   }
 
@@ -123,20 +121,19 @@ test('P6-2: StemStore exposes { state, actions, meta, subscribe } and defaults r
     params: { chapter_id: 'physics.waves' }
   });
   assert.equal(StemStore.resolveLegacyUrl('?view=questions&question_id=12').workspace, 'practice');
-  assert.equal(StemStore.resolveLegacyUrl('?view=lab-manager').params.open_admin, 'lab-manager');
+  assert.deepEqual(StemStore.resolveLegacyUrl('?view=lab-manager'), { workspace: 'manage', params: { tab: 'lab-manager' } });
 });
 
-test('P6-2: StemAdminSheet role-gates tabs, exposes isOpen(), and computes builtin_count + flagship_count + db_total', () => {
-  assert.equal(typeof StemAdminSheet.isOpen, 'function');
-  assert.equal(StemAdminSheet.isOpen(), false);
+test('P6-2: Question Manager role-gates tabs, mounts within its workspace, and computes builtin_count + flagship_count + db_total', () => {
+  assert.equal(typeof StemAdminSheet.render, 'function');
 
   const learnerTabs = StemAdminSheet.getVisibleTabs(false).map(t => t.id);
-  assert.deepEqual(learnerTabs, ['import', 'ai'], 'Learners must NOT see admin-only tabs');
-  assert.equal(StemAdminSheet.resolveTab('lab-queue', false), 'import');
-  assert.equal(StemAdminSheet.resolveTab('lab-manager', false), 'import');
+  assert.deepEqual(learnerTabs, ['questions', 'ai'], 'Learners must NOT see admin-only tabs');
+  assert.equal(StemAdminSheet.resolveTab('lab-queue', false), 'questions');
+  assert.equal(StemAdminSheet.resolveTab('lab-manager', false), 'questions');
 
   const adminTabs = StemAdminSheet.getVisibleTabs(true).map(t => t.id);
-  assert.deepEqual(adminTabs, ['lab-queue', 'lab-manager', 'import', 'ai']);
+  assert.deepEqual(adminTabs, ['questions', 'lab-queue', 'lab-manager', 'ai']);
 
   assert.equal(StemAdminSheet.computeRestoreCount({ builtin_count: 10, flagship_count: 5, db_total: 23 }), 38);
   assert.equal(StemAdminSheet.computeRestoreCount({ verified: 42, builtin_count: 10 }), 42);
@@ -151,22 +148,18 @@ test('P6-2: StemAdminSheet role-gates tabs, exposes isOpen(), and computes built
 test('P6-2: study-home.js guards chapter auto-redirect when ?workspace= is present & workbench.js exposes openEngine', () => {
   const homeSrc = fs.readFileSync(path.join(ROOT, 'public/js/study-home.js'), 'utf8');
   assert.match(homeSrc, /!params\.has\('view'\)\s*&&\s*!params\.has\('workspace'\)/);
-  assert.match(homeSrc, /WORKSPACE_TO_VIEW/);
-  assert.match(homeSrc, /if\s*\(view === 'lab-manager'\)\s*\{\s*view = 'lab';\s*filters\.tab = 'studio';/);
-  assert.doesNotMatch(homeSrc, /if\s*\(view === 'lab-manager'\)[\s\S]{0,160}filters\.tab = 'manage'/);
-  assert.doesNotMatch(homeSrc, /\['copilot-toggle',/);
+  assert.match(homeSrc, /StemStore\.WORKSPACE_TO_TAB/);
+  assert.match(homeSrc, /view = 'manage';/);
 
   const appSrc = fs.readFileSync(path.join(ROOT, 'public/app.js'), 'utf8');
-  assert.match(appSrc, /\$\('copilot-close'\)\?\.addEventListener\('click'/);
-  assert.match(appSrc, /if\s*\(p\.open_admin && window\.StemAdminSheet\?\.open\)/);
-
-  const sheetSrc = fs.readFileSync(path.join(ROOT, 'public/js/admin-sheet.js'), 'utf8');
-  assert.match(sheetSrc, /initialFocusTarget/);
+  assert.match(appSrc, /StemAdminSheet\.render\(content/);
+  assert.match(appSrc, /StemQuestionWorkspaces\.render\(content, \{ signal, verifiedOnly: true/);
+  assert.doesNotMatch(appSrc, /StemAdminSheet\?\.toggle/);
 
   const wbSrc = fs.readFileSync(path.join(ROOT, 'public/workbench.js'), 'utf8');
   assert.match(wbSrc, /window\.openEngine\s*=\s*openEngine/);
   assert.match(wbSrc, /window\.engineInfo\s*=\s*engineInfo/);
-  assert.match(wbSrc, /4-Key \(\$\{label\}\)/);
+  assert.match(wbSrc, /4-Key \(\$\{Math\.max/);
 });
 
 test('P6-2: CSS enforces nexus-noggon suppression, dual theme tokens, z-index layering, mobile reflow & 0 impeccable anti-patterns', () => {
@@ -187,14 +180,11 @@ test('P6-2: CSS enforces nexus-noggon suppression, dual theme tokens, z-index la
     assert.ok(css.includes(token), `app.css missing dual-theme token: ${token}`);
   }
 
-  // Admin sheet z-index layering (scrim 78, sheet 80 above fullscreen copilot 75, toast 85 above sheet)
-  assert.match(css, /\.admin-sheet-scrim\s*\{[\s\S]*?z-index:\s*78;/);
-  assert.match(css, /\.admin-sheet\s*\{[\s\S]*?z-index:\s*80;/);
+  assert.doesNotMatch(css, /\.admin-sheet-scrim\s*\{/);
   assert.match(css, /\.study-toast\s*\{[^}]*z-index:\s*85;/);
-
-  // Cream theme AA contrast overrides (> 6:1) for tinted pill & active tab
-  assert.match(css, /:root\[data-theme="cream"\]\s+\.copilot-pill\s*\{[\s\S]*?background:\s*color-mix\(in srgb,\s*var\(--accent\)\s*9%,\s*var\(--surface\)\);[\s\S]*?color:\s*#0b5f58;/);
-  assert.match(css, /:root\[data-theme="cream"\]\s+\.admin-sheet-tab\[aria-selected="true"\]\s*\{[\s\S]*?color:\s*#0b5f58;[\s\S]*?background:\s*color-mix\(in srgb,\s*var\(--accent\)\s*9%,\s*var\(--surface\)\);/);
+  const workspaceCss = fs.readFileSync(path.join(ROOT, 'public/css/workspaces.css'), 'utf8');
+  assert.match(workspaceCss, /\.qw-tabs\s*\{[^}]*flex-wrap:\s*wrap;/);
+  assert.match(workspaceCss, /\[data-theme="cream"\] \.qw-badge\.is-ready/);
 
   // Duplicate chapter-head hidden on overview, lab, graph
   assert.match(css, /body\.is-overview\s+\.chapter-head[\s\S]*?body\.is-lab-page\s+\.chapter-head[\s\S]*?body\.is-graph-page\s+\.chapter-head[\s\S]*?display:\s*none;/);
@@ -213,6 +203,8 @@ test('P6-2: CSS enforces nexus-noggon suppression, dual theme tokens, z-index la
     'public/app.css',
     'public/js/stem-store.js',
     'public/js/admin-sheet.js',
+    'public/css/workspaces.css',
+    'public/js/question-workspaces.js',
     'public/js/study-home.js',
     'public/app.js',
     'public/workbench.js'

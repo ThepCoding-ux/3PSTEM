@@ -101,11 +101,11 @@ test('Test 5.2-1 (3PSTEM): First-Class /study, /lab, /bank routes (including tra
     assert.equal(sRes.headers.get('cross-origin-resource-policy'), 'cross-origin');
   }
 
-  // index.html structure: Phase 6 7-link nav (6 main pillars + crystallization), root-relative paths, ?v=phase52+, Command Palette trigger
+  // index.html structure: Six workspaces with crystallization in the ecosystem menu, root-relative paths, ?v=phase52+, Command Palette trigger
   const html = fs.readFileSync(path.join(ROOT, 'public/index.html'), 'utf8');
   const nav = html.match(/<nav id="sections"[^>]*>([\s\S]*?)<\/nav>/)[1];
   const links = Array.from(nav.matchAll(/<a\b[^>]*href="([^"]+)"[^>]*>/g), m => m[1]);
-  assert.deepEqual(links, ['/?workspace=learn', '/?workspace=practice', '/?workspace=labs', '/?workspace=graph']);
+  assert.deepEqual(links, ['/?workspace=learn', '/?workspace=lab-questions', '/?workspace=practice', '/?workspace=labs', '/?workspace=chat', '/?workspace=graph']);
   assert.ok(html.includes('id="cmd-palette-trigger"'), 'index.html must include topbar Command Palette trigger');
   assert.match(html, /\/css\/motion\.css\?v=phase(?:5[23]|6)/, 'index.html must load /css/motion.css?v=phase52+');
   assert.match(html, /\/js\/command-palette\.js\?v=phase(?:5[23]|6)/, 'index.html must load /js/command-palette.js?v=phase52+');

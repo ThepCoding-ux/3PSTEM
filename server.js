@@ -32,8 +32,8 @@ const HUB_WRITE = new RegExp(
   '^/(?:labs/restore-prebuild|hub/(?:prompt|import/(?:preview|commit)|questions|graph/links)|taxonomy/(?:subjects|chapters|subtopics|auto-sync)|question-taxonomy/batch|bulk-import|diagrams/(?:bulk-delete|chapter-prompt)|chapters/[a-z0-9._-]+/(?:bind-tutor|bind-question|sheets)|papers(?:/' + UUID + '/sessions(?:/' + UUID + '/submit)?)?|chat(?:/message)?|archive/(?:promote|promote-proofs|pull-hf)|booklets(?:/' + UUID + '/(?:upload|extract))?|sets/(?:generate|submit-batch)|lab-queue(?:/(?:enqueue|batch-prompt|\\d+/generate))?|registry(?:/' + UUID + '/bind)?|studio/(?:build-prompt|validate-paste|generate-lab)|audio/synthesize|assets/upload)$',
   'i'
 );
-const EDIT_ROUTE = new RegExp('^/(?:notes/' + UUID + '|questions/\\d+/(?:rubric|taxonomy)|diagrams/\\d+|taxonomy/(?:subjects|chapters|subtopics)/[a-z0-9._-]+|registry/' + UUID + ')$', 'i');
-const DELETE_ROUTE = new RegExp('^/(?:diagrams/\\d+|resources/' + UUID + '|booklets/' + UUID + '|taxonomy/(?:subjects|chapters|subtopics)/[a-z0-9._-]+|hub/graph/links/\\d+|lab-queue/\\d+|registry/' + UUID + '(?:/bind/\\d+)?)$', 'i');
+const EDIT_ROUTE = new RegExp('^/(?:notes/' + UUID + '|questions/\\d+/(?:rubric|taxonomy)|diagrams/\\d+|taxonomy/(?:subjects|chapters|subtopics)/[a-z0-9._-]+|registry/' + UUID + '(?:/bind/\\d+)?)$', 'i');
+const DELETE_ROUTE = new RegExp('^/(?:diagrams/\\d+|questions/\\d+/diagrams/\\d+|resources/' + UUID + '|booklets/' + UUID + '|taxonomy/(?:subjects|chapters|subtopics)/[a-z0-9._-]+|hub/graph/links/\\d+|lab-queue/\\d+|registry/' + UUID + '(?:/bind/\\d+)?)$', 'i');
 
 function createApp({ env = process.env, fetchImpl = fetch, katexDir, threeDir } = {}) {
   const app = express();

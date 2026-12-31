@@ -4858,7 +4858,7 @@ body.is-practice-page .workspace > main {
   }
 }
 
-/* ==================== PHASE 6.2: vNext 4-WORKSPACE SHELL, ADMIN SHEET & NOGGON SUPPRESSION ==================== */
+/* Workspace header and Nexus widget suppression */
 
 /* Global Nexus Noggon widget suppression */
 #nexus-noggon-root,
@@ -4870,9 +4870,8 @@ nexus-noggon,
   pointer-events: none !important;
 }
 
-/* Header AI Key Status Pill & Copilot Trigger */
-.ai-key-pill,
-.copilot-pill {
+/* Header AI Key Status */
+.ai-key-pill {
   min-height: 32px;
   padding: 4px 10px;
   border-radius: 999px;
@@ -4893,146 +4892,13 @@ nexus-noggon,
   color: var(--accent);
 }
 
-.copilot-pill {
-  background: color-mix(in srgb, var(--accent) 12%, var(--surface));
-  border: 1px solid color-mix(in srgb, var(--accent) 40%, var(--border-strong));
-  color: var(--accent);
-}
-
-:root[data-theme="cream"] .copilot-pill {
-  background: color-mix(in srgb, var(--accent) 9%, var(--surface));
-  color: #0b5f58;
-}
-
-.copilot-pill[aria-expanded="true"] {
-  background: var(--accent);
-  border-color: var(--accent);
-  color: var(--accent-ink);
-}
-
 .ai-key-pill:active:not(:disabled),
-.copilot-pill:active:not(:disabled),
 #theme:active:not(:disabled),
 #study-utility:active:not(:disabled) {
   transform: scale(0.98);
 }
 
-/* Slide-over Admin & Tools Sheet (z-index 80 above fullscreen Copilot 75, scrim 78) */
-.admin-sheet-scrim {
-  position: fixed;
-  inset: 0;
-  z-index: 78;
-  background: rgba(6, 9, 14, 0.56);
-  opacity: 0;
-  transition: opacity 220ms var(--ease);
-}
-
-.admin-sheet-scrim.is-open {
-  opacity: 1;
-}
-
-.admin-sheet {
-  position: fixed;
-  top: 0;
-  right: 0;
-  bottom: 0;
-  z-index: 80;
-  width: min(680px, 100vw);
-  display: flex;
-  flex-direction: column;
-  background: var(--surface);
-  border-left: 1px solid var(--border-strong);
-  box-shadow: -16px 0 48px rgba(0, 0, 0, 0.36);
-  transform: translateX(100%);
-  transition: transform 280ms var(--ease);
-}
-
-.admin-sheet.is-open {
-  transform: translateX(0);
-}
-
-.admin-sheet-head {
-  display: flex;
-  align-items: center;
-  justify-content: space-between;
-  gap: 12px;
-  padding: 16px 20px;
-  border-bottom: 1px solid var(--border);
-  background: var(--void);
-}
-
-.admin-sheet-title-wrap h2 {
-  margin: 0;
-  font-size: 16px;
-  font-weight: 600;
-}
-
-.admin-sheet-title-wrap p {
-  margin: 2px 0 0;
-  font-size: 12px;
-}
-
-.admin-sheet-tabs {
-  display: flex;
-  gap: 4px;
-  padding: 8px 20px;
-  overflow-x: auto;
-  scrollbar-width: none;
-  border-bottom: 1px solid var(--border);
-  background: var(--canvas);
-}
-
-.admin-sheet-tab {
-  min-height: 34px;
-  padding: 6px 12px;
-  border-radius: var(--radius-md);
-  border: 1px solid transparent;
-  background: transparent;
-  color: var(--secondary);
-  font-size: 13px;
-  white-space: nowrap;
-  transition: background-color 160ms var(--ease), border-color 160ms var(--ease), color 160ms var(--ease), transform 140ms var(--ease);
-}
-
-.admin-sheet-tab:hover {
-  color: var(--text);
-  background: var(--raised);
-  border-color: var(--border);
-}
-
-.admin-sheet-tab[aria-selected="true"] {
-  color: var(--accent);
-  background: var(--glass-lens);
-  border-color: color-mix(in srgb, var(--accent) 45%, var(--border-strong));
-}
-
-:root[data-theme="cream"] .admin-sheet-tab[aria-selected="true"] {
-  color: #0b5f58;
-  background: color-mix(in srgb, var(--accent) 9%, var(--surface));
-}
-
-.admin-sheet-body {
-  flex: 1 1 auto;
-  overflow-y: auto;
-  padding: 18px 20px 36px;
-  display: flex;
-  flex-direction: column;
-  gap: 16px;
-}
-
-.admin-sheet-stack {
-  display: grid;
-  gap: 10px;
-}
-
-.admin-sheet-section-title {
-  margin: 8px 0 2px;
-  font-size: 12px;
-  font-weight: 600;
-  color: var(--muted);
-}
-
-.admin-sheet-card {
+.qw-restore {
   padding: 14px 16px;
   border: 1px solid var(--border);
   border-radius: var(--radius-lg);
@@ -5041,7 +4907,7 @@ nexus-noggon,
   gap: 10px;
 }
 
-.admin-sheet-card-row {
+.qw-restore-row {
   display: flex;
   align-items: center;
   justify-content: space-between;
@@ -5049,67 +4915,18 @@ nexus-noggon,
   flex-wrap: wrap;
 }
 
-.admin-sheet-card-info h3 {
+.qw-restore-info h3 {
   margin: 0 0 2px;
   font-size: 14px;
 }
 
-.admin-sheet-card-info p {
+.qw-restore-info p {
   margin: 0;
   font-size: 12.5px;
 }
 
-.admin-sheet-status:empty {
+.qw-restore-status:empty {
   display: none;
-}
-
-.admin-sheet-action {
-  display: flex;
-  align-items: center;
-  justify-content: space-between;
-  gap: 12px;
-  padding: 12px 14px;
-  border: 1px solid var(--border);
-  border-radius: var(--radius-md);
-  background: var(--canvas);
-}
-
-.admin-sheet-action-text {
-  min-width: 0;
-}
-
-.admin-sheet-action-text strong {
-  display: block;
-  font-size: 13.5px;
-  margin-bottom: 2px;
-}
-
-.admin-sheet-action-text p {
-  margin: 0;
-  font-size: 12px;
-}
-
-.admin-sheet-kpis {
-  display: grid;
-  grid-template-columns: repeat(2, minmax(0, 1fr));
-  gap: 10px;
-}
-
-.admin-sheet-kpi {
-  padding: 12px;
-  border: 1px solid var(--border);
-  border-radius: var(--radius-md);
-  background: var(--surface);
-  display: grid;
-  gap: 4px;
-}
-
-.admin-sheet-kpi strong {
-  font-size: 16px;
-}
-
-.admin-sheet-mount {
-  min-width: 0;
 }
 
 /* Responsive Masthead Zero-Overlap Reflow */
@@ -5152,12 +4969,6 @@ nexus-noggon,
   .ai-key-pill {
     display: none;
   }
-  .copilot-pill {
-    padding: 4px 9px;
-    font-size: 12px;
-    min-height: 32px;
-    white-space: nowrap;
-  }
   #theme {
     padding: 4px 8px;
     min-height: 32px;
@@ -5190,11 +5001,7 @@ nexus-noggon,
 }
 
 @media (prefers-reduced-motion: reduce) {
-  .admin-sheet,
-  .admin-sheet-scrim,
-  .admin-sheet-tab,
-  .ai-key-pill,
-  .copilot-pill {
+  .ai-key-pill {
     transition: none !important;
   }
 }
@@ -6492,13 +6299,6 @@ nexus-noggon,
 .copilot-context-pill { min-width: 0; max-width: 100%; overflow: hidden; white-space: nowrap; text-overflow: ellipsis; }
 .fr-copilot-dock, .copilot-orchestrator-host { min-width: 0; min-height: 0; overflow: hidden; }
 .copilot-orchestrator-host { flex: 1 1 0; }
-.chat-studio-shell.is-compact { grid-template-columns: minmax(0, 1fr); grid-template-rows: auto minmax(0, 1fr); gap: 4px; min-height: 0; height: 100%; }
-.is-compact .chat-studio-sidebar { padding: 8px; gap: 4px; max-height: 140px; overflow: auto; }
-.is-compact .chat-studio-main { min-height: 0; height: 100%; }
-.is-compact .chat-main-head { flex-wrap: wrap; padding: 8px; }
-.is-compact .chat-cards-grid { grid-template-columns: minmax(0, 1fr); }
-.is-compact .chat-stream { min-height: 0; overflow: auto; }
-.is-compact .chat-composer { flex-shrink: 0; }
 @media (max-width: 850px) {
   .fr-body.has-dock:not(.is-split), .fr-body.is-split.has-dock { grid-template-columns: minmax(0, 1fr); grid-template-rows: repeat(2, minmax(0, 1fr)); }
   .fr-body.is-split.has-dock { grid-template-rows: repeat(3, minmax(0, 1fr)); }

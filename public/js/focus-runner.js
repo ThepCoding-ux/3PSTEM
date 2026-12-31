@@ -337,13 +337,13 @@
     const dockPane = el('aside', 'fr-dock-pane');
     dockPane.hidden = true;
     const dockHead = el('div', 'copilot-docked-head');
-    const dockLabel = el('span', 'copilot-context-pill', 'AI Copilot');
+    const dockLabel = el('strong', '', 'STEM Copilot');
     const dockClose = el('button', 'btn-quiet', 'ปิด');
     dockClose.type = 'button';
     dockHead.append(dockLabel, dockClose);
     const dockHost = el('div', 'fr-copilot-dock');
     dockPane.append(dockHead, dockHost);
-    const dockBtn = el('button', 'chip-btn fr-dock-toggle', 'AI Copilot');
+    const dockBtn = el('button', 'chip-btn fr-dock-toggle', 'ถาม AI');
     dockBtn.type = 'button';
     dockBtn.setAttribute('aria-pressed', 'false');
     if (runnerMode !== 'exam') hudRight.insertBefore(dockBtn, exitBtn);
@@ -357,11 +357,10 @@
       if (docked && dockQuestion === q.id) { if (prompt) docked.setPrompt(prompt); return; }
       docked?.unmount();
       dockQuestion = q.id;
-      dockLabel.textContent = q.title || 'ข้อ #' + q.id;
-      dockLabel.title = dockLabel.textContent;
+      const label = 'Q#' + q.id + ' · ' + (q.title || 'โจทย์');
       docked = host.StemCopilot?.mountDocked(dockHost, host.StemStore, {
         api, requestOptions, message, target: { chapter_id: q.stem_chapter_id, question_id: q.id },
-        questionId: q.id, initialPrompt: prompt, label: dockLabel.textContent
+        questionId: q.id, initialPrompt: prompt, label
       });
     }
     dockBtn.addEventListener('click', () => setDockState(dockPane.hidden));
@@ -399,6 +398,8 @@
     function resizeSplit(value) {
       splitRatio = Math.round(Math.max(30, Math.min(70, value)));
       bodyWrap.style.setProperty('--study-split', splitRatio + '%');
+      bodyWrap.style.setProperty('--study-dock-fraction', splitRatio + 'fr');
+      bodyWrap.style.setProperty('--study-question-fraction', (100 - splitRatio) + 'fr');
       divider.setAttribute('aria-valuenow', String(splitRatio));
       presets.value = splitPresets.some(([key]) => Number(key) === splitRatio) ? String(splitRatio) : '';
     }
@@ -412,7 +413,8 @@
     divider.addEventListener('pointermove', event => {
       if (!divider.hasPointerCapture(event.pointerId)) return;
       const bounds = bodyWrap.getBoundingClientRect();
-      if (bounds.width) resizeSplit(100 * (event.clientX - bounds.left) / bounds.width);
+      const width = bounds.width - (dockPane.hidden ? 0 : dockPane.offsetWidth);
+      if (width) resizeSplit(100 * (event.clientX - bounds.left) / width);
     });
     divider.addEventListener('pointerup', () => {
       const nearest = splitPresets.map(([key]) => Number(key))
@@ -532,7 +534,7 @@
         if (questions[idx]?.id === q.id && !finished && !disposed) {
           const hasQLab = Boolean(q.diagrams?.length || q.dual_labs?.question_labs?.length);
           const hasChLab = Boolean(q.dual_labs?.chapter_labs?.length || q.dual_labs?.chapter_diagrams?.length);
-          if (hasQLab && !['pdf', 'canvas'].includes(leftModes.get(q.id)) && (hasCustomAlwaysLab(q) || q.dual_labs?.question_labs?.length || set.include_solution_diagrams)) {
+          if (hasQLab && !['pdf', 'canvas'].includes(leftModes.get(q.id)) && (q.verified_labs?.length || hasCustomAlwaysLab(q) || q.dual_labs?.question_labs?.length || set.include_solution_diagrams)) {
             leftModes.set(q.id, 'question_lab');
             setSplitState(true, 'question_lab');
           } else if (splitOpen) {
@@ -636,7 +638,9 @@
 
       const unlocked = results.has(q.id);
       const resDiagrams = unlocked ? (results.get(q.id)?.solution_diagrams || []) : [];
-      const diagrams = [...(practiceLab ? [practiceLab] : []), ...(q.diagrams || []), ...resDiagrams];
+      const verified = (source, id) => !set.verified_lab_only || q.verified_labs?.some(item => item.source === source && String(item.id) === String(id));
+      const diagrams = [...(practiceLab ? [practiceLab] : []), ...(q.diagrams || []), ...resDiagrams]
+        .filter(item => verified('diagram', item.id));
       const seen = new Set(deletedLabIds);
       const qDiagrams = diagrams.filter(diagram => {
         const id = String(diagram.id);
@@ -644,9 +648,8 @@
         seen.add(id);
         return true;
       });
-      const questionDualLabs = Array.isArray(q.dual_labs?.question_labs)
-        ? q.dual_labs.question_labs
-        : (Array.isArray(q.dual_labs?.items) ? q.dual_labs.items : []);
+      const questionDualLabs = (q.dual_labs?.question_labs || q.dual_labs?.items || [])
+        .filter(item => verified('resource', item.id));
       const chapterDualLabs = Array.isArray(q.dual_labs?.chapter_labs) ? q.dual_labs.chapter_labs : [];
       const chapterDiagrams = Array.isArray(q.dual_labs?.chapter_diagrams) ? q.dual_labs.chapter_diagrams : [];
       const qLabCount = qDiagrams.length + questionDualLabs.length;
@@ -799,19 +802,18 @@
             activeLeftInstance = host.StemDiagrams.mountRenderer(stageHost, overrideAutoSpec.renderer, overrideAutoSpec.spec, { eager: true, inline: true });
           }
         } else if (mode === 'question_lab') {
-          if (questionDualLabs.length && host.StemDualLabViewer?.mount) {
+          if (questionDualLabs.length && host.StemResourceStudio?.launchResourceViewer) {
             const dlWrap = el('div', 'fr-vs-dual-list');
             const dlHead = el('div', 'fr-vs-banner');
             dlHead.append(
-              el('span', 'pill-tag is-accent', 'แล็บประจำข้อ (Dual-Mode Lab)'),
+              el('span', 'pill-tag is-accent', questionDualLabs[0].title || 'แล็บประจำข้อ'),
               el('span', 'hint', q.dual_labs?.solution_unlocked ? 'ปลดล็อก Solution Lab แล้ว' : 'โหมด Workbench สำรวจโจทย์')
             );
             const dlSlot = el('div', '');
             dlWrap.append(dlHead, dlSlot);
             vsMount.append(dlWrap);
-            activeLeftInstance = host.StemDualLabViewer.mount(dlSlot, {
-              ...questionDualLabs[0],
-              solution_unlocked: Boolean(q.dual_labs?.solution_unlocked)
+            activeLeftInstance = host.StemResourceStudio.launchResourceViewer(questionDualLabs[0], dlSlot, {
+              managed: false, solutionUnlocked: Boolean(q.dual_labs?.solution_unlocked)
             });
           }
           if (qDiagrams.length && host.StemDiagrams) {
@@ -869,7 +871,7 @@
             host.StemDiagrams.append(wrap, current, {
               questionId: q.id,
               fullscreenContext: runnerMode === 'exam' ? null : host.StemStudyHome?.focusedLabContext(current, q, dialog),
-              revealed: current.visibility !== 'hint', eager: true, viewport: false
+              revealed: set.verified_lab_only || current.visibility !== 'hint', eager: true, viewport: false
             });
           }
           if (!qLabCount) {
@@ -2624,7 +2626,7 @@
       );
       // Adaptive split-screen: auto-expand when question has custom Lab, drawn format, or forceSplit
       const wantSplit = Boolean(forceSplit || hasVisibleCustom || isDrawn(q));
-      const prefMode = (practiceLab || hasVisibleCustom) ? 'question_lab' : (hasChapterLab ? 'chapter_lab' : (isDrawn(q) ? 'canvas' : 'question_lab'));
+      const prefMode = (practiceLab || q.verified_labs?.length || q.dual_labs?.question_labs?.length || hasVisibleCustom) ? 'question_lab' : (hasChapterLab ? 'chapter_lab' : (isDrawn(q) ? 'canvas' : 'question_lab'));
       setSplitState(wantSplit, prefMode);
       if (runnerMode === 'practice' && String(q.id) !== lastRecordedQuestion) {
         lastRecordedQuestion = String(q.id);

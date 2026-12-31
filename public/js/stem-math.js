@@ -102,6 +102,40 @@
     return html + renderProseSegment(source.slice(offset), prose);
   }
 
+  function renderInto(target, value) {
+    const doc = target.ownerDocument;
+    const text = normalizeMathText(value);
+    target.replaceChildren();
+    function prose(value) {
+      value.split('\n').forEach((line, index) => {
+        if (index) target.append(doc.createElement('br'));
+        if (line) target.append(doc.createTextNode(line));
+      });
+    }
+    let offset = 0;
+    for (const match of text.matchAll(new RegExp(pattern))) {
+      prose(text.slice(offset, match.index));
+      const [token, block, inline] = match;
+      if (token === '\\$') target.append(doc.createTextNode('$'));
+      else if (token.startsWith('`')) {
+        const code = doc.createElement('code');
+        code.textContent = token.slice(1, -1);
+        target.append(code);
+      } else {
+        const math = doc.createElement(block !== undefined ? 'div' : 'span');
+        math.textContent = token;
+        try {
+          host.katex?.render(formatInlineFractionsInMath((block ?? inline).trim()), math, {
+            displayMode: block !== undefined, trust: false, throwOnError: false, maxExpand: 200, maxSize: 30
+          });
+        } catch { math.textContent = token; }
+        target.append(math);
+      }
+      offset = match.index + token.length;
+    }
+    prose(text.slice(offset));
+  }
+
   function protectDisplay(value, buildHtml) {
     const equations = [];
     const source = normalizeMathText(value).replace(/[\uE000\uE001]/g, '');
@@ -114,5 +148,5 @@
     return buildHtml(text).replace(/\uE000(\d+)\uE001/g, (_, index) => equations[Number(index)]);
   }
 
-  host.StemMath = { escape, render, protectDisplay, normalizeMathText };
+  host.StemMath = { escape, render, renderInto, protectDisplay, normalizeMathText };
 })(globalThis);

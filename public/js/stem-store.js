@@ -6,9 +6,12 @@
     root.StemStore = factory(root);
   }
 })(typeof window !== 'undefined' ? window : globalThis, function (host) {
-  const WORKSPACES = ['learn', 'practice', 'labs', 'graph'];
+  const WORKSPACES = ['learn', 'lab-questions', 'practice', 'labs', 'chat', 'graph', 'manage'];
   const WORKSPACE_TO_TAB = {
     learn: 'overview',
+    'lab-questions': 'lab-questions',
+    chat: 'chat',
+    manage: 'manage',
     practice: 'questions',
     labs: 'lab',
     graph: 'chapters'
@@ -79,8 +82,8 @@
         return { workspace: 'labs', params };
       case 'lab-manager':
         return {
-          workspace: 'labs',
-          params: { ...params, open_admin: 'lab-manager' }
+          workspace: 'manage',
+          params: { ...params, tab: 'lab-manager' }
         };
       default:
         return { workspace: 'learn', params };
@@ -150,13 +153,12 @@
 
   const state = {
     summary: null,
+    chatStatus: null,
     taxonomy: null,
     route: { workspace: 'learn', params: {} },
     scope: 'stem',
     copilot: { open: false, fullscreen: false, context: {} },
     theme: 'dark',
-    adminSheetOpen: false,
-    adminSheetTab: 'lab-queue',
     loading: false,
     error: ''
   };
@@ -165,9 +167,14 @@
   const listeners = new Set();
   let inflightSummary = null;
   let initialized = false;
+  let statusRequest = null;
 
   function notify() {
-    meta = deriveMeta(state.summary);
+    const summaryMeta = deriveMeta(state.summary);
+    meta = {
+      ...summaryMeta,
+      readyKeys: parseOptionalCount(state.chatStatus?.own_keys_count, 4) ?? summaryMeta.readyKeys
+    };
     for (const fn of [...listeners]) {
       try { fn(state, meta); } catch {}
     }
@@ -262,6 +269,7 @@
     resolveLegacyUrl,
 
     async init() {
+      actions.refreshChatStatus().catch(() => {});
       const savedTheme = readStorage(host.localStorage, THEME_KEY);
       applyThemeDom(savedTheme || 'dark');
 
@@ -282,6 +290,17 @@
         await actions.refreshSummary().catch(() => {});
       }
       return state;
+    },
+
+    refreshChatStatus() {
+      if (!statusRequest) {
+        statusRequest = fetchJson('/chat/status').then(data => {
+          state.chatStatus = data;
+          notify();
+          return data;
+        }).finally(() => { statusRequest = null; });
+      }
+      return statusRequest;
     },
 
     async refreshSummary() {
@@ -418,16 +437,7 @@
     },
 
     openAdminSheet(tab) {
-      state.adminSheetOpen = true;
-      if (tab) state.adminSheetTab = String(tab);
-      host.StemAdminSheet?.open?.(state.adminSheetTab);
-      notify();
-    },
-
-    closeAdminSheet() {
-      state.adminSheetOpen = false;
-      host.StemAdminSheet?.close?.();
-      notify();
+      actions.navigate('manage', { tab });
     }
   };
 
