@@ -5,9 +5,9 @@ const path = require('node:path');
 
 const ROOT = path.resolve(__dirname, '..');
 
-test('Phase 4 / v3.5.0: index.html embeds external nexus-noggon.js without inline scripts and versions assets cleanly', () => {
+test('Phase 4 / vNext P6-2: index.html removes nexus-noggon.js without inline scripts and versions assets cleanly', () => {
   const html = fs.readFileSync(path.join(ROOT, 'public/index.html'), 'utf8');
-  assert.match(html, /<script\s+defer\s+src="https:\/\/tpwork\.site\/public\/nexus-noggon\.js\?v=[^"]+"\s*><\/script>/);
+  assert.doesNotMatch(html, /nexus-noggon\.js/i);
   assert.match(html, /\/app\.css\?v=(?:phase3-4|phase4a|phase4b|phase4c|phase4d|phase5|phase51|phase52|phase53|phase6)/i);
   assert.match(html, /\/js\/loader\.js\?v=phase3-4/i);
   assert.match(html, /\/js\/mock-paper\.js\?v=phase3-4/i);

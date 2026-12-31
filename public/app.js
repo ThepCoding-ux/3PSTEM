@@ -159,14 +159,23 @@ function selectedPath() {
 }
 
 function syncTabs() {
-  const active = state.tab === 'overview' ? 'overview'
+  const activeWorkspace = state.tab === 'overview' ? 'learn'
+    : state.tab === 'chat' ? 'learn'
+    : (state.tab === 'dashboard' || state.tab === 'chapters' || state.tab === 'notes') ? 'graph'
+    : (state.tab === 'practice' || state.tab === 'questions') ? 'practice'
+    : (state.tab === 'lab' || state.tab === 'lab-manager') ? 'labs'
+    : 'learn';
+  const activeView = state.tab === 'overview' ? 'overview'
     : state.tab === 'chat' ? 'chat'
     : state.tab === 'dashboard' ? 'dashboard'
     : state.tab === 'practice' ? 'practice'
     : (state.tab === 'lab-manager' || (state.tab === 'lab' && !state.target.chapter_id)) ? 'lab'
     : (state.target.chapter_id || ['chapters', 'notes', 'lab'].includes(state.tab)) ? 'chapters' : 'questions';
-  for (const link of $('sections').querySelectorAll('[data-view]')) {
-    if (link.dataset.view === active) link.setAttribute('aria-current', 'page');
+  for (const link of $('sections').querySelectorAll('a')) {
+    const matches = link.dataset.workspace
+      ? link.dataset.workspace === activeWorkspace
+      : link.dataset.view === activeView;
+    if (matches) link.setAttribute('aria-current', 'page');
     else link.removeAttribute('aria-current');
   }
   $('study-utility')?.removeAttribute('aria-current');
@@ -1085,6 +1094,9 @@ async function reload() {
   document.body.classList.toggle('is-dashboard-page', state.tab === 'dashboard');
   document.body.classList.toggle('is-practice-page', state.tab === 'practice');
   document.body.classList.toggle('is-chat-page', state.tab === 'chat');
+  document.body.classList.toggle('is-lab-page', state.tab === 'lab' && !state.target.chapter_id);
+  document.body.classList.toggle('is-graph-page', state.tab === 'chapters' || state.tab === 'dashboard');
+  window.__stemTarget = state.target;
   dashboard.hidden = true;
   wbHome.hidden = true;
   if (state.tab !== 'notes') $('uploads').hidden = true;
@@ -1634,26 +1646,49 @@ $('upload-form').addEventListener('submit', async event => {
 });
 
 $('sections').addEventListener('click', event => {
-  const view = event.target.closest('[data-view]')?.dataset.view;
-  if (!view || !state.taxonomy || event.button !== 0 || event.metaKey || event.ctrlKey || event.shiftKey || event.altKey) return;
+  const link = event.target.closest('a[data-workspace], a[data-view]');
+  if (!link || !state.taxonomy || event.button !== 0 || event.metaKey || event.ctrlKey || event.shiftKey || event.altKey) return;
   event.preventDefault();
+  const view = link.dataset.view || window.StemStore?.WORKSPACE_TO_TAB?.[link.dataset.workspace] || 'overview';
   window.StemStudyHome.navigate(view);
 });
 
 const managementButton = $('study-utility');
 const managementPanel = $('study-manage-panel');
 function manage(open) {
-  managementButton.setAttribute('aria-expanded', String(open));
-  managementPanel.hidden = !open;
+  if (window.StemAdminSheet?.toggle) {
+    if (open) window.StemAdminSheet.open();
+    else window.StemAdminSheet.close();
+    return;
+  }
+  managementButton?.setAttribute('aria-expanded', String(open));
+  if (managementPanel) managementPanel.hidden = !open;
 }
-managementButton.addEventListener('click', () => manage(managementPanel.hidden));
+managementButton?.addEventListener('click', () => {
+  if (window.StemAdminSheet?.toggle) window.StemAdminSheet.toggle();
+  else manage(Boolean(managementPanel?.hidden));
+});
+$('ai-key-pill')?.addEventListener('click', () => {
+  if (window.StemAdminSheet?.open) window.StemAdminSheet.open('ai');
+  else if (typeof window.openEngine === 'function') window.openEngine().catch(() => {});
+});
 document.addEventListener('click', event => {
-  if (!managementPanel.contains(event.target) && !managementButton.contains(event.target)) manage(false);
+  if (managementPanel && !managementPanel.hidden && !managementPanel.contains(event.target) && !managementButton?.contains(event.target)) manage(false);
 });
 document.addEventListener('keydown', event => {
-  if (event.key === 'Escape' && !managementPanel.hidden) { manage(false); managementButton.focus(); }
+  if (event.key === 'Escape' && managementPanel && !managementPanel.hidden) { manage(false); managementButton?.focus(); }
 });
-managementPanel.addEventListener('click', event => { if (event.target.closest('button')) manage(false); });
+managementPanel?.addEventListener('click', event => { if (event.target.closest('button')) manage(false); });
+window.addEventListener('3pstem:route-change', event => {
+  const detail = event?.detail || {};
+  const mappedView = detail.legacyTab || window.StemStore?.WORKSPACE_TO_TAB?.[detail.workspace] || 'overview';
+  const p = detail.params || {};
+  const nextTarget = {};
+  if (p.subject_id) nextTarget.subject_id = p.subject_id;
+  if (p.chapter_id) nextTarget.chapter_id = p.chapter_id;
+  if (p.subtopic_id) nextTarget.subtopic_id = p.subtopic_id;
+  choose(nextTarget, p, mappedView, { fromLocation: true });
+});
 for (const [id, view, subview] of [
   ['study-lab-manager', 'lab-manager', ''], ['study-lab-queue', 'lab', 'queue'], ['study-pdf-import', 'questions', 'arena'],
   ['study-papers', 'questions', 'papers'], ['study-sets', 'questions', 'sets'], ['study-bank', 'questions', 'bank']
@@ -1766,13 +1801,31 @@ window.__stemCopilot = window.StemCopilot?.create({
     if (state.target.chapter_id === chapterId && state.tab === 'questions') reload().catch(() => {});
   }
 });
-$('copilot-toggle')?.addEventListener('click', () => {
-  if (window.StemStudyHome?.navigate) {
+function toggleHeaderCopilot() {
+  if (window.StemStore?.actions?.toggleCopilot && window.__stemCopilot) {
+    window.StemStore.actions.toggleCopilot();
+    const expanded = Boolean(window.StemStore.state?.copilot?.open);
+    $('copilot-toggle')?.setAttribute('aria-expanded', String(expanded));
+  } else if (window.__stemCopilot?.toggle) {
+    window.__stemCopilot.toggle();
+    const isOpen = Boolean($('copilot-drawer') && !$('copilot-drawer').hidden);
+    $('copilot-toggle')?.setAttribute('aria-expanded', String(isOpen));
+  } else if (window.StemStudyHome?.navigate) {
     window.StemStudyHome.navigate('chat', state.target || {});
-  } else {
-    window.__stemCopilot?.toggle();
   }
-});
+}
+$('copilot-toggle')?.addEventListener('click', toggleHeaderCopilot);
+$('study-quick-copilot')?.addEventListener('click', toggleHeaderCopilot);
+
+if (window.StemStore?.subscribe) {
+  window.StemStore.subscribe((storeState, storeMeta) => {
+    if (typeof window.syncKeyPill === 'function') {
+      window.syncKeyPill(storeMeta?.readyKeys, storeMeta?.totalKeys);
+    }
+    const copilotBtn = $('copilot-toggle');
+    if (copilotBtn) copilotBtn.setAttribute('aria-expanded', String(Boolean(storeState?.copilot?.open)));
+  });
+}
 
 async function loadMasteryOverview() {
   try {
@@ -1792,9 +1845,11 @@ async function loadMasteryOverview() {
 }
 
 async function bootTaxonomy() {
+  window.StemStore?.actions?.init?.().catch(() => {});
   const cached = loadTaxonomyCache();
   if (cached && !state.taxonomy) {
     state.taxonomy = cached;
+    if (window.StemStore?.state) window.StemStore.state.taxonomy = cached;
     buildTaxonomy();
     window.StemStudyHome.showLocation();
     window.StemStudyHome.refreshBadge();
@@ -1803,6 +1858,7 @@ async function bootTaxonomy() {
     api('/taxonomy?source_pool=curated').then(fresh => {
       if (!fresh) return;
       state.taxonomy = fresh;
+      if (window.StemStore?.state) window.StemStore.state.taxonomy = fresh;
       saveTaxonomyCache(fresh);
       if (state.masteryItems.length && window.StemMasteryUI?.buildChapterMasteryMap) {
         state.masteryByChapter = window.StemMasteryUI.buildChapterMasteryMap(state.masteryItems, fresh);
@@ -1820,6 +1876,7 @@ async function bootTaxonomy() {
   try {
     const taxonomy = await api('/taxonomy?source_pool=curated');
     state.taxonomy = taxonomy;
+    if (window.StemStore?.state) window.StemStore.state.taxonomy = taxonomy;
     saveTaxonomyCache(taxonomy);
     buildTaxonomy();
     window.StemStudyHome.showLocation();

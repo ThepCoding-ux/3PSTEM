@@ -154,8 +154,16 @@
     if (!state.taxonomy) return;
     const params = new URLSearchParams(location.search);
     const cleanPath = String(location.pathname || '/').replace(/\/+$/, '') || '/';
+    const WORKSPACE_TO_VIEW = {
+      learn: 'overview',
+      practice: 'questions',
+      labs: 'lab',
+      graph: 'chapters'
+    };
+    const requestedWorkspace = params.get('workspace') || '';
     let defaultView = 'overview';
-    if (cleanPath === '/chat') defaultView = 'chat';
+    if (WORKSPACE_TO_VIEW[requestedWorkspace]) defaultView = WORKSPACE_TO_VIEW[requestedWorkspace];
+    else if (cleanPath === '/chat') defaultView = 'chat';
     else if (cleanPath === '/dashboard') defaultView = 'dashboard';
     else if (cleanPath === '/practice') defaultView = 'practice';
     else if (cleanPath === '/study') defaultView = 'chapters';
@@ -172,11 +180,20 @@
     if (topic) target.subtopic_id = topic.id;
     const filters = Object.fromEntries(['tab', 'prompt', 'mode', 'q', 'subview', 'question_id', 'collection_id', 'lab_id', 'has_lab', 'source', 'difficulty', 'diffMin', 'diffMax']
       .map(key => [key, params.get(key) || '']));
+    const openAdminTab = params.get('open_admin') || '';
     if (view === 'lab-manager') {
-      view = 'lab';
-      filters.tab = 'manage';
+      if (window.StemAdminSheet?.open) {
+        view = 'lab';
+        filters.tab = 'manage';
+        setTimeout(() => window.StemAdminSheet?.open?.('lab-manager'), 0);
+      } else {
+        view = 'lab';
+        filters.tab = 'manage';
+      }
+    } else if (openAdminTab && window.StemAdminSheet?.open) {
+      setTimeout(() => window.StemAdminSheet?.open?.(openAdminTab), 0);
     }
-    if (view === 'chapter' || (chapter && (view === 'chapters' || (!params.has('view') && !['/lab', '/chat', '/dashboard', '/practice'].includes(cleanPath))))) {
+    if (view === 'chapter' || (chapter && (view === 'chapters' || (!params.has('view') && !params.has('workspace') && !['/lab', '/chat', '/dashboard', '/practice'].includes(cleanPath))))) {
       const href=location.href;
       if (topic?.question_count ?? chapter?.question_count) view='questions';
       else if (window.StemStarterLabs?.forChapter(chapter?.id).length) view='lab';
@@ -650,9 +667,12 @@
     badgeRequest = api('/crystallization/hub?limit=1').then(result => {
       const count = Number(result.summary?.inbox || 0) + Number(result.summary?.reviewing || 0);
       const badge = $('crystallization-count');
-      badge.textContent = count.toLocaleString('th-TH');
-      badge.hidden = count === 0;
-      $('crystallization-link').setAttribute('aria-label', 'ศูนย์ตกผลึก · รอจัดการ ' + count + ' รายการ');
+      if (badge) {
+        badge.textContent = count.toLocaleString('th-TH');
+        badge.hidden = count === 0;
+      }
+      const link = $('crystallization-link');
+      if (link) link.setAttribute('aria-label', 'ศูนย์ตกผลึก · รอจัดการ ' + count + ' รายการ');
     }).catch(() => {}).finally(() => { badgeRequest = null; });
     return badgeRequest;
   }

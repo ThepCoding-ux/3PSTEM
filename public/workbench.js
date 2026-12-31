@@ -35,6 +35,9 @@ const THEME_META = {
 function setTheme(theme) {
   const next = THEMES.includes(theme) ? theme : 'dark';
   document.documentElement.dataset.theme = next;
+  if (window.StemStore?.state) {
+    window.StemStore.state.theme = next;
+  }
   const btn = $('theme');
   if (btn) {
     const meta = THEME_META[next];
@@ -128,11 +131,25 @@ setupSidebar();
 // =========================================================================
 // 4-Key AI Engine Configuration Dialog
 // =========================================================================
+function syncKeyPill(readyKeys, totalKeys = 4) {
+  const pill = $('ai-key-pill');
+  if (!pill) return;
+  const hasCount = readyKeys !== null && readyKeys !== undefined && readyKeys !== '' && Number.isFinite(Number(readyKeys));
+  const total = Math.max(1, Number(totalKeys) || 4);
+  const label = hasCount ? `${Math.max(0, Math.min(total, Number(readyKeys)))}/${total}` : `—/${total}`;
+  pill.textContent = `4-Key (${label})`;
+  pill.classList.toggle('is-ready', hasCount && Number(readyKeys) > 0);
+}
+
 async function engineBadge() {
   engineInfo = await api('/ai');
   window.engineInfo = engineInfo;
   const { used, monthly_cap } = engineInfo.budget;
-  $('ai-settings').innerHTML = `${iconSvg('cpu', 15)}<span>AI Engine · ฿${price(used)} / ฿${price(monthly_cap)}</span>`;
+  const aiBtn = $('ai-settings');
+  if (aiBtn) aiBtn.innerHTML = `${iconSvg('cpu', 15)}<span>AI Engine · ฿${price(used)} / ฿${price(monthly_cap)}</span>`;
+  const ready = engineInfo.ready_keys ?? engineInfo.readyKeys ?? window.StemStore?.meta?.readyKeys ?? null;
+  const total = engineInfo.total_keys ?? engineInfo.totalKeys ?? window.StemStore?.meta?.totalKeys ?? 4;
+  syncKeyPill(ready, total);
   return engineInfo;
 }
 
@@ -245,6 +262,8 @@ async function openEngine() {
   body.append(form);
 }
 
+window.openEngine = openEngine;
+window.syncKeyPill = syncKeyPill;
 $('ai-settings').addEventListener('click', () => openEngine().catch(error => { $('engine-status').textContent = message(error); }));
 $('engine-close').addEventListener('click', () => $('engine').close());
 setTimeout(() => engineBadge().catch(() => {}), 350);

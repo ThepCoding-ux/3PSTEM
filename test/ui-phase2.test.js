@@ -18,8 +18,8 @@ test('index.html adheres to CSP (zero inline scripts/handlers) and the four-link
   assert.match(html, /data-theme="dark"/);
   const nav = html.match(/<nav id="sections"[^>]*>([\s\S]*?)<\/nav>/)[1];
   const links = Array.from(nav.matchAll(/<a\b[^>]*href="([^"]+)"[^>]*>/g), match => match[1]);
-  assert.deepEqual(links, ['/', '/chat', '/dashboard', '/study', '/lab', '/bank', 'https://mock.tpwork.site/crystallization']);
-  assert.match(nav, /id="crystallization-count"/);
+  assert.deepEqual(links, ['/?workspace=learn', '/?workspace=practice', '/?workspace=labs', '/?workspace=graph']);
+  assert.match(html, /id="crystallization-count"/);
   assert.doesNotMatch(nav, /data-tab|ทบทวน/);
   for (const id of ['study-pdf-import', 'study-lab-queue']) {
     assert.ok(html.indexOf('id="' + id + '"') > html.indexOf('id="study-utility"'));

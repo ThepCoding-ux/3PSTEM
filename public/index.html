@@ -50,11 +50,12 @@
   <script defer src="/js/chat-studio.js?v=phase61"></script>
   <script defer src="/js/dashboard-view.js?v=phase61"></script>
   <script defer src="/js/bank-view.js?v=phase61"></script>
+  <script defer src="/js/stem-store.js?v=vnext-p6"></script>
+  <script defer src="/js/admin-sheet.js?v=vnext-p6"></script>
   <script defer src="/js/study-home.js?v=phase61"></script>
   <script defer src="/app.js?v=phase61"></script>
   <script defer src="/workbench.js?v=phase61"></script>
   <script defer src="/hub.js?v=phase3-4-stabilization"></script>
-  <script defer src="https://tpwork.site/public/nexus-noggon.js?v=20261215-phase1"></script>
 </head>
 <body>
   <div id="top-loader-bar" class="top-loader-bar is-loading" aria-hidden="true"></div>
@@ -76,27 +77,27 @@
           <a href="https://mock.tpwork.site">3PMock</a>
           <a href="https://apply.tpwork.site">3PApply</a>
           <a href="https://net-link.tpwork.site">NET-LINK</a>
+          <a href="https://mock.tpwork.site/crystallization" id="crystallization-link">ศูนย์ตกผลึก <span id="crystallization-count" hidden></span></a>
           <a href="/auth/logout">ออกจากระบบ</a>
         </nav>
       </details>
     </div>
 
     <nav id="sections" class="study-nav" aria-label="เมนูหลัก">
-      <a href="/" data-view="overview" aria-current="page">หน้าหลัก</a>
-      <a href="/chat" data-view="chat">แชท AI</a>
-      <a href="/dashboard" data-view="dashboard">แดชบอร์ด</a>
-      <a href="/study" data-view="chapters">บทเรียน</a>
-      <a href="/lab" data-view="lab">Lab Studio</a>
-      <a href="/bank" data-view="questions">คลังโจทย์</a>
-      <a href="https://mock.tpwork.site/crystallization" id="crystallization-link">ศูนย์ตกผลึก <span id="crystallization-count" hidden></span></a>
+      <a href="/?workspace=learn" data-workspace="learn" data-view="overview" aria-current="page">ศูนย์เรียนรู้</a>
+      <a href="/?workspace=practice" data-workspace="practice" data-view="questions">ฝึกโจทย์</a>
+      <a href="/?workspace=labs" data-workspace="labs" data-view="lab">Lab Studio</a>
+      <a href="/?workspace=graph" data-workspace="graph" data-view="chapters">แผนที่ความรู้</a>
     </nav>
 
     <div class="masthead-actions">
+      <button type="button" id="ai-key-pill" class="ai-key-pill tabular-num" aria-label="สถานะ 4-Key AI Engine">4-Key (—/4)</button>
+      <button type="button" id="copilot-toggle" class="copilot-pill" aria-controls="copilot-drawer" aria-expanded="false">AI Copilot</button>
       <button type="button" id="cmd-palette-trigger" class="btn-quiet kbd-trigger" aria-label="เปิด Command Palette"><span>ค้นหาด่วน</span><kbd>⌘K</kbd></button>
-      <button type="button" id="theme" aria-pressed="false">โหมดสว่าง</button>
-      <button id="study-utility" class="eco-trigger" type="button" aria-expanded="false" aria-controls="study-manage-panel">จัดการ</button>
+      <button type="button" id="theme" aria-pressed="false" aria-label="สลับธีมสว่างหรือมืด"><span>โหมดสว่าง</span></button>
+      <button id="study-utility" class="eco-trigger" type="button" aria-expanded="false" aria-controls="admin-sheet">จัดการ</button>
     </div>
-    <div id="study-manage-panel" class="study-manage-panel" hidden aria-label="เครื่องมือจัดการ">
+    <div id="study-manage-panel" class="study-manage-panel" hidden aria-hidden="true" aria-label="เครื่องมือจัดการ">
       <section><h2>นำเข้าและซิงก์</h2>
         <button id="add" type="button">อัปโหลดชีทเรียน</button>
         <button id="study-pdf-import" type="button">นำเข้าโจทย์จาก PDF</button>
@@ -151,7 +152,7 @@
       <div id="study-quick-actions" class="study-quick-actions" aria-label="เครื่องมือสำหรับเรียน" hidden>
         <button id="study-sets" type="button">จัดชุดฝึกเอง</button>
         <button id="hub-sandbox" type="button">กระดานทด</button>
-        <button id="copilot-toggle" type="button">ผู้ช่วย AI</button>
+        <button id="study-quick-copilot" type="button">ผู้ช่วย AI</button>
         <button id="study-papers" type="button">ชุดที่บันทึกไว้</button>
       </div>
       <p id="status" role="status"></p>
@@ -247,5 +248,8 @@
     <div id="engine-content"></div>
     <p id="engine-status" role="status"></p>
   </dialog>
+
+  <div id="admin-sheet-scrim" class="admin-sheet-scrim" hidden></div>
+  <aside id="admin-sheet" class="admin-sheet" role="dialog" aria-modal="false" aria-label="ศูนย์จัดการระบบและสื่อ" hidden></aside>
 </body>
 </html>
