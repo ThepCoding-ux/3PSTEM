@@ -1,8 +1,27 @@
 const express = require('express');
 const path = require('node:path');
+const { execFileSync } = require('node:child_process');
 const { Readable } = require('node:stream');
 const { pipeline } = require('node:stream/promises');
 const { installSSO } = require('./sso');
+
+let cachedGitHash;
+function resolveBuildHash(env = process.env) {
+  const fromEnv = String(env?.BUILD_HASH || '').trim();
+  if (fromEnv) return fromEnv;
+  if (cachedGitHash === undefined) {
+    try {
+      cachedGitHash = execFileSync('git', ['rev-parse', '--short', 'HEAD'], {
+        cwd: __dirname,
+        encoding: 'utf8',
+        stdio: ['ignore', 'pipe', 'ignore']
+      }).trim() || '';
+    } catch {
+      cachedGitHash = '';
+    }
+  }
+  return cachedGitHash || '3.5.0-calm';
+}
 
 const UUID = '[a-f0-9-]{36}';
 const READ_ROUTES = new RegExp(
@@ -51,8 +70,15 @@ function createApp({ env = process.env, fetchImpl = fetch, katexDir, threeDir } 
   } catch {}
   const portalOrigins = [...portalOriginsSet].join(' ');
 
+  const buildHash = resolveBuildHash(env);
   app.disable('x-powered-by');
-  app.get('/health', (_req, res) => res.json({ ok: true, service: '3PSTEM', version: '3.5.0' }));
+  app.get('/health', (_req, res) => res.json({
+    ok: true,
+    service: '3PSTEM',
+    version: '3.5.0',
+    build_hash: buildHash,
+    patch: 'calm-editorial-v1'
+  }));
 
   const resolvedKatexDir = katexDir || path.dirname(require.resolve('katex/dist/katex.js'));
   let resolvedThreeDir = threeDir || '';
@@ -448,4 +474,4 @@ if (require.main === module) {
   createApp().listen(port, '0.0.0.0', () => console.log('3PSTEM listening on ' + port));
 }
 
-module.exports = { createApp };
+module.exports = { createApp, resolveBuildHash };

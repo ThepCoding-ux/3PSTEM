@@ -6897,3 +6897,154 @@ nexus-noggon,
 .ls-extra { margin-top: 16px; }
 .ls-card .tools { margin-top: auto; }
 .ls-stage-copilot { min-width: 0; min-height: 0; }
+
+/* Calm Editorial Focus Ergonomics & Forgiving Review Cues */
+:root,
+:root[data-theme="dark"] {
+  --lh-backlog-bg: rgba(230, 179, 100, 0.08);
+  --lh-backlog-border: rgba(230, 179, 100, 0.24);
+  --lh-backlog-ink: #d7c39d;
+  --lh-clear-bg: rgba(82, 201, 151, 0.09);
+  --lh-clear-border: rgba(82, 201, 151, 0.24);
+  --lh-clear-ink: #9bd6bc;
+}
+
+:root[data-theme="cream"] {
+  --lh-backlog-bg: #f6efe2;
+  --lh-backlog-border: rgba(163, 95, 24, 0.22);
+  --lh-backlog-ink: #6b4b25;
+  --lh-clear-bg: #eaf3ee;
+  --lh-clear-border: rgba(45, 122, 91, 0.22);
+  --lh-clear-ink: #245c44;
+}
+
+.fr-stem-text,
+.fr-explanation,
+.study-note-panel p,
+.lh-notes-dialog-body p {
+  line-height: 1.7;
+  max-width: 74ch;
+}
+
+.fr-stem-text .katex-display,
+.lh-notes-dialog-body .katex-display {
+  max-width: 100%;
+  overflow-x: auto;
+  overflow-y: hidden;
+}
+
+button.primary,
+.chip-btn,
+.lh-ch-btn,
+.lh-open-review,
+.lh-error-drill-btn,
+.lh-resume-btn,
+.lh-pick-btn,
+.lh-apply-link {
+  transition: transform 110ms var(--calm-ease-press, cubic-bezier(0.23, 1, 0.32, 1)),
+    background-color 160ms var(--calm-ease, cubic-bezier(0.22, 1, 0.36, 1)),
+    border-color 160ms var(--calm-ease, cubic-bezier(0.22, 1, 0.36, 1)),
+    color 160ms var(--calm-ease, cubic-bezier(0.22, 1, 0.36, 1));
+}
+
+button.primary:active:not(:disabled),
+.chip-btn:active:not(:disabled),
+.lh-ch-btn:active:not(:disabled),
+.lh-open-review:active:not(:disabled),
+.lh-error-drill-btn:active:not(:disabled),
+.lh-resume-btn:active:not(:disabled),
+.lh-pick-btn:active:not(:disabled),
+.lh-apply-link:active {
+  transform: scale(0.97);
+}
+
+.lh-calm-backlog {
+  display: inline-flex;
+  align-items: center;
+  flex-wrap: wrap;
+  gap: 6px;
+  align-self: flex-start;
+  margin: 0;
+  padding: 5px 11px;
+  border-radius: 10px;
+  border: 1px solid var(--border);
+  background: var(--raised);
+  color: var(--secondary);
+  font-size: 13px;
+  line-height: 1.5;
+  font-variant-numeric: tabular-nums;
+}
+
+.lh-calm-backlog.is-gentle {
+  border-color: var(--lh-backlog-border);
+  background: var(--lh-backlog-bg);
+  color: var(--lh-backlog-ink);
+}
+
+.lh-calm-backlog.is-clear {
+  border-color: var(--lh-clear-border);
+  background: var(--lh-clear-bg);
+  color: var(--lh-clear-ink);
+}
+
+.lh-apply-link {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  min-height: 36px;
+  padding: 6px 12px;
+  border-radius: 999px;
+  border: 1px solid var(--border);
+  background: transparent;
+  color: var(--secondary);
+  font-size: 13px;
+  font-weight: 500;
+  line-height: 1.3;
+  text-decoration: none;
+  white-space: nowrap;
+}
+
+.lh-apply-link svg {
+  width: 13px;
+  height: 13px;
+  flex-shrink: 0;
+}
+
+@media (hover: hover) and (pointer: fine) {
+  .lh-apply-link:hover {
+    border-color: var(--accent);
+    background: var(--raised);
+    color: var(--text);
+  }
+}
+
+@media (pointer: coarse) {
+  .lh-apply-link,
+  .lh-ch-btn {
+    min-height: 44px;
+  }
+}
+
+@media (prefers-reduced-motion: reduce) {
+  button.primary,
+  .chip-btn,
+  .lh-ch-btn,
+  .lh-open-review,
+  .lh-error-drill-btn,
+  .lh-resume-btn,
+  .lh-pick-btn,
+  .lh-apply-link {
+    transition: opacity 150ms ease, background-color 150ms ease, border-color 150ms ease, color 150ms ease;
+  }
+
+  button.primary:active:not(:disabled),
+  .chip-btn:active:not(:disabled),
+  .lh-ch-btn:active:not(:disabled),
+  .lh-open-review:active:not(:disabled),
+  .lh-error-drill-btn:active:not(:disabled),
+  .lh-resume-btn:active:not(:disabled),
+  .lh-pick-btn:active:not(:disabled),
+  .lh-apply-link:active {
+    transform: none;
+  }
+}

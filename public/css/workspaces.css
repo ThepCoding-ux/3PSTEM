@@ -409,3 +409,38 @@ body.is-chat-page #main { max-width: 1440px; }
 .qw-version-preview-control select { width: 100%; }
 .ai-version-save { margin-block: 12px; }
 .is-question-workspace .qw-detail-head h2:focus-visible { outline-offset: 4px; }
+
+/* Calm reading measure & tactile press feedback */
+.qw-question-stem .qw-math {
+  line-height: 1.7;
+  max-width: 74ch;
+}
+
+.qw-tabs a,
+.qw-version-filters button,
+.qw-version-tabs button {
+  transition: transform 110ms var(--calm-ease-press, cubic-bezier(0.23, 1, 0.32, 1)),
+    background-color 160ms var(--calm-ease, cubic-bezier(0.22, 1, 0.36, 1)),
+    border-color 160ms var(--calm-ease, cubic-bezier(0.22, 1, 0.36, 1)),
+    color 160ms var(--calm-ease, cubic-bezier(0.22, 1, 0.36, 1));
+}
+
+.qw-tabs a:active,
+.qw-version-filters button:active:not(:disabled),
+.qw-version-tabs button:active:not(:disabled) {
+  transform: scale(0.97);
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .qw-tabs a,
+  .qw-version-filters button,
+  .qw-version-tabs button {
+    transition: opacity 150ms ease, background-color 150ms ease, border-color 150ms ease, color 150ms ease;
+  }
+
+  .qw-tabs a:active,
+  .qw-version-filters button:active:not(:disabled),
+  .qw-version-tabs button:active:not(:disabled) {
+    transform: none;
+  }
+}

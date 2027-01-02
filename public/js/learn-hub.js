@@ -40,6 +40,28 @@
   };
 
   const CRYSTALLIZATION_EXTERNAL_URL = 'https://mock.tpwork.site/crystallization';
+  const APPLY_ERROR_RERUN_URL = 'https://apply.tpwork.site';
+
+  function makeExternalIcon() {
+    const doc = host.document;
+    if (!doc || typeof doc.createElementNS !== 'function') return null;
+    const ns = 'http://www.w3.org/2000/svg';
+    const svg = doc.createElementNS(ns, 'svg');
+    svg.setAttribute('viewBox', '0 0 16 16');
+    svg.setAttribute('fill', 'none');
+    svg.setAttribute('stroke', 'currentColor');
+    svg.setAttribute('stroke-width', '1.8');
+    svg.setAttribute('stroke-linecap', 'round');
+    svg.setAttribute('stroke-linejoin', 'round');
+    svg.setAttribute('aria-hidden', 'true');
+    svg.setAttribute('focusable', 'false');
+    const p1 = doc.createElementNS(ns, 'path');
+    p1.setAttribute('d', 'M6 4h6v6');
+    const p2 = doc.createElementNS(ns, 'path');
+    p2.setAttribute('d', 'M12 4 4 12');
+    svg.append(p1, p2);
+    return svg;
+  }
 
   function escapeHtml(value) {
     if (host.StemMath?.escape) return host.StemMath.escape(value);
@@ -646,6 +668,7 @@
 
     const expanded = new Set();
     let initializedExpand = false;
+    let greetingRevealed = false;
     let lastSignature = '';
     let unmounted = false;
 
@@ -691,13 +714,20 @@
       resumeCard.append(resumeEyebrow);
 
       const resumeData = summary?.resume || null;
+      const shouldRevealGreeting = Boolean(summary && !greetingRevealed && typeof host.CalmKinetic?.revealWords === 'function');
       if (resumeData) {
+        const resumeTitleText = getResumeHeadline(resumeData);
+        const resumeTitleEl = makeEl('h2', 'lh-hero-title', resumeTitleText);
+        if (shouldRevealGreeting) {
+          greetingRevealed = true;
+          host.CalmKinetic.revealWords(resumeTitleEl, resumeTitleText, { staggerMs: 48 });
+        }
         resumeCard.append(
-          makeEl('h2', 'lh-hero-title', getResumeHeadline(resumeData)),
+          resumeTitleEl,
           makeEl('p', 'lh-hero-sub', getResumeSubtitle(resumeData))
         );
         const resumeActions = makeEl('div', 'lh-hero-actions');
-        const resumeBtn = makeEl('button', 'primary lh-resume-btn', 'ทำต่อ');
+        const resumeBtn = makeEl('button', 'primary lh-resume-btn calm-btn-press', 'ทำต่อ');
         resumeBtn.type = 'button';
         resumeBtn.addEventListener('click', async () => {
           resumeBtn.disabled = true;
@@ -730,12 +760,18 @@
         resumeActions.append(resumeBtn);
         resumeCard.append(resumeActions);
       } else {
+        const emptyTitleText = 'เริ่มบทแรกเพื่อบันทึกความคืบหน้าอัตโนมัติ';
+        const emptyTitleEl = makeEl('h2', 'lh-hero-title lh-is-empty', emptyTitleText);
+        if (shouldRevealGreeting) {
+          greetingRevealed = true;
+          host.CalmKinetic.revealWords(emptyTitleEl, emptyTitleText, { staggerMs: 48 });
+        }
         resumeCard.append(
-          makeEl('h2', 'lh-hero-title lh-is-empty', 'เริ่มบทแรกเพื่อบันทึกความคืบหน้าอัตโนมัติ'),
+          emptyTitleEl,
           makeEl('p', 'lh-hero-sub', 'เลือกบทเรียนด้านล่างเพื่อฝึกโจทย์ เล่น Lab หรืออ่านโน้ตสรุป')
         );
         const resumeActions = makeEl('div', 'lh-hero-actions');
-        const pickBtn = makeEl('button', 'primary lh-pick-btn', 'เลือกบทเรียน');
+        const pickBtn = makeEl('button', 'primary lh-pick-btn calm-btn-press', 'เลือกบทเรียน');
         pickBtn.type = 'button';
         pickBtn.addEventListener('click', () => {
           expanded.add('math');
@@ -753,19 +789,25 @@
 
       // Hero 2: ซ่อมจุดอ่อน (Review Due · N)
       const rq = readReviewQueue(summary);
+      const dailyGoal = Math.min(5, rq.dueTotal);
       const reviewCard = makeEl('section', 'lh-hero-card lh-review-card');
       const reviewEyebrow = makeEl('div', 'lh-card-eyebrow');
       reviewEyebrow.innerHTML = `${iconSvg('checkCircle', 15)}<span>ซ่อมจุดอ่อน (Review Due · <span class="tabular-num">${escapeHtml(summary ? formatNumber(rq.dueTotal) : '–')}</span>)</span>`;
       reviewCard.append(reviewEyebrow);
 
-      const breakdown = makeEl('p', 'lh-hero-sub tabular-num',
+      const backlogCls = summary
+        ? (rq.dueTotal > 0 ? 'lh-calm-backlog is-gentle tabular-num' : 'lh-calm-backlog is-clear tabular-num')
+        : 'lh-calm-backlog tabular-num';
+      const breakdown = makeEl('p', backlogCls,
         summary
-          ? `รอคัดกรอง ${formatNumber(rq.inbox)} · กำลังทบทวน ${formatNumber(rq.reviewing)}`
+          ? (rq.dueTotal > 0
+            ? `รอคัดกรอง ${formatNumber(rq.inbox)} · กำลังทบทวน ${formatNumber(rq.reviewing)} · ทั้งหมดในคิว ${formatNumber(rq.dueTotal)} รายการ`
+            : `รอคัดกรอง ${formatNumber(rq.inbox)} · กำลังทบทวน ${formatNumber(rq.reviewing)}`)
           : 'กำลังโหลดคิวทบทวน…'
       );
       const reviewHeadline = makeEl('h2', 'lh-hero-title tabular-num',
         summary
-          ? (rq.dueTotal > 0 ? `มีจุดอ่อนรอทบทวน ${formatNumber(rq.dueTotal)} รายการ` : 'ไม่มีรายการค้างทบทวน')
+          ? (rq.dueTotal > 0 ? `เป้าหมายวันนี้: ${formatNumber(dailyGoal)} ข้อ` : 'วันนี้ทบทวนครบแล้ว พักได้อย่างสบายใจ')
           : 'กำลังตรวจสอบคลังทบทวน'
       );
       reviewCard.append(reviewHeadline, breakdown);
@@ -789,7 +831,7 @@
       }
 
       const reviewActions = makeEl('div', 'lh-hero-actions');
-      const openDrawerBtn = makeEl('button', rq.dueTotal > 0 ? 'primary lh-open-review' : 'lh-open-review', 'เปิดคลังทบทวน');
+      const openDrawerBtn = makeEl('button', rq.dueTotal > 0 ? 'primary lh-open-review calm-btn-press' : 'lh-open-review calm-btn-press', 'เปิดคลังทบทวน');
       openDrawerBtn.type = 'button';
       openDrawerBtn.addEventListener('click', () => {
         openReviewDrawer({
@@ -804,7 +846,7 @@
       reviewActions.append(openDrawerBtn);
 
       if (rq.dueTotal > 0) {
-        const drillBtn = makeEl('button', 'lh-error-drill-btn', 'ซ่อมจุดพลาด 10 ข้อ');
+        const drillBtn = makeEl('button', 'lh-error-drill-btn calm-btn-press', 'ซ่อมจุดพลาด 10 ข้อ');
         drillBtn.type = 'button';
         drillBtn.addEventListener('click', async () => {
           drillBtn.disabled = true;
@@ -824,6 +866,16 @@
         });
         reviewActions.append(drillBtn);
       }
+
+      const applyLink = makeEl('a', 'lh-apply-link');
+      applyLink.href = APPLY_ERROR_RERUN_URL;
+      applyLink.target = '_blank';
+      applyLink.rel = 'noopener noreferrer';
+      applyLink.append(makeEl('span', '', 'ฝึก Error Rerun ใน 3PApply'));
+      const extIcon = makeExternalIcon();
+      if (extIcon) applyLink.append(extIcon);
+      reviewActions.append(applyLink);
+
       reviewCard.append(reviewActions);
 
       heroRow.append(resumeCard, reviewCard);

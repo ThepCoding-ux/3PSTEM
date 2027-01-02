@@ -1,6 +1,9 @@
 services:
   3pstem:
-    build: .
+    build:
+      context: .
+      args:
+        BUILD_HASH: "${BUILD_HASH:-dev}"
     container_name: 3pstem-workbench
     init: true
     restart: unless-stopped
@@ -13,6 +16,7 @@ services:
       - CENTRAL_PORTAL_INTERNAL_URL=${CENTRAL_PORTAL_INTERNAL_URL:-http://192.168.1.50:3005}
       - MOCK_API_INTERNAL_URL=${MOCK_API_INTERNAL_URL:-http://192.168.1.50:3090}
       - PORTAL_WIDGET_URL=${PORTAL_WIDGET_URL:-https://tpwork.site/public/nexus-noggon.js}
+      - BUILD_HASH=${BUILD_HASH:-dev}
     deploy:
       resources:
         limits:

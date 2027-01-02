@@ -1,0 +1,461 @@
+/* Shared Calm Editorial Design System & Motion Primitives (3PSTEM)
+ * Self-contained offline tokens and primitives: zero external CDN or font imports.
+ */
+
+/* Warm Daylight Paper (default) */
+:root,
+[data-theme="light"],
+[data-theme="cream"] {
+  --calm-ground: #f7f4ee;
+  --calm-paper: #fdfbf7;
+  --calm-raised: #f1ece2;
+  --calm-ink: #1e1a15;
+  --calm-ink-soft: #4e463d;
+  --calm-muted: #70665a;
+  --calm-line: rgba(30, 26, 21, 0.11);
+  --calm-line-strong: rgba(30, 26, 21, 0.22);
+  --calm-teal: #0f6b64;
+  --calm-teal-soft: #e3f1ef;
+  --calm-on-teal: #fdfbf7;
+  --calm-sage: #2d7a5b;
+  --calm-sage-soft: #e6f3ec;
+  --calm-amber: #a35f18;
+  --calm-amber-soft: #fbf0df;
+  --calm-shadow-soft: 0 10px 28px rgba(30, 26, 21, 0.06);
+  --calm-ease: cubic-bezier(0.22, 1, 0.36, 1);
+  --calm-ease-press: cubic-bezier(0.23, 1, 0.32, 1);
+  --calm-font-serif: 'Noto Serif Thai', Georgia, serif;
+}
+
+/* Atmospheric Twilight */
+[data-theme="dark"] {
+  --calm-ground: #0b1116;
+  --calm-paper: rgba(19, 28, 35, 0.90);
+  --calm-raised: #17232c;
+  --calm-ink: #eef3f6;
+  --calm-ink-soft: #b8c9d1;
+  --calm-muted: #849ba6;
+  --calm-line: rgba(186, 214, 224, 0.13);
+  --calm-line-strong: rgba(186, 214, 224, 0.25);
+  --calm-teal: #3ec6b8;
+  --calm-teal-soft: rgba(62, 198, 184, 0.14);
+  --calm-on-teal: #061513;
+  --calm-sage: #52c997;
+  --calm-sage-soft: rgba(82, 201, 151, 0.14);
+  --calm-amber: #e6b364;
+  --calm-amber-soft: rgba(230, 179, 100, 0.14);
+  --calm-shadow-soft: 0 14px 36px rgba(0, 0, 0, 0.36);
+}
+
+/* Editorial Serif Accent Typography
+ * Use font-style: italic ONLY on short English mood accents or numerals.
+ * Never apply italic styling to Thai prose.
+ */
+.editorial-accent {
+  font-family: var(--calm-font-serif);
+  font-weight: 400;
+  letter-spacing: -0.02em;
+  line-height: 1.08;
+}
+
+.editorial-accent:lang(en),
+.editorial-accent.is-latin {
+  font-style: italic;
+}
+
+.calm-prose {
+  color: var(--calm-ink);
+  line-height: 1.72;
+  max-width: 72ch;
+  overflow-wrap: break-word;
+}
+
+.calm-prose p + p {
+  margin-top: 0.9em;
+}
+
+.calm-prose .katex-display {
+  overflow-x: auto;
+  overflow-y: hidden;
+  padding: 6px 0;
+  -webkit-overflow-scrolling: touch;
+}
+
+/* Forgiving Progress Tiles */
+.calm-tiles {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 8px;
+}
+
+.calm-tile {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  min-width: 32px;
+  height: 32px;
+  padding: 0 6px;
+  border-radius: 10px;
+  border: 1px solid var(--calm-line);
+  background: var(--calm-raised);
+  color: var(--calm-muted);
+  transition: background-color 200ms var(--calm-ease), border-color 200ms var(--calm-ease), color 200ms var(--calm-ease), transform 220ms var(--calm-ease);
+}
+
+.calm-tile svg {
+  width: 14px;
+  height: 14px;
+  display: block;
+}
+
+.calm-tile.is-done-correct {
+  background: var(--calm-sage-soft);
+  border-color: var(--calm-sage);
+  color: var(--calm-sage);
+}
+
+.calm-tile.is-done-review {
+  background: var(--calm-amber-soft);
+  border-color: var(--calm-amber);
+  color: var(--calm-amber);
+}
+
+.calm-tile.is-current {
+  background: var(--calm-teal-soft);
+  border-color: var(--calm-teal);
+  color: var(--calm-teal);
+  animation: calm-tile-pulse 420ms var(--calm-ease) 1 both;
+}
+
+.calm-tile.is-upcoming {
+  background: var(--calm-raised);
+  border-color: var(--calm-line);
+  color: var(--calm-muted);
+}
+
+@keyframes calm-tile-pulse {
+  0% {
+    transform: scale(0.94);
+    opacity: 0.85;
+  }
+  60% {
+    transform: scale(1.04);
+    opacity: 1;
+  }
+  100% {
+    transform: scale(1);
+    opacity: 1;
+  }
+}
+
+/* Tactile Slide-to-Start */
+.calm-slider {
+  position: relative;
+  display: flex;
+  align-items: center;
+  width: 100%;
+  max-width: 360px;
+  height: 56px;
+  padding: 4px;
+  border-radius: 999px;
+  border: 1px solid var(--calm-line-strong);
+  background: var(--calm-raised);
+  overflow: hidden;
+  user-select: none;
+  -webkit-user-select: none;
+  touch-action: none;
+  box-sizing: border-box;
+  transition: border-color 180ms var(--calm-ease), background-color 220ms var(--calm-ease), opacity 180ms ease;
+}
+
+.calm-slider-fill {
+  position: absolute;
+  inset: 0;
+  border-radius: 999px;
+  background: var(--calm-teal-soft);
+  transform: scaleX(var(--slide-progress, 0));
+  transform-origin: left center;
+  pointer-events: none;
+  transition: transform 260ms var(--calm-ease), background-color 220ms var(--calm-ease);
+}
+
+.calm-slider-label {
+  position: relative;
+  z-index: 1;
+  flex: 1 1 auto;
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  justify-content: center;
+  padding: 0 24px 0 56px;
+  text-align: center;
+  pointer-events: none;
+  line-height: 1.25;
+}
+
+.calm-slider-text {
+  font-size: 0.9375rem;
+  font-weight: 600;
+  color: var(--calm-ink);
+  white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  max-width: 100%;
+}
+
+.calm-slider-hint {
+  margin-top: 2px;
+  font-size: 0.72rem;
+  color: var(--calm-muted);
+  white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  max-width: 100%;
+}
+
+.calm-slider-trigger {
+  position: absolute;
+  top: 0;
+  right: 0;
+  bottom: 0;
+  left: 56px;
+  z-index: 2;
+  margin: 0;
+  padding: 0;
+  border: 0;
+  border-radius: 0 999px 999px 0;
+  background: transparent;
+  cursor: pointer;
+  -webkit-tap-highlight-color: transparent;
+}
+
+.calm-slider-trigger:focus-visible {
+  outline: 2px solid var(--calm-teal);
+  outline-offset: -3px;
+  border-radius: 999px;
+}
+
+.calm-slider-thumb {
+  position: absolute;
+  top: 3px;
+  left: 3px;
+  z-index: 3;
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  width: 48px;
+  height: 48px;
+  border-radius: 999px;
+  background: var(--calm-teal);
+  color: var(--calm-on-teal);
+  box-shadow: 0 2px 8px rgba(15, 23, 21, 0.16);
+  cursor: grab;
+  transform: translate3d(0, 0, 0);
+  transition: transform 260ms var(--calm-ease), background-color 220ms var(--calm-ease);
+}
+
+.calm-slider-thumb svg {
+  width: 18px;
+  height: 18px;
+  display: block;
+  pointer-events: none;
+}
+
+.calm-slider-thumb:active {
+  cursor: grabbing;
+}
+
+.calm-slider.is-dragging .calm-slider-thumb,
+.calm-slider.is-dragging .calm-slider-fill {
+  transition: none;
+}
+
+.calm-slider.is-complete {
+  border-color: var(--calm-sage);
+  background: var(--calm-sage-soft);
+}
+
+.calm-slider.is-complete .calm-slider-fill {
+  background: var(--calm-sage-soft);
+}
+
+.calm-slider.is-complete .calm-slider-thumb {
+  background: var(--calm-sage);
+  color: var(--calm-on-teal);
+}
+
+.calm-slider.is-disabled {
+  opacity: 0.52;
+  pointer-events: none;
+}
+
+/* Kinetic Word Reveal */
+.kw-host {
+  display: block;
+}
+
+.kw-word {
+  display: inline-block;
+  opacity: 0;
+  transform: translate3d(0, 8px, 0);
+  animation: calm-kw-in 360ms var(--calm-ease) both;
+}
+
+@keyframes calm-kw-in {
+  from {
+    opacity: 0;
+    transform: translate3d(0, 8px, 0);
+  }
+  to {
+    opacity: 1;
+    transform: translate3d(0, 0, 0);
+  }
+}
+
+@keyframes calm-kw-fade {
+  from {
+    opacity: 0;
+  }
+  to {
+    opacity: 1;
+  }
+}
+
+/* Fluid Active Nav Indicator */
+.calm-nav-host {
+  position: relative;
+}
+
+.calm-nav-indicator {
+  position: absolute;
+  top: 4px;
+  bottom: 4px;
+  left: 0;
+  z-index: 0;
+  width: 0;
+  border-radius: 999px;
+  background: var(--calm-teal-soft);
+  border: 1px solid var(--calm-line);
+  opacity: 0;
+  pointer-events: none;
+  transform: translate3d(0, 0, 0);
+  transition: transform 240ms var(--calm-ease), width 240ms var(--calm-ease), opacity 180ms ease;
+}
+
+.calm-nav-host > *:not(.calm-nav-indicator) {
+  position: relative;
+  z-index: 1;
+}
+
+/* Calm Backlog Pill */
+.calm-backlog-pill {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  min-height: 30px;
+  padding: 4px 12px;
+  border-radius: 999px;
+  border: 1px solid var(--calm-line-strong);
+  background: var(--calm-paper);
+  color: var(--calm-ink-soft);
+  font-size: 0.8125rem;
+  font-weight: 500;
+  line-height: 1.3;
+  font-variant-numeric: tabular-nums;
+  transition: background-color 180ms var(--calm-ease), border-color 180ms var(--calm-ease), color 180ms var(--calm-ease);
+}
+
+.calm-backlog-pill.is-warm {
+  background: var(--calm-amber-soft);
+  border-color: var(--calm-amber);
+  color: var(--calm-amber);
+}
+
+.calm-backlog-pill.is-calm {
+  background: var(--calm-sage-soft);
+  border-color: var(--calm-sage);
+  color: var(--calm-sage);
+}
+
+/* Quiet Tactile Buttons */
+.calm-btn-press {
+  transition: transform 110ms var(--calm-ease-press), background-color 160ms var(--calm-ease), border-color 160ms var(--calm-ease), color 160ms var(--calm-ease);
+}
+
+.calm-btn-press:active:not(:disabled) {
+  transform: scale(0.97);
+}
+
+/* Hover states gated to fine pointers */
+@media (hover: hover) and (pointer: fine) {
+  .calm-slider:not(.is-disabled):not(.is-complete):hover {
+    border-color: var(--calm-teal);
+  }
+
+  .calm-slider:not(.is-disabled):not(.is-complete):hover .calm-slider-thumb {
+    transform: translate3d(2px, 0, 0);
+  }
+
+  .calm-slider.is-dragging:hover .calm-slider-thumb,
+  .calm-slider.is-complete:hover .calm-slider-thumb {
+    transform: translate3d(0, 0, 0);
+  }
+
+  .calm-btn-press:hover:not(:disabled) {
+    border-color: var(--calm-line-strong);
+  }
+
+  .calm-backlog-pill:hover {
+    border-color: var(--calm-teal);
+    color: var(--calm-ink);
+  }
+}
+
+/* Touch targets on mobile / coarse pointers */
+@media (max-width: 768px), (pointer: coarse) {
+  .calm-tile {
+    min-width: 44px;
+    height: 44px;
+  }
+
+  .calm-slider {
+    max-width: 100%;
+    height: 56px;
+  }
+
+  .calm-slider-trigger {
+    min-height: 44px;
+  }
+
+  .calm-backlog-pill,
+  .calm-btn-press {
+    min-height: 44px;
+  }
+}
+
+/* Reduced Motion Fallbacks */
+@media (prefers-reduced-motion: reduce) {
+  .kw-word {
+    animation: calm-kw-fade 180ms ease both;
+    transform: none;
+  }
+
+  .calm-tile,
+  .calm-slider,
+  .calm-slider-fill,
+  .calm-slider-thumb,
+  .calm-nav-indicator,
+  .calm-backlog-pill,
+  .calm-btn-press {
+    transition: opacity 150ms ease, background-color 150ms ease, border-color 150ms ease, color 150ms ease;
+  }
+
+  .calm-tile.is-current {
+    animation: none;
+  }
+
+  .calm-btn-press:active:not(:disabled) {
+    transform: none;
+  }
+}
